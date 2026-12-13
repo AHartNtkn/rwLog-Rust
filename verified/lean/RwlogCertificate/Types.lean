@@ -558,7 +558,7 @@ inductive table.RowValue where
 | Span : Std.Usize → Bool → table.RowValue
 
 /-- [rwlog_certificate::table::Row]
-    Source: 'certificate/src/table.rs', lines 241:0-244:1
+    Source: 'certificate/src/table.rs', lines 246:0-249:1
     Visibility: public -/
 structure table.Row where
   value : table.RowValue
@@ -573,7 +573,7 @@ structure table.DemandKey where
   right : Option Std.Usize
 
 /-- [rwlog_certificate::table::DemandRows]
-    Source: 'certificate/src/table.rs', lines 246:0-249:1
+    Source: 'certificate/src/table.rs', lines 251:0-254:1
     Visibility: public -/
 structure table.DemandRows where
   demand : table.DemandKey
@@ -589,7 +589,7 @@ inductive table.Reason where
 | Both : Std.Usize → Std.Usize → table.Reason
 
 /-- [rwlog_certificate::table::Fact]
-    Source: 'certificate/src/table.rs', lines 234:0-238:1
+    Source: 'certificate/src/table.rs', lines 239:0-243:1
     Visibility: public -/
 structure table.Fact where
   demand : table.DemandKey
@@ -608,7 +608,7 @@ structure machine.Row where
   end_guard : Std.Usize
 
 /-- [rwlog_certificate::table::TableArena]
-    Source: 'certificate/src/table.rs', lines 227:0-231:1
+    Source: 'certificate/src/table.rs', lines 232:0-236:1
     Visibility: public -/
 structure table.TableArena where
   nodes : alloc.vec.Vec rwlog_term.view.Node
@@ -616,7 +616,7 @@ structure table.TableArena where
   spans : alloc.vec.Vec machine.Row
 
 /-- [rwlog_certificate::table::TableClaim]
-    Source: 'certificate/src/table.rs', lines 251:0-256:1
+    Source: 'certificate/src/table.rs', lines 256:0-261:1
     Visibility: public -/
 structure table.TableClaim where
   facts : alloc.vec.Vec table.Fact
@@ -700,10 +700,11 @@ inductive ground.Seed where
 | Pair : Std.Usize → Std.Usize → ground.Seed
 
 /-- [rwlog_certificate::table::CompareSpan]
-    Source: 'certificate/src/table.rs', lines 140:0-146:1 -/
+    Source: 'certificate/src/table.rs', lines 140:0-147:1 -/
 structure table.CompareSpan where
   pending : rwlog_graph.lowering.Stack (Std.Usize × Std.Usize)
   matched : alloc.vec.Vec (Option Std.Usize)
+  first_node : Std.Usize
   first : machine.Row
   second : machine.Row
   guard : Std.Usize
@@ -780,15 +781,31 @@ structure readback.Readback where
   row : machine.Row
 
 /-- [rwlog_certificate::machine::Binary]
-    Source: 'certificate/src/machine.rs', lines 91:0-95:1 -/
+    Source: 'certificate/src/machine.rs', lines 91:0-95:1
+    Visibility: public -/
 @[discriminant isize]
 inductive machine.Binary where
 | Union : machine.Binary
 | Compose : machine.Binary
 | Meet : machine.Binary
 
+/-- [rwlog_certificate::family_spans::Operand]
+    Source: 'certificate/src/family_spans.rs', lines 49:0-52:1
+    Visibility: public -/
+@[discriminant isize]
+inductive family_spans.Operand where
+| Ground : Std.Usize → Std.Usize → family_spans.Operand
+| Scoped : machine.Row → family_spans.Operand
+
+/-- [rwlog_certificate::family_spans::NextOperand]
+    Source: 'certificate/src/family_spans.rs', lines 54:0-57:1 -/
+@[discriminant isize]
+inductive family_spans.NextOperand where
+| Right : family_spans.Operand → family_spans.NextOperand
+| Fuse : machine.Row → family_spans.NextOperand
+
 /-- [rwlog_certificate::family_spans::Job]
-    Source: 'certificate/src/family_spans.rs', lines 33:0-41:1 -/
+    Source: 'certificate/src/family_spans.rs', lines 33:0-46:1 -/
 @[discriminant isize]
 inductive family_spans.Job where
 | Match :
@@ -798,46 +815,43 @@ inductive family_spans.Job where
   machine.Row →
   family_spans.Job
 | Read : readback.Readback → family_spans.Job
+| ReadOperand :
+  readback.Readback →
+  machine.Binary →
+  family_spans.NextOperand →
+  family_spans.Job
 
 /-- [rwlog_certificate::family_spans::SpanWork]
-    Source: 'certificate/src/family_spans.rs', lines 44:0-46:1
+    Source: 'certificate/src/family_spans.rs', lines 60:0-62:1
     Visibility: public -/
 structure family_spans.SpanWork where
   job : family_spans.Job
 
-/-- [rwlog_certificate::table::CheckState]
-    Source: 'certificate/src/table.rs', lines 258:0-298:1 -/
+/-- [rwlog_certificate::table::Scan]
+    Source: 'certificate/src/table.rs', lines 313:0-358:1 -/
 @[discriminant isize]
-inductive table.CheckState where
-| Initial : table.CheckState
-| Fact : Std.Usize → table.CheckState
-| Seed :
+inductive table.Scan where
+| Initial : table.Scan
+| Fact : Std.Usize → table.Scan
+| Produce :
+  Std.Usize →
   Std.Usize →
   Std.Usize →
   family_spans.SpanWork →
-  table.TableArena →
-  table.CheckState
-| CompareSeed :
-  Std.Usize →
-  table.CompareSpan →
-  table.TableArena →
-  table.CheckState
-| Row : Std.Usize → Std.Usize → table.CheckState
-| RowsDone : table.CheckState
-| Closure : Std.Usize → table.CheckState
+  table.Scan
+| Compare : Std.Usize → Std.Usize → table.CompareSpan → table.Scan
+| Record : Std.Usize → Std.Usize → machine.Row → table.Scan
+| Row : Std.Usize → Std.Usize → table.Scan
+| RowsDone : table.Scan
+| Closure : Std.Usize → table.Scan
 | Copy :
   Std.Usize →
   Std.Usize →
   Std.Usize →
   Option Std.Usize →
   Bool →
-  table.CheckState
-| Meet :
-  Std.Usize →
-  Std.Usize →
-  Std.Usize →
-  Std.Usize →
-  table.CheckState
+  table.Scan
+| Meet : Std.Usize → Std.Usize → Std.Usize → Std.Usize → table.Scan
 | Join :
   Std.Usize →
   Std.Usize →
@@ -845,9 +859,22 @@ inductive table.CheckState where
   Bool →
   Std.Usize →
   Option (Std.Usize × Std.Usize) →
-  table.CheckState
-| Accepted : table.CheckState
-| Rejected : table.CheckState
+  table.Scan
+| Accepted : table.Scan
+| Rejected : table.Scan
+
+/-- [rwlog_certificate::table::Replay]
+    Source: 'certificate/src/table.rs', lines 264:0-268:1 -/
+structure table.Replay where
+  nodes : alloc.vec.Vec rwlog_term.view.Node
+  guards : alloc.vec.Vec Std.Usize
+  rows : alloc.vec.Vec (Option machine.Row)
+
+/-- [rwlog_certificate::table::CheckState]
+    Source: 'certificate/src/table.rs', lines 299:0-302:1 -/
+structure table.CheckState where
+  scan : table.Scan
+  replay : table.Replay
 
 /-- [rwlog_certificate::family::CheckState]
     Source: 'certificate/src/family.rs', lines 303:0-309:1 -/
@@ -858,14 +885,6 @@ inductive family.CheckState where
 | Entries : Std.Usize → family.CheckState
 | Accepted : family.CheckState
 | Rejected : family.CheckState
-
-/-- [rwlog_certificate::table::CompareSpanStep]
-    Source: 'certificate/src/table.rs', lines 134:0-138:1 -/
-@[discriminant isize]
-inductive table.CompareSpanStep where
-| Pending : table.CompareSpanStep
-| Equal : table.CompareSpanStep
-| Different : table.CompareSpanStep
 
 /-- [rwlog_certificate::readback::ReadStep]
     Source: 'certificate/src/readback.rs', lines 208:0-212:1 -/
@@ -884,7 +903,7 @@ inductive readback.TermStep where
 | Malformed : readback.TermStep
 
 /-- [rwlog_certificate::family_spans::SpanWorkStep]
-    Source: 'certificate/src/family_spans.rs', lines 48:0-54:1
+    Source: 'certificate/src/family_spans.rs', lines 64:0-70:1
     Visibility: public -/
 @[discriminant isize]
 inductive family_spans.SpanWorkStep where
@@ -893,6 +912,14 @@ inductive family_spans.SpanWorkStep where
 | Empty : family_spans.SpanWorkStep
 | Unavailable : family_spans.SpanWorkStep
 | DiscardReadback : family_spans.SpanWorkStep
+
+/-- [rwlog_certificate::table::CompareSpanStep]
+    Source: 'certificate/src/table.rs', lines 134:0-138:1 -/
+@[discriminant isize]
+inductive table.CompareSpanStep where
+| Pending : table.CompareSpanStep
+| Equal : table.CompareSpanStep
+| Different : table.CompareSpanStep
 
 /-- [rwlog_certificate::family_cardinality::Cardinality]
     Source: 'certificate/src/family_cardinality.rs', lines 8:0-12:1
@@ -1039,7 +1066,7 @@ inductive family_membership.Step where
 | Value : Bool → family_membership.Step
 
 /-- [rwlog_certificate::family_spans::SpanCompiler]
-    Source: 'certificate/src/family_spans.rs', lines 160:0-163:1 -/
+    Source: 'certificate/src/family_spans.rs', lines 255:0-258:1 -/
 structure family_spans.SpanCompiler where
   arena : family_spans.SpanArena
   job : Option family_spans.SpanWork
@@ -1384,7 +1411,7 @@ inductive query.Admission where
 | Partial : table.TableClaim → table.CheckState → query.Admission
 
 /-- [rwlog_certificate::query::Advance]
-    Source: 'certificate/src/query.rs', lines 62:0-67:1
+    Source: 'certificate/src/query.rs', lines 59:0-64:1
     Visibility: public -/
 structure query.Advance where
   report : gate.Advance
@@ -1393,7 +1420,7 @@ structure query.Advance where
   «end» : Std.U128
 
 /-- [rwlog_certificate::query::Query]
-    Source: 'certificate/src/query.rs', lines 69:0-77:1
+    Source: 'certificate/src/query.rs', lines 66:0-74:1
     Visibility: public -/
 structure query.Query where
   «protected» : gate.Query

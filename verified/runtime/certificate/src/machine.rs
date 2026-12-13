@@ -88,7 +88,7 @@ struct Visit {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Binary {
+pub enum Binary {
     Union,
     Compose,
     Meet,

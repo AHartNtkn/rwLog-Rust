@@ -1095,23 +1095,25 @@ private theorem check_step_preserves {scope : ground.Scope} {claim : family.Fami
           exact first (Nat.pos_of_ne_zero empty) bounded (by simp [TableChecked, held])
             (by simpa [core.option.Option.is_some, held] using ran)
         | some snapshot =>
-          have done : family.CheckState.TableProgress .Initial = after := Result.ok_injective
-            (by simpa [core.option.Option.is_some, held] using ran)
-          subst after
-          exact ⟨Nat.pos_of_ne_zero empty, bounded, snapshot, held, TableCheck.initial scope snapshot⟩
+          simp only [core.option.Option.is_some, held] at ran
+          obtain ⟨initial, created, installed⟩ := returnedBind ran
+          obtain rfl := (Result.ok_injective installed).symm
+          exact ⟨Nat.pos_of_ne_zero empty, bounded, snapshot, held, TableCheck.initial created⟩
   | TableProgress state =>
     obtain ⟨notEmpty, bounded, snapshot, held, verified⟩ := prior
     simp only [family.check_step, held] at ran
     obtain ⟨next, step, rest⟩ := returnedBind ran
     have nextAt := TableCheck.step_preserves verified step
-    cases next with
+    cases done : next.scan with
     | Accepted =>
+      rw [done] at rest
       apply first notEmpty bounded ?_ rest
       intro selected seen
       obtain rfl := Option.some.inj (held.symm.trans seen)
-      exact TableCheck.accepted nextAt
-    | Rejected => exact rejected rest
+      exact TableCheck.accepted nextAt done
+    | Rejected => rw [done] at rest; exact rejected rest
     | _ =>
+      rw [done] at rest
       obtain rfl := (Result.ok_injective rest).symm
       exact ⟨notEmpty, bounded, snapshot, held, nextAt⟩
   | Entries index =>

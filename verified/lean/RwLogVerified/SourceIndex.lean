@@ -328,6 +328,25 @@ inductive GroundAt (records : List TermRecord) (spell : Nat → Sym) : Nat → G
 
 namespace GroundAt
 
+theorem typed {symbols : Slice String} {records : Slice TermRecord} {flags : List Bool}
+    {spell : Nat → Sym} {i : Nat} {term : GTerm}
+    (layout : GroundLayout records.val flags symbols.val.length)
+    (ground : GroundAt records.val spell i term) :
+    ∀ (id : Usize), id.val = i → ∃ raw, SourceCertificate.TermAt symbols records id raw := by
+  induction ground with
+  | @sym i code record =>
+    intro id position
+    have exactRecord : records.val[id.val]? = some (1#u8, code, 0#usize) := position.symm ▸ record
+    cases layout.records i _ record with
+    | sym _ issued _ =>
+      exact ⟨_, .sym exactRecord (List.getElem?_eq_getElem issued)⟩
+  | @app i left right a b record earlierL earlierR _ _ lhs rhs =>
+    intro id position
+    obtain ⟨first, firstAt⟩ := lhs left rfl
+    obtain ⟨second, secondAt⟩ := rhs right rfl
+    exact ⟨.App first second, .app (position.symm ▸ record)
+      (by scalar_tac) (by scalar_tac) firstAt secondAt⟩
+
 theorem inside {records : List TermRecord} {spell : Nat → Sym} {i : Nat} {term : GTerm}
     (decoded : GroundAt records spell i term) : i < records.length := by
   cases decoded with

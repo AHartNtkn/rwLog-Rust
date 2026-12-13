@@ -212,7 +212,7 @@ theorem checked_family_contract {Reader : Type} {view : source.NameBytes Reader}
         (by simpa only [Runtime.Term.deref_list] using declarationNames) opened accepted stored
   have groundAt : GroundCertificate.ScopeAt (Gate.inputTape input claims) scope spell decode
       (DirectReference.sourceProgram raw).sorts := by
-    refine ⟨checked.input.instructions.symm, terms, checked.input.guards.symm,
+    refine ⟨checked.input.instructions.symm, terms, layout, checked.input.guards.symm,
       checked.input.spells, checked.distinct, decodeInj,
       by simpa only [scope, retained] using groundKeys,
       guardIndex, by simpa only [scope, retained] using exactKeys, ?_, ?_⟩

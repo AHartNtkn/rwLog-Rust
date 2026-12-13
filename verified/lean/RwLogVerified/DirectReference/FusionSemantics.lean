@@ -394,6 +394,18 @@ theorem solved_fusion_read_finishes {state : machine.Reference} {input : machine
   exact ⟨n, settled, built, output, payload, dense, ready, pinned, run, returned, matched.spelling ▸ row,
     matched.arena ▸ keep, ordered, guards, fused, meaning⟩
 
+theorem fusion_refuted {operation : machine.Binary} {nodes : Slice Node} {guards : List Usize}
+    {spell : Nat → Sym} {first second : machine.Row} {a b : Span} {width : Usize} {job : direct.Unifier}
+    (widthAt : width.val = first.width.val + second.width.val)
+    (left : RowSpanAt nodes spell guards first a) (right : RowSpanAt nodes spell guards second b)
+    (rejected : DecisionAt nodes spell width (fusionEquations operation first second) job .NoSolution)
+    (kind : operation ≠ .Union) (M : Interp) :
+    fusionDenotation operation M a b = ∅ := by
+  apply Set.eq_empty_iff_forall_notMem.mpr
+  intro p related
+  obtain ⟨σ, matched, _⟩ := (scoped_product left kind M p).mp related
+  exact rejected σ (((native_equations widthAt left right _).2 σ).mpr matched)
+
 /-- Refutation of the actual scoped fusion equations prunes precisely the
 chosen pinned operation. The unrestricted interpretation detects any match. -/
 theorem match_refuted_prunes {state : machine.Reference} {input : machine.MatchInput}
@@ -407,11 +419,7 @@ theorem match_refuted_prunes {state : machine.Reference} {input : machine.MatchI
     (leftMeaning : a.denAt Set.univ = pinnedA.denAt Set.univ)
     (rightMeaning : b.denAt Set.univ = pinnedB.denAt Set.univ) :
     spanOperation input.pair.operation pinnedA pinnedB = none := by
-  have empty : fusionDenotation input.pair.operation Set.univ a b = ∅ := by
-    apply Set.eq_empty_iff_forall_notMem.mpr
-    intro p related
-    obtain ⟨σ, matched, _⟩ := (scoped_product left kind Set.univ p).mp related
-    exact rejected σ (((native_equations widthAt left right _).2 σ).mpr matched)
+  have empty := fusion_refuted (job := job) widthAt left right rejected kind Set.univ
   rw [fusion_congr _ _ leftMeaning rightMeaning] at empty
   cases choose : input.pair.operation with
   | Union => exact (kind choose).elim

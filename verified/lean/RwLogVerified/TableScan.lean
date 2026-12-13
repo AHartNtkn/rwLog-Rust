@@ -346,14 +346,62 @@ def CheckedSeed (scope : ground.Scope) (arena : Option table.TableArena) (fact :
     stored.spans.val[index.val]? = some row ∧
     (∃ lhs rhs window, scope.input.instructions.val[fact.demand.instruction.val]? = some (.Span lhs rhs window)) ∧
     ∀ {tape spell expr} (M : RwLog.Interp),
-      DirectReference.LeafInputAt spell tape scope.input →
+      DirectReference.LeafInputAt spell tape scope.input → Function.Injective spell →
       SourceCertificate.ExprAt tape fact.demand.instruction expr →
       ScopedSpans.RowAt spell M stored.nodes stored.guards row
         (RwLog.denoteAt M (fun _ => ∅) (SourceCertificate.sourceRel expr))
 
+def valueRelation (spell : Nat → RwLog.Sym) (M : RwLog.Interp) (key : Nat → RwLog.GTerm)
+    (arena : Option table.TableArena) : table.RowValue → RwLog.PRel
+  | .Ground pair => {(key pair.1.val, key pair.2.val)}
+  | .Span id reverse =>
+    match arena with
+    | some storage =>
+      match storage.spans.val[id.val]? with
+      | some row => ScopedSpans.rowDenotation spell M storage (ScopedSpans.orientedRow row reverse)
+      | none => ∅
+    | none => ∅
+
+def ValueTyped (spell : Nat → RwLog.Sym) (arena : Option table.TableArena) : table.RowValue → Prop
+  | .Ground _ => True
+  | .Span id _ => ∃ stored row span, arena = some stored ∧ stored.spans.val[id.val]? = some row ∧
+    DirectReference.RowSpanAt stored.nodes.deref spell stored.guards.val row span
+
+def GroundInputs (scope : ground.Scope) (tape : source.SourceTape)
+    (key : Nat → RwLog.GTerm) : Prop :=
+  ∀ id : Usize, scope.input.term_ground.val[id.val]? = some true →
+    ∃ raw, SourceCertificate.TermAt tape.symbols tape.terms id raw ∧
+      ∀ σ, (SourceCertificate.rawPattern raw).bind σ = key id.val
+
+inductive BinaryRule (scope : ground.Scope) (fact first second : table.Fact) : machine.Binary → Prop where
+  | meet {left right : Usize}
+      (read : scope.input.instructions.val[fact.demand.instruction.val]? = some (.And left right))
+      (firstAt : first.demand.instruction = left) (secondAt : second.demand.instruction = right) :
+      BinaryRule scope fact first second .Meet
+  | sequence {left right : Usize}
+      (read : scope.input.instructions.val[fact.demand.instruction.val]? = some (.Seq left right))
+      (firstAt : first.demand.instruction = left) (secondAt : second.demand.instruction = right) :
+      BinaryRule scope fact first second .Compose
+
+def CheckedFusion (scope : ground.Scope) (arena : Option table.TableArena)
+    (facts : alloc.vec.Vec table.Fact) (i : Usize) (fact : table.Fact) : Prop :=
+  ∃ (firstIndex secondIndex : Usize) (first second : table.Fact) (operation : machine.Binary)
+    (stored : table.TableArena) (spanId : Usize) (row : machine.Row),
+    firstIndex.val < i.val ∧ secondIndex.val < i.val ∧
+    facts.val[firstIndex.val]? = some first ∧ facts.val[secondIndex.val]? = some second ∧
+    BinaryRule scope fact first second operation ∧
+    arena = some stored ∧ fact.value = .Span spanId false ∧ stored.spans.val[spanId.val]? = some row ∧
+    ∀ {tape spell key} (M : RwLog.Interp),
+      DirectReference.LeafInputAt spell tape scope.input → GroundInputs scope tape key →
+      Function.Injective spell → ValueTyped spell arena first.value → ValueTyped spell arena second.value →
+      ScopedSpans.RowAt spell M stored.nodes stored.guards row
+        (ScopedSpans.applyRelation operation
+          (valueRelation spell M key arena first.value) (valueRelation spell M key arena second.value))
+
 def FactEvidence (scope : ground.Scope) (arena : Option table.TableArena)
     (facts : alloc.vec.Vec table.Fact) (i : Usize) (fact : table.Fact) : Prop :=
-  table.derived scope facts.deref i fact = .ok true ∨ CheckedSeed scope arena fact
+  table.derived scope facts.deref i fact = .ok true ∨ CheckedSeed scope arena fact ∨
+    CheckedFusion scope arena facts i fact
 
 def CheckedFacts (scope : ground.Scope) (arena : Option table.TableArena) (facts : alloc.vec.Vec table.Fact) : Prop :=
   ∀ (i : Usize) fact, facts.val[i.val]? = some fact →

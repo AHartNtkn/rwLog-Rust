@@ -44,10 +44,7 @@ fn check_rows(
     while slots > 0 {
         slots -= 1;
         progress = table::check_step(scope, snapshot, progress);
-        if matches!(
-            progress,
-            table::CheckState::RowsDone | table::CheckState::Rejected
-        ) {
+        if matches!(progress.scan, table::Scan::RowsDone | table::Scan::Rejected) {
             return progress;
         }
     }
@@ -103,7 +100,7 @@ impl Query {
                     self.admission = Some(Admission::Exact(claim, family::CheckState::Table));
                 }
                 Some(Offer::Partial(snapshot)) => {
-                    self.admission = Some(Admission::Partial(snapshot, table::CheckState::Initial));
+                    self.admission = Some(Admission::Partial(snapshot, table::CheckState::new()));
                 }
                 None => (),
             }
@@ -140,10 +137,11 @@ impl Query {
                 }
             }
             Admission::Partial(snapshot, progress) => {
-                match check_rows(self.scope(), &snapshot, progress, slots) {
-                    table::CheckState::RowsDone => self.publish_partial(snapshot),
-                    table::CheckState::Rejected => (),
-                    next => self.admission = Some(Admission::Partial(snapshot, next)),
+                let next = check_rows(self.scope(), &snapshot, progress, slots);
+                match next.scan {
+                    table::Scan::RowsDone => self.publish_partial(snapshot),
+                    table::Scan::Rejected => (),
+                    _ => self.admission = Some(Admission::Partial(snapshot, next)),
                 }
             }
         }

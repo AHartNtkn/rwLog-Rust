@@ -318,7 +318,7 @@ fn check_step(scope: Scope<'_>, claim: &FamilyClaim, state: CheckState) -> Check
                 return CheckState::Rejected;
             }
             if claim.table.is_some() {
-                CheckState::TableProgress(table::CheckState::Initial)
+                CheckState::TableProgress(table::CheckState::new())
             } else {
                 CheckState::Entries(0)
             }
@@ -327,10 +327,11 @@ fn check_step(scope: Scope<'_>, claim: &FamilyClaim, state: CheckState) -> Check
             let Some(snapshot) = &claim.table else {
                 return CheckState::Rejected;
             };
-            match table::check_step(scope, snapshot, progress) {
-                table::CheckState::Accepted => CheckState::Entries(0),
-                table::CheckState::Rejected => CheckState::Rejected,
-                next => CheckState::TableProgress(next),
+            let next = table::check_step(scope, snapshot, progress);
+            match next.scan {
+                table::Scan::Accepted => CheckState::Entries(0),
+                table::Scan::Rejected => CheckState::Rejected,
+                _ => CheckState::TableProgress(next),
             }
         }
         CheckState::Entries(index) => {

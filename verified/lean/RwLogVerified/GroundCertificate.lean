@@ -15,6 +15,7 @@ structure ScopeAt (tape : source.SourceTape) (scope : ground.Scope)
     (spell : Nat → Sym) (key : Nat → GTerm) (S : Sorts) : Prop where
   expressions : tape.expressions.val = scope.input.instructions.val
   terms : tape.terms.val = scope.input.terms.val
+  layout : SourceIndex.GroundLayout tape.terms.val scope.input.term_ground.val tape.symbols.val.length
   guards : tape.guards.val = scope.input.guards.val
   spells : ∀ id : Usize, ∀ label, tape.symbols.val[id.val]? = some label → spell id.val = label
   distinct : Function.Injective spell
@@ -64,6 +65,15 @@ theorem ground_pattern {symbols : Slice String} {records : Slice TermRecord} {sp
     | app other _ _ left right =>
       cases Option.some.inj (read.symm.trans other)
       simp only [rawPattern, Term.bind, ihLeft left, ihRight right]
+
+theorem ground_source {tape : source.SourceTape} {scope : ground.Scope} {spell : Nat → Sym}
+    {key : Nat → GTerm} {S : Sorts} (atScope : ScopeAt tape scope spell key S) {id : Usize}
+    (marked : scope.input.term_ground.val[id.val]? = some true) :
+    ∃ raw, TermAt tape.symbols tape.terms id raw ∧ ∀ σ, (rawPattern raw).bind σ = key id.val := by
+  have ground := (atScope.keys id.val).mp marked
+  rw [← atScope.terms] at ground
+  obtain ⟨raw, typed⟩ := ground.typed atScope.layout id rfl
+  exact ⟨raw, typed, ground_pattern atScope.spells typed ground⟩
 
 private theorem disequality_lookup {input : machine.Input} {head right lhs rhs : Usize}
     (ran : ground.disequality_arguments input head right = .ok (some (lhs, rhs))) :

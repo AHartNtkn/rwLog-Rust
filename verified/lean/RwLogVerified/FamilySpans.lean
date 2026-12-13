@@ -43,35 +43,6 @@ private theorem source_plan {input tape spell M pc expr reader} {compiler : fami
     ReaderPlan input compiler.arena.nodes compiler.arena.guards reader spell M
       (denoteAt M (fun _ => ∅) (SourceCertificate.sourceRel expr)) := ScopedSpans.source_plan atInput typed created
 
-private theorem fusion_plan {input operation first second spell M a b width job reader} {symbols : Slice String}
-    {arena : family_spans.SpanArena}
-    (widthAt : width.val = first.width.val + second.width.val)
-    (left : RowSpanAt arena.nodes.deref spell arena.guards.val first a)
-    (right : RowSpanAt arena.nodes.deref spell arena.guards.val second b)
-    (kind : operation ≠ .Union)
-    (loaded : job.state.bindings.val.length = width.val)
-    (decision : Runtime.Term.DecisionAt arena.nodes.deref spell width
-      (fusionEquations operation first second) job .Solved)
-    (ranked : ∃ θ rank, Runtime.Term.RankedMatch arena.nodes.deref spell job.state θ rank)
-    (started : machine.fused_readback operation first second job.state.bindings arena.guards.len = .ok (some reader)) :
-    ReaderPlan input arena.nodes arena.guards reader spell M (fusionDenotation operation M a b) := by
-  obtain ⟨ctx, original, firstGuards, secondGuards, atScope⟩ :=
-    match_solved_arena_span input arena.nodes arena.guards operation first second symbols widthAt left right
-      kind loaded decision
-  obtain ⟨θ, rank, correct⟩ := ranked
-  have modeled : Runtime.Term.RankedMatch ctx.base ctx.spell job.state θ rank := by
-    rw [atScope.arena, atScope.spelling]
-    exact correct
-  obtain ⟨readRank, readOrder⟩ := solved_bank_read_order ctx job.state atScope.scope atScope.well modeled
-  have receipt := fused_readback_spec operation first second job.state.bindings arena.guards.len kind
-  rw [started, WP.spec_ok] at receipt
-  obtain ⟨actual, same, initialized⟩ := receipt
-  obtain rfl := Option.some.inj same
-  rw [← atScope.scope] at initialized
-  exact ⟨ctx, original, _, _, _, _, firstGuards, secondGuards, readRank, atScope.arena,
-    atScope.spelling, initialized, readOrder, atScope.well, atScope.source, atScope.left, atScope.right,
-    atScope.firstAt, atScope.secondAt, atScope.split, atScope.meaning M⟩
-
 private structure Context where
   tape : source.SourceTape
   scope : ground.Scope
@@ -95,14 +66,8 @@ private def RowsAt (ctx : Context) (arena : family_spans.SpanArena) : Prop :=
     ctx.claim.entries.val[index]? = some entry → SourceCertificate.ExprAt ctx.tape entry.instruction expr →
     RowAt ctx.spell ctx.model arena row (ctx.pairs index)
 
-private def MatchingAt (ctx : Context) (arena : family_spans.SpanArena)
-    (operation : machine.Binary) (first second : machine.Row) (job : rwlog_term.direct.Unifier)
-    (expected : PRel) : Prop :=
-  ∃ (width : Usize) (left right : Span), width.val = first.width.val + second.width.val ∧ operation ≠ .Union ∧
-    RowSpanAt arena.nodes.deref ctx.spell arena.guards.val first left ∧
-    RowSpanAt arena.nodes.deref ctx.spell arena.guards.val second right ∧
-    Runtime.Term.MatchReadyAt arena.nodes.deref ctx.spell width (fusionEquations operation first second) job ∧
-    fusionDenotation operation ctx.model left right = expected
+private abbrev MatchingAt (ctx : Context) (arena : family_spans.SpanArena) :=
+  ScopedSpans.MatchingAt ctx.spell ctx.model arena.nodes arena.guards
 
 private def AtCurrent (ctx : Context) (arena : family_spans.SpanArena) (holds : PRel → Prop) : Prop :=
   ∀ {entry expr}, ctx.claim.entries.val[arena.rows.val.length]? = some entry →
@@ -112,6 +77,7 @@ private def JobAt (ctx : Context) (arena : family_spans.SpanArena) (work : famil
   match work.job with
   | .Read reader => AtCurrent ctx arena (ReadingAt ctx.scope.input arena reader ctx.spell ctx.model)
   | .Match job operation first second => AtCurrent ctx arena (MatchingAt ctx arena operation first second job)
+  | .ReadOperand .. => False
 
 private def CompilerAt (ctx : Context) (compiler : family_spans.SpanCompiler) : Prop :=
   RowsAt ctx compiler.arena ∧ Topological compiler.arena.nodes.deref ∧
@@ -301,24 +267,6 @@ private theorem discard_arena {ctx : Context} {done : Bool} {after : family_span
   obtain ⟨_, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
   exact empty_arena_at ctx
 
-private theorem match_result {ctx : Context} {arena : family_spans.SpanArena}
-    {operation first second unifier next expected status}
-    (known : MatchingAt ctx arena operation first second unifier expected)
-    (room : Runtime.Term.Room unifier.state)
-    (ran : unifier.step arena.nodes.deref = .ok (status, next)) :
-    (status = .Pending → MatchingAt ctx arena operation first second next expected) ∧
-    (status = .Solved → ∀ reader,
-      machine.fused_readback operation first second next.state.bindings arena.guards.len = .ok (some reader) →
-      ReaderPlan ctx.scope.input arena.nodes arena.guards reader ctx.spell ctx.model expected) := by
-  obtain ⟨width, a, b, widthAt, supported, left, right, ready, meaning⟩ := known
-  obtain ⟨decision, pending, solved⟩ := Runtime.Term.match_ready_step ctx.ground.distinct
-    (fusion_initial_equations widthAt left right operation) ready room ran
-  refine ⟨fun waits => ⟨width, a, b, widthAt, supported, left, right, pending waits, meaning⟩, ?_⟩
-  intro solvedAt reader built
-  obtain ⟨loaded, ranked⟩ := solved solvedAt
-  exact meaning ▸ fusion_plan (symbols := ctx.tape.symbols) widthAt left right supported loaded
-    (solvedAt ▸ decision) ranked built
-
 private theorem resume_job {ctx : Context} {before : family_spans.SpanCompiler}
     {work : family_spans.SpanWork} {done : Bool} {after : family_spans.SpanCompiler}
     (rows : RowsAt ctx before.arena) (topology : Topological before.arena.nodes.deref)
@@ -340,6 +288,7 @@ private theorem resume_job {ctx : Context} {before : family_spans.SpanCompiler}
   obtain ⟨⟨event, nodes, guards⟩, executed, continuation⟩ := returnedBind ran
   rcases work with ⟨job⟩
   cases job with
+  | ReadOperand _ _ _ => exact ready.elim
   | Read reader =>
     change AtCurrent ctx before.arena (ReadingAt ctx.scope.input before.arena reader ctx.spell ctx.model) at ready
     unfold family_spans.SpanWork.step at executed
@@ -392,7 +341,8 @@ private theorem resume_job {ctx : Context} {before : family_spans.SpanCompiler}
       | Pending =>
         obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
         obtain ⟨_, rfl⟩ := Prod.mk.inj (Result.ok_injective continuation)
-        exact ⟨rows, topology, fun stored typed => (match_result (ready stored typed) space unified).1 rfl⟩
+        exact ⟨rows, topology, fun stored typed => (ScopedSpans.match_result (input := ctx.scope.input) (symbols := ctx.tape.symbols)
+            ctx.ground.distinct (ready stored typed) space unified).1 rfl⟩
       | Solved =>
         obtain ⟨bank, moved, reading⟩ := returnedBind returned
         rw [Runtime.Term.bindings_exact] at moved
@@ -406,7 +356,8 @@ private theorem resume_job {ctx : Context} {before : family_spans.SpanCompiler}
           obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective installed)
           obtain ⟨_, rfl⟩ := Prod.mk.inj (Result.ok_injective continuation)
           exact ⟨rows, topology, fun stored typed => reading_start topology
-            ((match_result (ready stored typed) space unified).2 rfl reader built)⟩
+            ((ScopedSpans.match_result (symbols := ctx.tape.symbols) ctx.ground.distinct
+              (ready stored typed) space unified).2.1 rfl reader built)⟩
 
 private theorem fusion_started {before : family_spans.SpanCompiler} {operation left right job}
     (ran : before.fusion operation left right = .ok (some job)) :

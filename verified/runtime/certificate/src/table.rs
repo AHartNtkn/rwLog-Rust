@@ -1,8 +1,8 @@
 //! Derivation and closure certificates for tabled demands.
 
-use crate::family_spans::{SpanWork, SpanWorkStep};
+use crate::family_spans::{Operand, SpanWork, SpanWorkStep};
 use crate::ground::{self, Scope, Seed};
-use crate::machine::{Input, Row as SpanRow};
+use crate::machine::{Binary, Input, Row as SpanRow};
 use crate::source::Instruction;
 use rwlog_graph::lowering::{stack_pop, stack_push, Stack};
 use rwlog_term::Node;
@@ -140,13 +140,14 @@ enum CompareSpanStep {
 pub(crate) struct CompareSpan {
     pending: Stack<Pair>,
     matched: Vec<Option<usize>>,
+    first_node: usize,
     first: SpanRow,
     second: SpanRow,
     guard: usize,
 }
 
 impl CompareSpan {
-    fn new(first: SpanRow, second: SpanRow) -> Option<Self> {
+    fn new(first: SpanRow, second: SpanRow, first_node: usize) -> Option<Self> {
         if first.width != second.width || first.visible_width != second.visible_width {
             return None;
         }
@@ -168,13 +169,14 @@ impl CompareSpan {
         Some(Self {
             pending,
             matched: Vec::new(),
+            first_node,
             first,
             second,
             guard: 0,
         })
     }
 
-    fn step(&mut self, expected: &TableArena, advertised: &TableArena) -> CompareSpanStep {
+    fn step(&mut self, expected: &Replay, advertised: &TableArena) -> CompareSpanStep {
         let Some((left, right)) = stack_pop(&mut self.pending) else {
             if self.guard >= self.first.end_guard - self.first.first_guard {
                 if self.second.end_guard > advertised.guards.len() {
@@ -195,19 +197,22 @@ impl CompareSpan {
         let (Some(&a), Some(&b)) = (expected.nodes.get(left), advertised.nodes.get(right)) else {
             return CompareSpanStep::Different;
         };
-        if self.matched.len() <= left {
+        let Some(local) = left.checked_sub(self.first_node) else {
+            return CompareSpanStep::Different;
+        };
+        if self.matched.len() <= local {
             self.matched.push(None);
             stack_push(&mut self.pending, (left, right));
             return CompareSpanStep::Pending;
         }
-        if let Some(previous) = self.matched[left] {
+        if let Some(previous) = self.matched[local] {
             return if previous == right {
                 CompareSpanStep::Pending
             } else {
                 CompareSpanStep::Different
             };
         }
-        self.matched[left] = Some(right);
+        self.matched[local] = Some(right);
         match (a, b) {
             (Node::Sym(a), Node::Sym(b)) | (Node::Var(a), Node::Var(b)) if a == b => {
                 CompareSpanStep::Pending
@@ -255,19 +260,74 @@ pub struct TableClaim {
     pub arena: Option<TableArena>,
 }
 
-pub(crate) enum CheckState {
+/// Reconstructed rows stay in the same DAG for subsequent derivations.
+pub(crate) struct Replay {
+    nodes: Vec<Node>,
+    guards: Vec<usize>,
+    rows: Vec<Option<SpanRow>>,
+}
+
+impl Replay {
+    fn new() -> Self {
+        Self {
+            nodes: Vec::new(),
+            guards: Vec::new(),
+            rows: Vec::new(),
+        }
+    }
+
+    fn step(&mut self, input: &Input, work: SpanWork) -> SpanWorkStep {
+        work.step(input, &mut self.nodes, &mut self.guards)
+    }
+
+    fn operand(&self, input: &Input, value: RowValue) -> Option<Operand> {
+        match value {
+            RowValue::Ground((left, right))
+                if is_ground(input, left) && is_ground(input, right) =>
+            {
+                Some(Operand::Ground(left, right))
+            }
+            RowValue::Ground(_) => None,
+            RowValue::Span(span, reverse) => match self.rows.get(span) {
+                Some(&Some(row)) => Some(Operand::Scoped(row.oriented(reverse))),
+                _ => None,
+            },
+        }
+    }
+}
+
+pub(crate) struct CheckState {
+    pub(crate) scan: Scan,
+    replay: Replay,
+}
+
+impl CheckState {
+    pub(crate) fn new() -> Self {
+        Self {
+            scan: Scan::Initial,
+            replay: Replay::new(),
+        }
+    }
+}
+
+pub(crate) enum Scan {
     Initial,
     Fact(usize),
-    Seed {
+    Produce {
         index: usize,
         span: usize,
+        first_node: usize,
         work: SpanWork,
-        scratch: TableArena,
     },
-    CompareSeed {
+    Compare {
         index: usize,
+        span: usize,
         comparison: CompareSpan,
-        scratch: TableArena,
+    },
+    Record {
+        index: usize,
+        span: usize,
+        row: SpanRow,
     },
     Row(usize, usize),
     RowsDone,
@@ -543,16 +603,11 @@ pub(crate) fn restricted_rows(snapshot: &TableClaim, demand: DemandKey) -> Optio
     }
 }
 
-fn begin_copy(
-    snapshot: &TableClaim,
-    demand: usize,
-    source: DemandKey,
-    converse: bool,
-) -> CheckState {
+fn begin_copy(snapshot: &TableClaim, demand: usize, source: DemandKey, converse: bool) -> Scan {
     let Some(source) = find_demand(&snapshot.demands, source) else {
-        return CheckState::Rejected;
+        return Scan::Rejected;
     };
-    CheckState::Copy {
+    Scan::Copy {
         demand,
         source,
         row: 0,
@@ -561,35 +616,35 @@ fn begin_copy(
     }
 }
 
-fn begin_closure(scope: Scope<'_>, snapshot: &TableClaim, demand: usize) -> CheckState {
+fn begin_closure(scope: Scope<'_>, snapshot: &TableClaim, demand: usize) -> Scan {
     let Some(entry) = snapshot.demands.get(demand) else {
-        return CheckState::Accepted;
+        return Scan::Accepted;
     };
     let input = scope.input;
     let key = entry.demand;
     let Some(&instruction) = input.instructions.get(key.instruction) else {
-        return CheckState::Rejected;
+        return Scan::Rejected;
     };
     match instruction {
-        Instruction::Zero => CheckState::Closure(demand + 1),
+        Instruction::Zero => Scan::Closure(demand + 1),
         Instruction::Span { .. } => match restricted_seed(scope, key) {
-            Seed::Pair(a, b) if contains(&entry.rows, (a, b)) => CheckState::Closure(demand + 1),
-            Seed::Empty => CheckState::Closure(demand + 1),
+            Seed::Pair(a, b) if contains(&entry.rows, (a, b)) => Scan::Closure(demand + 1),
+            Seed::Empty => Scan::Closure(demand + 1),
             Seed::Unsupported if entry.demand.left.is_none() && entry.demand.right.is_none() => {
                 match entry.rows.get(0) {
                     Some(Row {
                         value: RowValue::Span(_, false),
                         ..
-                    }) => CheckState::Closure(demand + 1),
-                    _ => CheckState::Rejected,
+                    }) => Scan::Closure(demand + 1),
+                    _ => Scan::Rejected,
                 }
             }
-            _ => CheckState::Rejected,
+            _ => Scan::Rejected,
         },
         Instruction::Conv { body } => begin_copy(snapshot, demand, key.converse_at(body), true),
         Instruction::Call { definition } => {
             let Some(&body) = input.bodies.get(definition) else {
-                return CheckState::Rejected;
+                return Scan::Rejected;
             };
             begin_copy(snapshot, demand, key.at(body), false)
         }
@@ -602,9 +657,9 @@ fn begin_closure(scope: Scope<'_>, snapshot: &TableClaim, demand: usize) -> Chec
             };
             let Some(outer) = find_demand(&snapshot.demands, key.sequence_start(outer, reverse))
             else {
-                return CheckState::Rejected;
+                return Scan::Rejected;
             };
-            CheckState::Join {
+            Scan::Join {
                 demand,
                 outer,
                 inner,
@@ -615,13 +670,13 @@ fn begin_closure(scope: Scope<'_>, snapshot: &TableClaim, demand: usize) -> Chec
         }
         Instruction::Or { left, right } | Instruction::And { left, right } => {
             let Some(left) = find_demand(&snapshot.demands, key.at(left)) else {
-                return CheckState::Rejected;
+                return Scan::Rejected;
             };
             let Some(right) = find_demand(&snapshot.demands, key.at(right)) else {
-                return CheckState::Rejected;
+                return Scan::Rejected;
             };
             match instruction {
-                Instruction::Or { .. } => CheckState::Copy {
+                Instruction::Or { .. } => Scan::Copy {
                     demand,
                     source: left,
                     row: 0,
@@ -636,53 +691,53 @@ fn begin_closure(scope: Scope<'_>, snapshot: &TableClaim, demand: usize) -> Chec
                     } else {
                         (right, left)
                     };
-                    CheckState::Meet {
+                    Scan::Meet {
                         demand,
                         first,
                         second,
                         row: 0,
                     }
                 }
-                _ => CheckState::Rejected,
+                _ => Scan::Rejected,
             }
         }
     }
 }
 
-fn check_row(scope: Scope<'_>, snapshot: &TableClaim, demand: usize, index: usize) -> CheckState {
+fn check_row(scope: Scope<'_>, snapshot: &TableClaim, demand: usize, index: usize) -> Scan {
     let Some(entry) = snapshot.demands.get(demand) else {
-        return CheckState::RowsDone;
+        return Scan::RowsDone;
     };
     if index == 0 {
         if !valid_bound(scope.input, entry.demand.left)
             || !valid_bound(scope.input, entry.demand.right)
         {
-            return CheckState::Rejected;
+            return Scan::Rejected;
         }
         if demand > 0 {
             if !key_less(snapshot.demands[demand - 1].demand, entry.demand) {
-                return CheckState::Rejected;
+                return Scan::Rejected;
             }
         }
     }
     let Some(row) = entry.rows.get(index) else {
-        return CheckState::Row(demand + 1, 0);
+        return Scan::Row(demand + 1, 0);
     };
     let Some(fact) = snapshot.facts.get(row.fact) else {
-        return CheckState::Rejected;
+        return Scan::Rejected;
     };
     if !key_equal(fact.demand, entry.demand) || !value_equal(row.value, fact.value) {
-        return CheckState::Rejected;
+        return Scan::Rejected;
     }
     if !accepts_value(entry.demand, row.value) {
-        return CheckState::Rejected;
+        return Scan::Rejected;
     }
     if index > 0 {
         if !value_less(entry.rows[index - 1].value, row.value) {
-            return CheckState::Rejected;
+            return Scan::Rejected;
         }
     }
-    CheckState::Row(demand, index + 1)
+    Scan::Row(demand, index + 1)
 }
 
 fn check_copy(
@@ -692,17 +747,17 @@ fn check_copy(
     row: usize,
     next: Option<usize>,
     converse: bool,
-) -> CheckState {
+) -> Scan {
     let Some(&input) = snapshot.demands[source].rows.get(row) else {
         return match next {
-            Some(source) => CheckState::Copy {
+            Some(source) => Scan::Copy {
                 demand,
                 source,
                 row: 0,
                 next: None,
                 converse,
             },
-            None => CheckState::Closure(demand + 1),
+            None => Scan::Closure(demand + 1),
         };
     };
     let value = if converse {
@@ -711,9 +766,9 @@ fn check_copy(
         input.value
     };
     if !contains_value(&snapshot.demands[demand].rows, value) {
-        return CheckState::Rejected;
+        return Scan::Rejected;
     }
-    CheckState::Copy {
+    Scan::Copy {
         demand,
         source,
         row: row + 1,
@@ -728,23 +783,23 @@ fn check_meet(
     first: usize,
     second: usize,
     row: usize,
-) -> CheckState {
+) -> Scan {
     let Some(input) = snapshot.demands[first].rows.get(row) else {
-        return CheckState::Closure(demand + 1);
+        return Scan::Closure(demand + 1);
     };
     let Some(pair) = input.value.ground() else {
-        return CheckState::Rejected;
+        return Scan::Rejected;
     };
     let peers = &snapshot.demands[second].rows;
     if first_span(peers) != peers.len() {
-        return CheckState::Rejected;
+        return Scan::Rejected;
     }
     if contains(peers, pair) {
         if !contains(&snapshot.demands[demand].rows, pair) {
-            return CheckState::Rejected;
+            return Scan::Rejected;
         }
     }
-    CheckState::Meet {
+    Scan::Meet {
         demand,
         first,
         second,
@@ -760,12 +815,12 @@ fn check_join(
     reverse: bool,
     row: usize,
     bucket: Option<(usize, usize)>,
-) -> CheckState {
+) -> Scan {
     let Some(&input) = snapshot.demands[outer].rows.get(row) else {
-        return CheckState::Closure(demand + 1);
+        return Scan::Closure(demand + 1);
     };
     let Some(outer_pair) = input.value.ground() else {
-        return CheckState::Rejected;
+        return Scan::Rejected;
     };
     let (source, position) = match bucket {
         None => {
@@ -773,7 +828,7 @@ fn check_join(
                 .demand
                 .sequence_follow(inner, outer_pair, reverse);
             let Some(source) = find_demand(&snapshot.demands, key) else {
-                return CheckState::Rejected;
+                return Scan::Rejected;
             };
             (source, 0)
         }
@@ -781,13 +836,13 @@ fn check_join(
     };
     if let Some(candidate) = snapshot.demands[source].rows.get(position) {
         let Some(inner_pair) = candidate.value.ground() else {
-            return CheckState::Rejected;
+            return Scan::Rejected;
         };
         let pair = sequence_pair(outer_pair, inner_pair, reverse);
         if !contains(&snapshot.demands[demand].rows, pair) {
-            return CheckState::Rejected;
+            return Scan::Rejected;
         }
-        return CheckState::Join {
+        return Scan::Join {
             demand,
             outer,
             inner,
@@ -796,7 +851,7 @@ fn check_join(
             bucket: Some((source, position + 1)),
         };
     }
-    CheckState::Join {
+    Scan::Join {
         demand,
         outer,
         inner,
@@ -806,101 +861,164 @@ fn check_join(
     }
 }
 
-/// Check one fact, row, or closure obligation. A join retains its bucket cursor.
-pub(crate) fn check_step(scope: Scope<'_>, snapshot: &TableClaim, state: CheckState) -> CheckState {
-    match state {
-        CheckState::Initial => CheckState::Fact(0),
-        CheckState::Fact(index) => match snapshot.facts.get(index) {
-            Some(&fact) if derived(scope, &snapshot.facts, index, fact) => {
-                CheckState::Fact(index + 1)
-            }
-            Some(&Fact {
-                demand,
-                value: RowValue::Span(span, false),
-                reason: Reason::Leaf,
-            }) if demand.left.is_none() && demand.right.is_none() => {
-                match SpanWork::source(scope.input, demand.instruction, 0) {
-                    Some(work) => CheckState::Seed {
-                        index,
-                        span,
-                        work,
-                        scratch: TableArena {
-                            nodes: Vec::new(),
-                            guards: Vec::new(),
-                            spans: Vec::new(),
-                        },
-                    },
-                    None => CheckState::Rejected,
+fn fact_work(
+    scope: Scope<'_>,
+    facts: &[Fact],
+    index: usize,
+    fact: Fact,
+    replay: &Replay,
+) -> Option<SpanWork> {
+    let demand = fact.demand;
+    if demand.left.is_some() || demand.right.is_some() {
+        return None;
+    }
+    match fact.reason {
+        Reason::Leaf => SpanWork::source(scope.input, demand.instruction, replay.guards.len()),
+        Reason::One(_) => None,
+        Reason::Both(left_id, right_id) => {
+            let Some(left) = earlier(facts, index, left_id) else {
+                return None;
+            };
+            let Some(right) = earlier(facts, index, right_id) else {
+                return None;
+            };
+            let operation = match scope.input.instructions.get(demand.instruction) {
+                Some(&Instruction::And { left: a, right: b })
+                    if key_equal(left.demand, demand.at(a))
+                        && key_equal(right.demand, demand.at(b)) =>
+                {
+                    Binary::Meet
                 }
-            }
-            Some(_) => CheckState::Rejected,
-            None => CheckState::Row(0, 0),
-        },
-        CheckState::Seed {
-            index,
-            span,
-            work,
-            mut scratch,
-        } => {
-            let Some(arena) = &snapshot.arena else {
-                return CheckState::Rejected;
+                Some(&Instruction::Seq { left: a, right: b })
+                    if left.demand.instruction == a && right.demand.instruction == b =>
+                {
+                    Binary::Compose
+                }
+                _ => return None,
             };
-            let Some(&expected) = arena.spans.get(span) else {
-                return CheckState::Rejected;
+            let (Some(first), Some(second)) = (
+                replay.operand(scope.input, left.value),
+                replay.operand(scope.input, right.value),
+            ) else {
+                return None;
             };
-            match work.step(scope.input, &mut scratch.nodes, &mut scratch.guards) {
-                SpanWorkStep::Pending(work) => CheckState::Seed {
+            SpanWork::operands(operation, first, second, replay.guards.len())
+        }
+    }
+}
+
+/// Check one fact, row, or closure obligation. A join retains its bucket cursor.
+pub(crate) fn check_step(
+    scope: Scope<'_>,
+    snapshot: &TableClaim,
+    mut state: CheckState,
+) -> CheckState {
+    state.scan = check_scan(scope, snapshot, state.scan, &mut state.replay);
+    state
+}
+
+fn check_scan(scope: Scope<'_>, snapshot: &TableClaim, state: Scan, replay: &mut Replay) -> Scan {
+    match state {
+        Scan::Initial => Scan::Fact(0),
+        Scan::Fact(index) => match snapshot.facts.get(index) {
+            Some(&fact) if derived(scope, &snapshot.facts, index, fact) => Scan::Fact(index + 1),
+            Some(
+                &fact @ Fact {
+                    value: RowValue::Span(span, false),
+                    ..
+                },
+            ) => match fact_work(scope, &snapshot.facts, index, fact, replay) {
+                Some(work) => Scan::Produce {
                     index,
                     span,
+                    first_node: replay.nodes.len(),
                     work,
-                    scratch,
                 },
-                SpanWorkStep::Ready(row) => match CompareSpan::new(row, expected) {
-                    Some(comparison) => CheckState::CompareSeed {
-                        index,
-                        comparison,
-                        scratch,
-                    },
-                    None => CheckState::Rejected,
-                },
-                _ => CheckState::Rejected,
-            }
-        }
-        CheckState::CompareSeed {
+                None => Scan::Rejected,
+            },
+            Some(_) => Scan::Rejected,
+            None => Scan::Row(0, 0),
+        },
+        Scan::Produce {
             index,
-            mut comparison,
-            scratch,
+            span,
+            first_node,
+            work,
         } => {
             let Some(arena) = &snapshot.arena else {
-                return CheckState::Rejected;
+                return Scan::Rejected;
             };
-            match comparison.step(&scratch, arena) {
-                CompareSpanStep::Pending => CheckState::CompareSeed {
+            let Some(&expected) = arena.spans.get(span) else {
+                return Scan::Rejected;
+            };
+            match replay.step(scope.input, work) {
+                SpanWorkStep::Pending(work) => Scan::Produce {
                     index,
-                    comparison,
-                    scratch,
+                    span,
+                    first_node,
+                    work,
                 },
-                CompareSpanStep::Equal => CheckState::Fact(index + 1),
-                CompareSpanStep::Different => CheckState::Rejected,
+                SpanWorkStep::Ready(row) => match CompareSpan::new(row, expected, first_node) {
+                    Some(comparison) => Scan::Compare {
+                        index,
+                        span,
+                        comparison,
+                    },
+                    None => Scan::Rejected,
+                },
+                _ => Scan::Rejected,
             }
         }
-        CheckState::Row(demand, row) => check_row(scope, snapshot, demand, row),
-        CheckState::RowsDone => CheckState::Closure(0),
-        CheckState::Closure(demand) => begin_closure(scope, snapshot, demand),
-        CheckState::Copy {
+        Scan::Compare {
+            index,
+            span,
+            mut comparison,
+        } => {
+            let Some(arena) = &snapshot.arena else {
+                return Scan::Rejected;
+            };
+            if comparison.first.end_guard > replay.guards.len() {
+                return Scan::Rejected;
+            }
+            match comparison.step(replay, arena) {
+                CompareSpanStep::Pending => Scan::Compare {
+                    index,
+                    span,
+                    comparison,
+                },
+                CompareSpanStep::Equal => Scan::Record {
+                    index,
+                    span,
+                    row: comparison.first,
+                },
+                CompareSpanStep::Different => Scan::Rejected,
+            }
+        }
+        Scan::Record { index, span, row } => {
+            if replay.rows.len() <= span {
+                replay.rows.push(None);
+                return Scan::Record { index, span, row };
+            }
+            replay.rows[span] = Some(row);
+            Scan::Fact(index + 1)
+        }
+        Scan::Row(demand, row) => check_row(scope, snapshot, demand, row),
+        Scan::RowsDone => Scan::Closure(0),
+        Scan::Closure(demand) => begin_closure(scope, snapshot, demand),
+        Scan::Copy {
             demand,
             source,
             row,
             next,
             converse,
         } => check_copy(snapshot, demand, source, row, next, converse),
-        CheckState::Meet {
+        Scan::Meet {
             demand,
             first,
             second,
             row,
         } => check_meet(snapshot, demand, first, second, row),
-        CheckState::Join {
+        Scan::Join {
             demand,
             outer,
             inner,
@@ -908,7 +1026,7 @@ pub(crate) fn check_step(scope: Scope<'_>, snapshot: &TableClaim, state: CheckSt
             row,
             bucket,
         } => check_join(snapshot, demand, outer, inner, reverse, row, bucket),
-        CheckState::Accepted | CheckState::Rejected => state,
+        Scan::Accepted | Scan::Rejected => state,
     }
 }
 

@@ -203,7 +203,10 @@ theorem staged {before after : query.Query} {work : Usize} {proposal : Option qu
         | some claim =>
           cases claim with
           | Exact claim => exact .inr ⟨.Exact claim .Table, rfl, trivial, (Result.ok_injective ran).symm⟩
-          | Partial snapshot => exact .inr ⟨.Partial snapshot .Initial, rfl, trivial, (Result.ok_injective ran).symm⟩
+          | Partial snapshot =>
+            obtain ⟨initial, created, installed⟩ := returnedBind ran
+            exact .inr ⟨.Partial snapshot initial, rfl, TableCheck.initial created,
+              (Result.ok_injective installed).symm⟩
   · exact .inl (Result.ok_injective ran).symm
 
 inductive Finish (before : query.Query) (out : query.Advance) (after : query.Query) : Prop where
@@ -390,13 +393,14 @@ theorem Finish.preserves {before after : query.Query} {out : query.Advance} {sco
           change query.check_rows (scopeOf before) snapshot initial out.report.graph_slots = .ok progress at checked
           rw [atScope] at checked
           have verified := (PartialAdmission.check_rows_preserves received.2 checked).1
-          cases progress with
+          cases scanned : progress.scan with
           | RowsDone =>
+            rw [scanned] at kept
             have scopeReady : query.Query.scope {before with admission := none} = .ok scope := by
               rw [← atScope]
               simp [query.Query.scope, gate.Query.input, machine.Reference.impl.input, scopeOf]
             obtain ⟨frame, saved⟩ := PartialAdmission.publish_partial_at scopeReady
-              (TableCheck.derivations verified) kept
+              (TableCheck.derivations verified scanned) kept
             have all : ∀ claim ∈ after.partial.val, PartialAdmission.PartialAt scope claim := by
               rcases saved with same | ⟨claim, _, added, _, checked, _, _⟩
               · simpa only [same] using certified.2.2
@@ -418,9 +422,11 @@ theorem Finish.preserves {before after : query.Query} {out : query.Advance} {sco
             · intro claim stored
               exact (show after.family = before.family from frame.family).trans stored
           | Rejected =>
+            rw [scanned] at kept
             obtain rfl := (Result.ok_injective kept).symm
             exact ⟨rfl, rfl, rfl, cleared, fun _ same => same, .unchanged rfl rfl⟩
           | _ =>
+            rw [scanned] at kept
             obtain rfl := (Result.ok_injective kept).symm
             refine ⟨rfl, rfl, rfl, ⟨certified.1, ?_, certified.2.2⟩, fun _ same => same, .unchanged rfl rfl⟩
             intro candidate atCandidate

@@ -151,7 +151,7 @@ private def JoinAt (snapshot : table.TableClaim) (outer inner : Usize) (reverse 
 
 /-- Only closure cursors have a local coverage obligation. A rejected check
 cannot supply a coverage certificate. -/
-def At (scope : ground.Scope) (snapshot : table.TableClaim) : table.CheckState → Prop
+def At (scope : ground.Scope) (snapshot : table.TableClaim) : table.Scan → Prop
   | .Closure position => Prefix scope snapshot position
   | .Copy demand source row next converse => Prefix scope snapshot demand ∧
       Local scope snapshot demand (fun entry => CopyAt snapshot source row next converse entry.rows.deref)
@@ -176,8 +176,8 @@ private theorem add_one {i next : Usize} (called : (i + 1#usize : Result Usize) 
 private theorem advance_demand {scope : ground.Scope} {snapshot : table.TableClaim}
     {position : Usize} (prior : Prefix scope snapshot position) {entry : table.DemandRows}
     (stored : snapshot.demands.val[position.val]? = some entry)
-    (covered : DemandCovered scope snapshot entry) {after : table.CheckState}
-    (called : (do let next ← position + 1#usize; ok (.Closure next : table.CheckState)) =
+    (covered : DemandCovered scope snapshot entry) {after : table.Scan}
+    (called : (do let next ← position + 1#usize; ok (.Closure next : table.Scan)) =
       .ok after) : At scope snapshot after := by
   obtain ⟨next, advanced, returned⟩ := returnedBind called
   obtain rfl := (Result.ok_injective returned).symm
@@ -206,7 +206,7 @@ private theorem stored_selected {snapshot : table.TableClaim} (checked : RowsAt 
 
 private theorem check_copy {scope : ground.Scope} {snapshot : table.TableClaim}
     (rowsAt : RowsAt snapshot) {demand source row : Usize} {next : Option Usize}
-    {converse : Bool} {after : table.CheckState}
+    {converse : Bool} {after : table.Scan}
     (prior : At scope snapshot (.Copy demand source row next converse))
     (called : table.check_copy snapshot demand source row next converse = .ok after) :
     At scope snapshot after := by
@@ -242,7 +242,7 @@ private theorem check_copy {scope : ground.Scope} {snapshot : table.TableClaim}
         (add_one advanced).symm ▸ scan.extend found valid, finish⟩
 
 private theorem check_meet {scope : ground.Scope} {snapshot : table.TableClaim}
-    (rowsAt : RowsAt snapshot) {demand first second row : Usize} {after : table.CheckState}
+    (rowsAt : RowsAt snapshot) {demand first second row : Usize} {after : table.Scan}
     (prior : At scope snapshot (.Meet demand first second row))
     (called : table.check_meet snapshot demand first second row = .ok after) :
     At scope snapshot after := by
@@ -269,7 +269,7 @@ private theorem check_meet {scope : ground.Scope} {snapshot : table.TableClaim}
         have advanced (valid : Has right.rows.val pair → Has output.rows.deref.val pair)
             (continued : (do
               let nextRow ← row + 1#usize
-              ok (.Meet demand first second nextRow : table.CheckState)) = .ok after) :
+              ok (.Meet demand first second nextRow : table.Scan)) = .ok after) :
             At scope snapshot after := by
           obtain ⟨nextRow, moved, returned⟩ := returnedBind continued
           obtain rfl := (Result.ok_injective returned).symm
@@ -297,7 +297,7 @@ private theorem check_meet {scope : ground.Scope} {snapshot : table.TableClaim}
 
 private theorem check_join {scope : ground.Scope} {snapshot : table.TableClaim}
     (rowsAt : RowsAt snapshot) {demand outer inner row : Usize} {reverse : Bool}
-    {bucket : Option (Usize × Usize)} {after : table.CheckState}
+    {bucket : Option (Usize × Usize)} {after : table.Scan}
     (prior : At scope snapshot (.Join demand outer inner reverse row bucket))
     (called : table.check_join snapshot demand outer inner reverse row bucket = .ok after) :
     At scope snapshot after := by
@@ -324,7 +324,7 @@ private theorem check_join {scope : ground.Scope} {snapshot : table.TableClaim}
             match rhs.rows.val[cursor.val]? with
             | none =>
               let nextRow ← row + 1#usize
-              ok (.Join demand outer inner reverse nextRow none : table.CheckState)
+              ok (.Join demand outer inner reverse nextRow none : table.Scan)
             | some candidate =>
               match candidate.value with
               | .Span _ _ => ok .Rejected
@@ -332,7 +332,7 @@ private theorem check_join {scope : ground.Scope} {snapshot : table.TableClaim}
                 let covered ← table.contains output.rows.deref (sequencePair outerPair innerPair reverse)
                 if covered then
                   let nextCursor ← cursor + 1#usize
-                  ok (.Join demand outer inner reverse row (some (source, nextCursor)) : table.CheckState)
+                  ok (.Join demand outer inner reverse row (some (source, nextCursor)) : table.Scan)
                 else ok .Rejected) = .ok after) : At scope snapshot after := by
         cases read : rhs.rows.val[cursor.val]? with
         | none =>
@@ -416,7 +416,7 @@ private theorem begin_copy {scope : ground.Scope} {snapshot : table.TableClaim}
     (covered : ∀ input : table.DemandRows, selected snapshot sourceKey = some input.rows.deref →
       (∀ row ∈ input.rows.val, CopyRow entry.rows.deref converse row) →
       Coverage scope snapshot entry.demand entry.rows.deref instruction)
-    {after : table.CheckState}
+    {after : table.Scan}
     (called : table.begin_copy snapshot position sourceKey converse = .ok after) :
     At scope snapshot after := by
   unfold table.begin_copy at called
@@ -432,12 +432,12 @@ private theorem begin_copy {scope : ground.Scope} {snapshot : table.TableClaim}
       covered input (stored_selected rowsAt existing same)⟩
 
 private theorem two_sources {scope : ground.Scope} {snapshot : table.TableClaim}
-    {left right : table.DemandKey} {after : table.CheckState}
-    {continueWith : Usize → Usize → Option Usize → Result table.CheckState}
+    {left right : table.DemandKey} {after : table.Scan}
+    {continueWith : Usize → Usize → Option Usize → Result table.Scan}
     (called : (do
       let first ← table.find_demand snapshot.demands.deref left
       match first with
-      | none => ok (.Rejected : table.CheckState)
+      | none => ok (.Rejected : table.Scan)
       | some a =>
         let second ← table.find_demand snapshot.demands.deref right
         match second with
@@ -466,7 +466,7 @@ private theorem two_sources {scope : ground.Scope} {snapshot : table.TableClaim}
 
 private theorem begin_closure {scope : ground.Scope} {snapshot : table.TableClaim}
     (rowsAt : RowsAt snapshot) {position : Usize} (prior : Prefix scope snapshot position)
-    {after : table.CheckState} (called : table.begin_closure scope snapshot position = .ok after) :
+    {after : table.Scan} (called : table.begin_closure scope snapshot position = .ok after) :
     At scope snapshot after := by
   simp only [table.begin_closure, read_vec, bind_ok] at called
   cases stored : snapshot.demands.val[position.val]? with
@@ -610,9 +610,9 @@ private theorem begin_closure {scope : ground.Scope} {snapshot : table.TableClai
             let found ← table.find_demand snapshot.demands.deref
               (sequenceStart output.demand (if reverse then right else left) reverse)
             match found with
-            | none => ok table.CheckState.Rejected
+            | none => ok table.Scan.Rejected
             | some outer => ok (.Join position outer (if reverse then left else right) reverse
-                0#usize none : table.CheckState)) = .ok after) : At scope snapshot after := by
+                0#usize none : table.Scan)) = .ok after) : At scope snapshot after := by
           obtain ⟨found, lookedUp, checked⟩ := returnedBind tested
           cases found with
           | none =>
@@ -646,22 +646,29 @@ private theorem begin_closure {scope : ground.Scope} {snapshot : table.TableClai
           with_unfolding_all exact selectedSide
 
 theorem step_preserves {scope : ground.Scope} {snapshot : table.TableClaim}
-    (rowsAt : RowsAt snapshot) {before after : table.CheckState} (prior : At scope snapshot before)
-    (executed : table.check_step scope snapshot before = .ok after) : At scope snapshot after := by
+    (rowsAt : RowsAt snapshot) {before after : table.Scan} {replay written : table.Replay}
+    (prior : At scope snapshot before)
+    (executed : table.check_scan scope snapshot before replay = .ok (after, written)) :
+    At scope snapshot after := by
+  have read_result {run : Result table.Scan}
+      (wrapped : (do let scan ← run; ok (scan, replay)) = .ok (after, written)) : run = .ok after := by
+    obtain ⟨actual, read, returned⟩ := returnedBind wrapped
+    obtain rfl := (Prod.mk.inj (Result.ok_injective returned)).1
+    exact read
   cases before with
-  | Initial | Fact _ | Seed _ _ _ _ | CompareSeed _ _ _ | Row _ _ | RowsDone => exact prior.elim
-  | Closure position => exact begin_closure rowsAt (position := position) prior executed
+  | Initial | Fact _ | Produce _ _ _ _ | Compare _ _ _ | Record _ _ _ | Row _ _ | RowsDone => exact prior.elim
+  | Closure position => exact begin_closure rowsAt (position := position) prior (read_result executed)
   | Copy demand source row next converse =>
     exact check_copy rowsAt (demand := demand) (source := source) (row := row) (next := next)
-      (converse := converse) prior executed
+      (converse := converse) prior (read_result executed)
   | Meet demand first second row =>
     exact check_meet rowsAt (demand := demand) (first := first) (second := second) (row := row)
-      prior executed
+      prior (read_result executed)
   | Join demand outer inner reverse row bucket =>
     exact check_join rowsAt (demand := demand) (outer := outer) (inner := inner) (reverse := reverse)
-      (row := row) (bucket := bucket) prior executed
+      (row := row) (bucket := bucket) prior (read_result executed)
   | Accepted | Rejected =>
-    obtain rfl := (Result.ok_injective executed).symm
+    obtain rfl := (Prod.mk.inj (Result.ok_injective executed)).1
     exact prior
 
 end RwLogVerified.TableClosure

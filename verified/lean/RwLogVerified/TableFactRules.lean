@@ -13,7 +13,7 @@ structure Earlier (facts : alloc.vec.Vec table.Fact) (index premise : Usize)
   before : premise.val < index.val
   stored : facts.val[premise.val]? = some fact
 
-private theorem earlier_of_read {facts : alloc.vec.Vec table.Fact} {index premise : Usize}
+theorem earlier_of_read {facts : alloc.vec.Vec table.Fact} {index premise : Usize}
     {fact : table.Fact} (checked : table.earlier facts.deref index premise = .ok (some fact)) :
     Earlier facts index premise fact := by
   simp only [table.earlier, read_vec, bind_ok] at checked

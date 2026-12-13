@@ -38,6 +38,22 @@ enum Job {
         second: Row,
     },
     Read(Readback),
+    ReadOperand {
+        reader: Readback,
+        operation: Binary,
+        next: NextOperand,
+    },
+}
+
+#[derive(Clone, Copy)]
+pub enum Operand {
+    Ground(usize, usize),
+    Scoped(Row),
+}
+
+enum NextOperand {
+    Right(Operand),
+    Fuse(Row),
 }
 
 /// The same scoped work item is used for circuit entries and table inferences.
@@ -54,6 +70,23 @@ pub enum SpanWorkStep {
 }
 
 impl SpanWork {
+    fn ground_reader(left: usize, right: usize, first_guard: usize) -> Readback {
+        Readback::new(
+            Scope::Source,
+            View {
+                term: left,
+                offset: 0,
+            },
+            View {
+                term: right,
+                offset: 0,
+            },
+            GuardRange::empty(),
+            GuardRange::empty(),
+            first_guard,
+        )
+    }
+
     pub fn source(input: &Input, instruction: usize, first_guard: usize) -> Option<Self> {
         let Some(&Instruction::Span {
             left,
@@ -97,6 +130,37 @@ impl SpanWork {
                 second,
             },
         })
+    }
+
+    pub fn operands(
+        operation: Binary,
+        first: Operand,
+        second: Operand,
+        first_guard: usize,
+    ) -> Option<Self> {
+        match first {
+            Operand::Scoped(first) => Self::second(operation, first, second, first_guard),
+            Operand::Ground(left, right) => Some(Self {
+                job: Job::ReadOperand {
+                    reader: Self::ground_reader(left, right, first_guard),
+                    operation,
+                    next: NextOperand::Right(second),
+                },
+            }),
+        }
+    }
+
+    fn second(operation: Binary, first: Row, second: Operand, first_guard: usize) -> Option<Self> {
+        match second {
+            Operand::Scoped(second) => Self::fusion(operation, first, second),
+            Operand::Ground(left, right) => Some(Self {
+                job: Job::ReadOperand {
+                    reader: Self::ground_reader(left, right, first_guard),
+                    operation,
+                    next: NextOperand::Fuse(first),
+                },
+            }),
+        }
     }
 
     /// Run one unification or readback transition, writing only new arena entries.
@@ -150,6 +214,37 @@ impl SpanWork {
                         job: Job::Read(reader),
                     }),
                     ReadStep::Ready(row) => SpanWorkStep::Ready(row),
+                    ReadStep::Malformed => SpanWorkStep::DiscardReadback,
+                }
+            }
+            Job::ReadOperand {
+                mut reader,
+                operation,
+                next,
+            } => {
+                if !reader.has_room(nodes, guards) {
+                    return SpanWorkStep::DiscardReadback;
+                }
+                match reader.step(input, nodes, guards) {
+                    ReadStep::Pending => SpanWorkStep::Pending(Self {
+                        job: Job::ReadOperand {
+                            reader,
+                            operation,
+                            next,
+                        },
+                    }),
+                    ReadStep::Ready(row) => {
+                        let next = match next {
+                            NextOperand::Right(second) => {
+                                Self::second(operation, row, second, guards.len())
+                            }
+                            NextOperand::Fuse(first) => Self::fusion(operation, first, row),
+                        };
+                        match next {
+                            Some(work) => SpanWorkStep::Pending(work),
+                            None => SpanWorkStep::Unavailable,
+                        }
+                    }
                     ReadStep::Malformed => SpanWorkStep::DiscardReadback,
                 }
             }

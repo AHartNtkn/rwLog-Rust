@@ -51,6 +51,9 @@ remaining backend capabilities are tracked below.
 - [ ] Extend incremental tabling to recursive symbolic families with
   constructor-indexed and endpoint-restricted demands. Check symbolic meet
   and composition when deriving rows and closing demands.
+- [x] Replay symbolic meet and sequence derivations for partial tables in
+  the same checker used for finite closure. Share the replay arena across
+  facts and use constructor buckets to select symbolic meet candidates.
 - [x] Refute shared source terms in self-disequality guards, including
   hidden variables, before scheduling the span as a table seed.
 - [x] Resume demand discovery, indexed delivery and table export across
@@ -199,7 +202,8 @@ descriptor. Span-valued circuit entries can borrow endpoints and guards
 from a checked dynamic arena. Each compiler tick uses a graph credit, and
 composition can construct terms absent from the source DAG. The
 `checked_compiled_span` theorem relates the borrowed result to its source
-subexpression. Finite tables still use sorted source DAG handles.
+subexpression. Checked tables use sorted source handles for ground rows and
+borrow scoped row descriptors from an arena for symbolic rows.
 Once the count is finite, `FamilyCount::pair_at` reads a rank under a work
 budget. It uses child counts to select union branches and to split ranks
 across fixed-middle products. Converse exchanges endpoint reads. A
@@ -231,8 +235,13 @@ preview at 128 facts and requires at least twice the prior fact frontier for
 another. Export copies one fact or visits one row per credit. When the
 table cannot close, the final partial contains the fresh rows since the last
 preview. Partial approval stops at the checked row checkpoint and establishes
-source soundness from the facts already retained in the certificate. The
-public ledger records protected ranges and each family in service order.
+source soundness from the supporting facts. The checker reproduces symbolic
+meet and composition with the same scoped unifier used by the protected
+lane. It checks the result against the offered DAG and drops its replay arena
+and the supporting facts after admission. Recursive symbolic products can
+publish previews. Exact closure for these products and specialization of
+their symbolic endpoints remain open. The public ledger records protected
+ranges and each family in service order.
 Public answer positions use `u128`. Reference rows and family IDs retain
 their existing native address type. When no graph work remains, the
 protected reference can use the full budget.

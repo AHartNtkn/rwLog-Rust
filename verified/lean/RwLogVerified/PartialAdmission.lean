@@ -38,24 +38,26 @@ theorem check_rows_preserves {scope : ground.Scope} {snapshot : table.TableClaim
       have positive : slots.val = remaining.val + 1 := decrement.2.1
       obtain ⟨next, ran, afterStep⟩ := returnedBind afterCharge
       have nextKnown := TableCheck.step_preserves known ran
-      have stops (stopped : ok (.done next : ControlFlow (table.CheckState × Usize) table.CheckState) =
-          .ok event) : TableCheck.At scope snapshot after ∧
+      have stops (stopped : (ControlFlow.done next : ControlFlow (table.CheckState × Usize) table.CheckState) =
+          event) : TableCheck.At scope snapshot after ∧
             ∃ count ≤ budget, Steps scope snapshot count before after := by
-        obtain rfl := (Result.ok_injective stopped).symm
+        obtain rfl := stopped.symm
         obtain rfl := (Result.ok_injective tail).symm
         exact ⟨nextKnown, 1, by omega, .cons ran (.nil _)⟩
-      have resumes (continued : ok (.cont (next, remaining) :
-          ControlFlow (table.CheckState × Usize) table.CheckState) = .ok event) :
+      have resumes (continued : (ControlFlow.cont (next, remaining) :
+          ControlFlow (table.CheckState × Usize) table.CheckState) = event) :
           TableCheck.At scope snapshot after ∧
             ∃ count ≤ budget, Steps scope snapshot count before after := by
-        obtain rfl := (Result.ok_injective continued).symm
+        obtain rfl := continued.symm
         obtain ⟨afterKnown, count, within, path⟩ :=
           ih remaining.val (by omega) nextKnown tail rfl
         exact ⟨afterKnown, count + 1, by omega, .cons ran path⟩
-      obtain ⟨halt, _, decided⟩ := returnedBind afterStep
-      cases halt with
-      | false => exact resumes decided
-      | true => exact stops decided
+      have retained (scan : table.Scan) (same : next.scan = scan) :
+          {next with scan := scan} = next := by cases next; simp_all
+      cases scanned : next.scan <;> rw [scanned] at afterStep <;> dsimp only at afterStep
+      all_goals
+        simp [bind_ok, retained _ scanned] at afterStep
+        first | exact resumes afterStep | exact stops afterStep
     · simp only [available, ite_false] at called
       obtain rfl := (Result.ok_injective called).symm
       obtain rfl := (Result.ok_injective tail).symm
