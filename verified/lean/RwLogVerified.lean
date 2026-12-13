@@ -234,3 +234,6 @@ import RwLogVerified.SourceCertificate
 
 /-- info: 'RwLogVerified.FamilySpans.checked_compiled_span' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilySpans.checked_compiled_span
+
+/-- info: 'RwLogVerified.SpanGuards.window_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SpanGuards.window_exact

@@ -26,6 +26,8 @@ structure ModelAt (tape : source.SourceTape) (automaton : ground.Automaton)
   apply : ∀ {left right out a b}, stateAt left a → stateAt right b →
     ground.application_state automaton left right = .ok (some out) →
     stateAt out (.app a b)
+  known_symbol : ∀ {code}, ground.knows_symbol automaton code = .ok true →
+    ∃ label, tape.symbols.val[code.val]? = some label
   column : ∀ {sortId label selected}, tape.symbols.val[sortId.val]? = some label →
     ground.sort_column automaton sortId = .ok selected →
     match selected with
@@ -304,7 +306,7 @@ theorem empty_model {input : machine.Input} {tape : source.SourceTape}
   unfold ground.empty at empty
   obtain ⟨_, _, returned⟩ := returnedBind empty
   obtain rfl := (Result.ok_injective returned).symm
-  refine ⟨fun _ _ => False, ⟨?_, ?_, ?_, ?_, ?_⟩⟩
+  refine ⟨fun _ _ => False, ⟨?_, ?_, ?_, ?_, ?_, ?_⟩⟩
   · intro term raw state typed ran
     simp [ground.source_state, read_vec, alloc.vec.Vec.new] at ran
   · intro term value state typed ran
@@ -313,6 +315,8 @@ theorem empty_model {input : machine.Input} {tape : source.SourceTape}
     simp [ground.atom_state, read_vec, alloc.vec.Vec.new] at ran
   · intro _ _ _ _ _ impossible _
     exact impossible.elim
+  · intro id ran
+    simp [ground.knows_symbol, alloc.vec.Vec.new] at ran
   · intro sortId label selected spelled ran
     have noneAt : selected = none := by
       simpa [ground.sort_column, read_vec, alloc.vec.Vec.new] using ran.symm
@@ -372,7 +376,7 @@ theorem prepared_model {input : machine.Input} {tape : source.SourceTape}
     intro p s t knownAt sourceAt
     exact cached_states rootStates applications width stateRun knownAt sourceAt
   let model := TreeAutomataNative.model nm machine checked.valid
-  refine ⟨fun state term => state.val = (model.run term).val, ⟨?_, ?_, ?_, ?_, ?_⟩⟩
+  refine ⟨fun state term => state.val = (model.run term).val, ⟨?_, ?_, ?_, ?_, ?_, ?_⟩⟩
   · intro term raw state typed ran σ
     have read := GroundMember.source_state_at ran
     obtain ⟨value, meaning, evaluated⟩ := cache read typed
@@ -405,6 +409,14 @@ theorem prepared_model {input : machine.Input} {tape : source.SourceTape}
     have inside := TreeAutomataNative.application_index_lt machine checked.valid (model.run a) (model.run b)
     rw [List.getElem?_eq_getElem inside] at read
     exact congrArg UScalar.val (Option.some.inj read).symm
+  · intro id ran
+    have width := (GroundIndex.declaration_index_exact indexRun).1
+    have inside : id.val < tape.symbols.val.length := by
+      simp only [ground.knows_symbol] at ran
+      have index := of_decide_eq_true (Result.ok_injective ran)
+      change id.val < nameIndex.len.val at index
+      rwa [← bounded, ← width]
+    exact ⟨_, List.getElem?_eq_getElem inside⟩
   · intro sortId label selected found ran
     have indexAt := (GroundIndex.declaration_index_exact indexRun).2 sortId.val
       (by rw [bounded]; exact (List.getElem?_eq_some_iff.mp found).choose)

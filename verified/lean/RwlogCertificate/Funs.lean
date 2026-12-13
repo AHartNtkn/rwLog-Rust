@@ -4572,7 +4572,7 @@ def recurrence.check
           | source.Instruction.Call _ => ok false
 
 /-- [rwlog_certificate::ground::guards_hold]:
-    Source: 'certificate/src/ground.rs', lines 275:0-293:1 -/
+    Source: 'certificate/src/ground.rs', lines 279:0-297:1 -/
 def ground.guards_hold
   (scope : ground.Scope) (window : source.Window) : Result (Option Bool) := do
   if window.first > window.end
@@ -4602,7 +4602,7 @@ def ground.guards_hold
             else ok (some true)
 
 /-- [rwlog_certificate::ground::seed]:
-    Source: 'certificate/src/ground.rs', lines 295:0-315:1
+    Source: 'certificate/src/ground.rs', lines 299:0-319:1
     Visibility: public -/
 def ground.seed
   (scope : ground.Scope) (demand : Std.Usize) : Result ground.Seed := do
@@ -7129,43 +7129,36 @@ def family_membership.nested
   then ok (some { family := child, left, right })
   else ok none
 
-/-- [rwlog_certificate::span_match::child]:
-    Source: 'certificate/src/span_match.rs', lines 30:0-35:1 -/
-def span_match.child
-  (parent : family_membership.Port) (term : Std.Usize) :
-  Result family_membership.Port
+/-- [rwlog_certificate::ground::source_state]:
+    Source: 'certificate/src/ground.rs', lines 66:0-71:1 -/
+def ground.source_state
+  (automaton : ground.Automaton) (term : Std.Usize) :
+  Result (Option Std.Usize)
   := do
-  match parent with
-  | family_membership.Port.Term _ => ok (family_membership.Port.Term term)
-  | family_membership.Port.Key _ => ok (family_membership.Port.Key term)
+  let s := alloc.vec.Vec.deref automaton.states
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option
+      Std.Usize)) s term
+  match o with
+  | none => ok none
+  | some state => ok state
 
-/-- [rwlog_certificate::span_match::compare_heads]:
-    Source: 'certificate/src/span_match.rs', lines 133:0-143:1 -/
-def span_match.compare_heads
-  (left : family_membership.Port) (right : family_membership.Port)
-  (a : rwlog_term.view.Node) (b : rwlog_term.view.Node) :
-  Result (Option span_match.Comparison)
+/-- [rwlog_certificate::span_match::cached_state]:
+    Source: 'certificate/src/span_match.rs', lines 332:0-343:1 -/
+def span_match.cached_state
+  (automaton : ground.Automaton) (pattern : span_match.PatternArena)
+  (port : span_match.GuardPort) :
+  Result (Option Std.Usize)
   := do
-  match a with
-  | rwlog_term.view.Node.Var _ => ok none
-  | rwlog_term.view.Node.Sym a1 =>
-    match b with
-    | rwlog_term.view.Node.Var _ => ok none
-    | rwlog_term.view.Node.Sym b1 =>
-      if a1 = b1
-      then ok (some span_match.Comparison.Equal)
-      else ok (some span_match.Comparison.Different)
-    | rwlog_term.view.Node.App _ _ => ok (some span_match.Comparison.Different)
-  | rwlog_term.view.Node.App f a1 =>
-    match b with
-    | rwlog_term.view.Node.Var _ => ok none
-    | rwlog_term.view.Node.Sym _ => ok (some span_match.Comparison.Different)
-    | rwlog_term.view.Node.App g b1 =>
-      let p ← span_match.child left f
-      let p1 ← span_match.child right g
-      let p2 ← span_match.child left a1
-      let p3 ← span_match.child right b1
-      ok (some (span_match.Comparison.Children (p, p1) (p2, p3)))
+  match port with
+  | span_match.GuardPort.Pattern handle =>
+    match pattern with
+    | span_match.PatternArena.Source _ => ground.source_state automaton handle
+    | span_match.PatternArena.Generated _ => ok none
+  | span_match.GuardPort.Bound p =>
+    match p with
+    | family_membership.Port.Term _ => ok none
+    | family_membership.Port.Key handle => ground.source_state automaton handle
 
 /-- [rwlog_certificate::span_match::pattern_node]:
     Source: 'certificate/src/span_match.rs', lines 123:0-131:1 -/
@@ -7182,6 +7175,62 @@ def span_match.pattern_node
     match o with
     | none => ok none
     | some _ => ok o
+
+/-- [rwlog_certificate::span_match::port_node]:
+    Source: 'certificate/src/span_match.rs', lines 19:0-28:1 -/
+def span_match.port_node
+  (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
+  (port : family_membership.Port) :
+  Result (Option rwlog_term.view.Node)
+  := do
+  match port with
+  | family_membership.Port.Term term =>
+    let r ← rwlog_term.view.read nodes { term, offset := 0#usize } 0#usize
+    match r with
+    | core.result.Result.Ok h =>
+      match h with
+      | rwlog_term.view.Head.Var _ => ok none
+      | rwlog_term.view.Head.Sym code =>
+        ok (some (rwlog_term.view.Node.Sym code))
+      | rwlog_term.view.Head.App left right =>
+        ok (some (rwlog_term.view.Node.App left.term right.term))
+    | core.result.Result.Err _ => ok none
+  | family_membership.Port.Key term =>
+    let s := alloc.vec.Vec.deref input.terms
+    source_index.node_at s term
+
+/-- [rwlog_certificate::span_match::guard_node]:
+    Source: 'certificate/src/span_match.rs', lines 243:0-253:1 -/
+def span_match.guard_node
+  (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
+  (pattern : span_match.PatternArena) (port : span_match.GuardPort) :
+  Result (Option rwlog_term.view.Node)
+  := do
+  match port with
+  | span_match.GuardPort.Pattern id => span_match.pattern_node pattern id
+  | span_match.GuardPort.Bound port1 => span_match.port_node input nodes port1
+
+/-- [rwlog_certificate::span_match::child]:
+    Source: 'certificate/src/span_match.rs', lines 30:0-35:1 -/
+def span_match.child
+  (parent : family_membership.Port) (term : Std.Usize) :
+  Result family_membership.Port
+  := do
+  match parent with
+  | family_membership.Port.Term _ => ok (family_membership.Port.Term term)
+  | family_membership.Port.Key _ => ok (family_membership.Port.Key term)
+
+/-- [rwlog_certificate::span_match::{rwlog_certificate::span_match::GuardPort}::child]:
+    Source: 'certificate/src/span_match.rs', lines 227:4-232:5 -/
+def span_match.GuardPort.child
+  (self : span_match.GuardPort) (address : Std.Usize) :
+  Result span_match.GuardPort
+  := do
+  match self with
+  | span_match.GuardPort.Pattern _ => ok (span_match.GuardPort.Pattern address)
+  | span_match.GuardPort.Bound port =>
+    let p ← span_match.child port address
+    ok (span_match.GuardPort.Bound p)
 
 /-- [rwlog_certificate::span_match::{rwlog_certificate::span_match::Binding}::empty]:
     Source: 'certificate/src/span_match.rs', lines 51:4-57:5 -/
@@ -7296,6 +7345,180 @@ def span_match.lookup_binding
   := do
   span_match.lookup_binding_loop bindings slot value fuel 0#usize
 
+/-- [rwlog_certificate::ground::application_state]:
+    Source: 'certificate/src/ground.rs', lines 80:0-91:1 -/
+def ground.application_state
+  (automaton : ground.Automaton) (left : Std.Usize) (right : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let o ← lift (Usize.checked_mul left automaton.width)
+  match o with
+  | none => ok none
+  | some row =>
+    let o1 ← lift (Usize.checked_add row right)
+    match o1 with
+    | none => ok none
+    | some position =>
+      let s := alloc.vec.Vec.deref automaton.applications
+      let o2 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+          s position
+      match o2 with
+      | none => ok none
+      | some _ => ok o2
+
+/-- [rwlog_certificate::ground::atom_state]:
+    Source: 'certificate/src/ground.rs', lines 73:0-78:1 -/
+def ground.atom_state
+  (automaton : ground.Automaton) (symbol : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let s := alloc.vec.Vec.deref automaton.atoms
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize) s
+      symbol
+  match o with
+  | none => ok none
+  | some _ => ok o
+
+/-- [rwlog_certificate::span_match::bound_state]: loop body 0:
+    Source: 'certificate/src/span_match.rs', lines 359:4-402:1 -/
+@[rust_loop_body]
+def span_match.bound_state_loop.body
+  (input : machine.Input) (automaton : ground.Automaton)
+  (nodes : Slice rwlog_term.view.Node) (pattern : span_match.PatternArena)
+  (bindings : alloc.vec.Vec span_match.Binding) (term : span_match.GuardPort)
+  (fuel : Std.Usize) (stack : rwlog_graph.lowering.Stack span_match.StateTask)
+  (ready : Option Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec span_match.Binding) ×
+    span_match.GuardPort × Std.Usize × (rwlog_graph.lowering.Stack
+    span_match.StateTask) × (Option Std.Usize)) ((Option Std.Usize) ×
+    (alloc.vec.Vec span_match.Binding) × Std.Usize))
+  := do
+  let (b, fuel1) ← span_match.spend fuel
+  if b
+  then
+    match ready with
+    | none =>
+      let o ← span_match.cached_state automaton pattern term
+      match o with
+      | none =>
+        let o1 ← span_match.guard_node input nodes pattern term
+        match o1 with
+        | none => ok (done (none, bindings, fuel1))
+        | some n =>
+          match n with
+          | rwlog_term.view.Node.Var slot =>
+            let (o2, bindings1, fuel2) ←
+              span_match.lookup_binding bindings slot none fuel1
+            match o2 with
+            | none => ok (done (none, bindings1, fuel2))
+            | some o3 =>
+              match o3 with
+              | none => ok (done (none, bindings1, fuel2))
+              | some bound =>
+                ok (cont (bindings1, span_match.GuardPort.Bound bound, fuel2,
+                  stack, none))
+          | rwlog_term.view.Node.Sym symbol =>
+            let o2 ← ground.atom_state automaton symbol
+            match o2 with
+            | none => ok (done (none, bindings, fuel1))
+            | some _ => ok (cont (bindings, term, fuel1, stack, o2))
+          | rwlog_term.view.Node.App function argument =>
+            let gp ← span_match.GuardPort.child term argument
+            let stack1 ←
+              rwlog_graph.lowering.stack_push stack
+                (span_match.StateTask.Argument gp)
+            let term1 ← span_match.GuardPort.child term function
+            ok (cont (bindings, term1, fuel1, stack1, none))
+      | some _ => ok (cont (bindings, term, fuel1, stack, o))
+    | some state =>
+      let (o, stack1) ← rwlog_graph.lowering.stack_pop stack
+      match o with
+      | none => ok (done (ready, bindings, fuel1))
+      | some st =>
+        match st with
+        | span_match.StateTask.Argument argument =>
+          let stack2 ←
+            rwlog_graph.lowering.stack_push stack1 (span_match.StateTask.Apply
+              state)
+          ok (cont (bindings, argument, fuel1, stack2, none))
+        | span_match.StateTask.Apply left =>
+          let o1 ← ground.application_state automaton left state
+          match o1 with
+          | none => ok (done (none, bindings, fuel1))
+          | some _ => ok (cont (bindings, term, fuel1, stack1, o1))
+  else ok (done (none, bindings, fuel1))
+
+/-- [rwlog_certificate::span_match::bound_state]: loop 0:
+    Source: 'certificate/src/span_match.rs', lines 359:4-402:1 -/
+@[rust_loop]
+def span_match.bound_state_loop
+  (input : machine.Input) (automaton : ground.Automaton)
+  (nodes : Slice rwlog_term.view.Node) (pattern : span_match.PatternArena)
+  (bindings : alloc.vec.Vec span_match.Binding) (term : span_match.GuardPort)
+  (fuel : Std.Usize) (stack : rwlog_graph.lowering.Stack span_match.StateTask)
+  (ready : Option Std.Usize) :
+  Result ((Option Std.Usize) × (alloc.vec.Vec span_match.Binding) ×
+    Std.Usize)
+  := do
+  loop
+    (fun (bindings1, term1, fuel1, stack1, ready1) =>
+      span_match.bound_state_loop.body input automaton nodes pattern bindings1
+      term1 fuel1 stack1 ready1)
+    (bindings, term, fuel, stack, ready)
+
+/-- [rwlog_certificate::span_match::bound_state]:
+    Source: 'certificate/src/span_match.rs', lines 345:0-402:1 -/
+@[reducible]
+def span_match.bound_state
+  (input : machine.Input) (automaton : ground.Automaton)
+  (nodes : Slice rwlog_term.view.Node) (pattern : span_match.PatternArena)
+  (bindings : alloc.vec.Vec span_match.Binding) (term : span_match.GuardPort)
+  (fuel : Std.Usize) :
+  Result ((Option Std.Usize) × (alloc.vec.Vec span_match.Binding) ×
+    Std.Usize)
+  := do
+  span_match.bound_state_loop input automaton nodes pattern bindings term fuel
+    {
+      slots := (alloc.vec.Vec.new (Option span_match.StateTask)),
+      used := 0#usize
+    } none
+
+/-- [rwlog_certificate::span_match::bound_head]:
+    Source: 'certificate/src/span_match.rs', lines 255:0-278:1 -/
+def span_match.bound_head
+  (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
+  (pattern : span_match.PatternArena) (port : span_match.GuardPort)
+  (bindings : alloc.vec.Vec span_match.Binding) (fuel : Std.Usize) :
+  Result ((Option (span_match.GuardPort × rwlog_term.view.Node)) ×
+    (alloc.vec.Vec span_match.Binding) × Std.Usize)
+  := do
+  let o ← span_match.guard_node input nodes pattern port
+  match o with
+  | none => ok (none, bindings, fuel)
+  | some n =>
+    match n with
+    | rwlog_term.view.Node.Var slot =>
+      let (o1, bindings1, fuel1) ←
+        span_match.lookup_binding bindings slot none fuel
+      match o1 with
+      | none => ok (none, bindings1, fuel1)
+      | some o2 =>
+        match o2 with
+        | none => ok (some (port, n), bindings1, fuel1)
+        | some bound =>
+          let o3 ←
+            span_match.guard_node input nodes pattern
+              (span_match.GuardPort.Bound bound)
+          match o3 with
+          | none => ok (none, bindings1, fuel1)
+          | some head =>
+            ok (some (span_match.GuardPort.Bound bound, head), bindings1,
+              fuel1)
+    | rwlog_term.view.Node.Sym _ => ok (some (port, n), bindings, fuel)
+    | rwlog_term.view.Node.App _ _ => ok (some (port, n), bindings, fuel)
+
 /-- [rwlog_certificate::span_match::same_port]:
     Source: 'certificate/src/span_match.rs', lines 37:0-42:1 -/
 def span_match.same_port
@@ -7312,31 +7535,328 @@ def span_match.same_port
     | family_membership.Port.Term _ => ok false
     | family_membership.Port.Key b => ok (a = b)
 
-/-- [rwlog_certificate::span_match::port_node]:
-    Source: 'certificate/src/span_match.rs', lines 19:0-28:1 -/
-def span_match.port_node
-  (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
-  (port : family_membership.Port) :
-  Result (Option rwlog_term.view.Node)
+/-- [rwlog_certificate::span_match::{rwlog_certificate::span_match::GuardPort}::same]:
+    Source: 'certificate/src/span_match.rs', lines 234:4-240:5 -/
+def span_match.GuardPort.same
+  (self : span_match.GuardPort) (other : span_match.GuardPort) :
+  Result Bool
   := do
-  match port with
-  | family_membership.Port.Term term =>
-    let r ← rwlog_term.view.read nodes { term, offset := 0#usize } 0#usize
-    match r with
-    | core.result.Result.Ok h =>
-      match h with
-      | rwlog_term.view.Head.Var _ => ok none
-      | rwlog_term.view.Head.Sym code =>
-        ok (some (rwlog_term.view.Node.Sym code))
-      | rwlog_term.view.Head.App left right =>
-        ok (some (rwlog_term.view.Node.App left.term right.term))
-    | core.result.Result.Err _ => ok none
-  | family_membership.Port.Key term =>
-    let s := alloc.vec.Vec.deref input.terms
-    source_index.node_at s term
+  match self with
+  | span_match.GuardPort.Pattern a =>
+    match other with
+    | span_match.GuardPort.Pattern b => ok (a = b)
+    | span_match.GuardPort.Bound _ => ok false
+  | span_match.GuardPort.Bound a =>
+    match other with
+    | span_match.GuardPort.Pattern _ => ok false
+    | span_match.GuardPort.Bound b => span_match.same_port a b
+
+/-- [rwlog_certificate::span_match::compare_heads]:
+    Source: 'certificate/src/span_match.rs', lines 133:0-141:1 -/
+def span_match.compare_heads
+  (a : rwlog_term.view.Node) (b : rwlog_term.view.Node) :
+  Result (Option span_match.Comparison)
+  := do
+  match a with
+  | rwlog_term.view.Node.Var a1 =>
+    match b with
+    | rwlog_term.view.Node.Var b1 =>
+      if a1 = b1
+      then ok (some span_match.Comparison.Equal)
+      else ok none
+    | rwlog_term.view.Node.Sym _ => ok none
+    | rwlog_term.view.Node.App _ _ => ok none
+  | rwlog_term.view.Node.Sym a1 =>
+    match b with
+    | rwlog_term.view.Node.Var _ => ok none
+    | rwlog_term.view.Node.Sym b1 =>
+      if a1 = b1
+      then ok (some span_match.Comparison.Equal)
+      else ok (some span_match.Comparison.Different)
+    | rwlog_term.view.Node.App _ _ => ok (some span_match.Comparison.Different)
+  | rwlog_term.view.Node.App f a1 =>
+    match b with
+    | rwlog_term.view.Node.Var _ => ok none
+    | rwlog_term.view.Node.Sym _ => ok (some span_match.Comparison.Different)
+    | rwlog_term.view.Node.App g b1 =>
+      ok (some (span_match.Comparison.Children (f, g) (a1, b1)))
+
+/-- [rwlog_certificate::span_match::bound_equal]: loop body 0:
+    Source: 'certificate/src/span_match.rs', lines 294:4-324:1 -/
+@[rust_loop_body]
+def span_match.bound_equal_loop.body
+  (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
+  (pattern : span_match.PatternArena)
+  (stack : rwlog_graph.lowering.Stack (span_match.GuardPort ×
+  span_match.GuardPort)) (bindings : alloc.vec.Vec span_match.Binding)
+  (fuel : Std.Usize) :
+  Result (ControlFlow ((rwlog_graph.lowering.Stack (span_match.GuardPort ×
+    span_match.GuardPort)) × (alloc.vec.Vec span_match.Binding) × Std.Usize)
+    ((Option Bool) × (alloc.vec.Vec span_match.Binding) × Std.Usize))
+  := do
+  let (o, stack1) ← rwlog_graph.lowering.stack_pop stack
+  match o with
+  | none => ok (done (some true, bindings, fuel))
+  | some p =>
+    let (left, right) := p
+    let (b, fuel1) ← span_match.spend fuel
+    if b
+    then
+      let b1 ← span_match.GuardPort.same left right
+      if b1
+      then ok (cont (stack1, bindings, fuel1))
+      else
+        let (o1, bindings1, fuel2) ←
+          span_match.bound_head input nodes pattern left bindings fuel1
+        match o1 with
+        | none => ok (done (none, bindings1, fuel2))
+        | some p1 =>
+          let (left1, a) := p1
+          let (o2, bindings2, fuel3) ←
+            span_match.bound_head input nodes pattern right bindings1 fuel2
+          match o2 with
+          | none => ok (done (none, bindings2, fuel3))
+          | some p2 =>
+            let (right1, b2) := p2
+            let o3 ← span_match.compare_heads a b2
+            match o3 with
+            | none => ok (done (none, bindings2, fuel3))
+            | some c =>
+              match c with
+              | span_match.Comparison.Equal =>
+                ok (cont (stack1, bindings2, fuel3))
+              | span_match.Comparison.Different =>
+                ok (done (some false, bindings2, fuel3))
+              | span_match.Comparison.Children functions arguments =>
+                let (i, i1) := arguments
+                let gp ← span_match.GuardPort.child left1 i
+                let gp1 ← span_match.GuardPort.child right1 i1
+                let stack2 ← rwlog_graph.lowering.stack_push stack1 (gp, gp1)
+                let (i2, i3) := functions
+                let gp2 ← span_match.GuardPort.child left1 i2
+                let gp3 ← span_match.GuardPort.child right1 i3
+                let stack3 ←
+                  rwlog_graph.lowering.stack_push stack2 (gp2, gp3)
+                ok (cont (stack3, bindings2, fuel3))
+    else ok (done (none, bindings, fuel1))
+
+/-- [rwlog_certificate::span_match::bound_equal]: loop 0:
+    Source: 'certificate/src/span_match.rs', lines 294:4-324:1 -/
+@[rust_loop]
+def span_match.bound_equal_loop
+  (stack : rwlog_graph.lowering.Stack (span_match.GuardPort ×
+  span_match.GuardPort)) (input : machine.Input)
+  (nodes : Slice rwlog_term.view.Node) (pattern : span_match.PatternArena)
+  (bindings : alloc.vec.Vec span_match.Binding) (fuel : Std.Usize) :
+  Result ((Option Bool) × (alloc.vec.Vec span_match.Binding) × Std.Usize)
+  := do
+  loop
+    (fun (stack1, bindings1, fuel1) => span_match.bound_equal_loop.body input
+      nodes pattern stack1 bindings1 fuel1)
+    (stack, bindings, fuel)
+
+/-- [rwlog_certificate::span_match::bound_equal]:
+    Source: 'certificate/src/span_match.rs', lines 280:0-324:1 -/
+def span_match.bound_equal
+  (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
+  (pattern : span_match.PatternArena) (left : span_match.GuardPort)
+  (right : span_match.GuardPort) (bindings : alloc.vec.Vec span_match.Binding)
+  (fuel : Std.Usize) :
+  Result ((Option Bool) × (alloc.vec.Vec span_match.Binding) × Std.Usize)
+  := do
+  let stack ←
+    rwlog_graph.lowering.stack_push
+      {
+        slots :=
+          (alloc.vec.Vec.new
+            (Option
+            (span_match.GuardPort
+            ×
+            span_match.GuardPort))),
+        used := 0#usize
+      } (left, right)
+  span_match.bound_equal_loop stack input nodes pattern bindings fuel
+
+/-- [rwlog_certificate::ground::column_member]:
+    Source: 'certificate/src/ground.rs', lines 250:0-258:1 -/
+def ground.column_member
+  (automaton : ground.Automaton) (column : Std.Usize) (state : Std.Usize) :
+  Result (Option Bool)
+  := do
+  let s := alloc.vec.Vec.deref automaton.members
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
+      Bool)) s column
+  match o with
+  | none => ok none
+  | some members =>
+    let s1 := alloc.vec.Vec.deref members
+    let o1 ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool) s1
+        state
+    match o1 with
+    | none => ok none
+    | some _ => ok o1
+
+/-- [rwlog_certificate::ground::sort_column]:
+    Source: 'certificate/src/ground.rs', lines 243:0-248:1 -/
+def ground.sort_column
+  (automaton : ground.Automaton) («name» : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let s := alloc.vec.Vec.deref automaton.names
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option
+      Std.Usize)) s «name»
+  match o with
+  | none => ok none
+  | some column => ok column
+
+/-- [rwlog_certificate::ground::knows_symbol]:
+    Source: 'certificate/src/ground.rs', lines 239:0-241:1 -/
+def ground.knows_symbol
+  (automaton : ground.Automaton) («name» : Std.Usize) : Result Bool := do
+  let i := alloc.vec.Vec.len automaton.names
+  ok («name» < i)
+
+/-- [rwlog_certificate::span_match::bound_guard]:
+    Source: 'certificate/src/span_match.rs', lines 404:0-462:1 -/
+def span_match.bound_guard
+  (input : machine.Input) (automaton : ground.Automaton)
+  (nodes : Slice rwlog_term.view.Node) (pattern : span_match.PatternArena)
+  (guard : Std.Usize) (bindings : alloc.vec.Vec span_match.Binding)
+  (fuel : Std.Usize) :
+  Result ((Option Bool) × (alloc.vec.Vec span_match.Binding) × Std.Usize)
+  := do
+  let o ← span_match.pattern_node pattern guard
+  match o with
+  | none => ok (none, bindings, fuel)
+  | some n =>
+    match n with
+    | rwlog_term.view.Node.Var _ => ok (none, bindings, fuel)
+    | rwlog_term.view.Node.Sym _ => ok (none, bindings, fuel)
+    | rwlog_term.view.Node.App function argument =>
+      let o1 ← span_match.pattern_node pattern function
+      match o1 with
+      | none => ok (none, bindings, fuel)
+      | some n1 =>
+        match n1 with
+        | rwlog_term.view.Node.Var _ => ok (none, bindings, fuel)
+        | rwlog_term.view.Node.Sym «name» =>
+          let b ← ground.knows_symbol automaton «name»
+          if b
+          then
+            let o2 ← ground.sort_column automaton «name»
+            match o2 with
+            | none => ok (some false, bindings, fuel)
+            | some column =>
+              let (o3, bindings1, fuel1) ←
+                span_match.bound_state input automaton nodes pattern bindings
+                  (span_match.GuardPort.Pattern argument) fuel
+              match o3 with
+              | none => ok (none, bindings1, fuel1)
+              | some state =>
+                let o4 ← ground.column_member automaton column state
+                ok (o4, bindings1, fuel1)
+          else ok (none, bindings, fuel)
+        | rwlog_term.view.Node.App operator left =>
+          match input.disequality with
+          | none => ok (none, bindings, fuel)
+          | some builtin =>
+            let o2 ← span_match.pattern_node pattern operator
+            match o2 with
+            | none => ok (none, bindings, fuel)
+            | some n2 =>
+              match n2 with
+              | rwlog_term.view.Node.Var _ => ok (none, bindings, fuel)
+              | rwlog_term.view.Node.Sym «name» =>
+                if «name» != builtin
+                then ok (none, bindings, fuel)
+                else
+                  let (o3, bindings1, fuel1) ←
+                    span_match.bound_equal input nodes pattern
+                      (span_match.GuardPort.Pattern left)
+                      (span_match.GuardPort.Pattern argument) bindings fuel
+                  match o3 with
+                  | none => ok (none, bindings1, fuel1)
+                  | some equal => ok (some (¬ equal), bindings1, fuel1)
+              | rwlog_term.view.Node.App _ _ => ok (none, bindings, fuel)
+
+/-- [rwlog_certificate::span_match::bound_guards]: loop body 0:
+    Source: 'certificate/src/span_match.rs', lines 479:4-503:1 -/
+@[rust_loop_body]
+def span_match.bound_guards_loop.body
+  (input : machine.Input) (automaton : ground.Automaton)
+  (nodes : Slice rwlog_term.view.Node) (pattern : span_match.PatternArena)
+  (guards : Slice Std.Usize) (i : Std.Usize)
+  (bindings : alloc.vec.Vec span_match.Binding) (fuel : Std.Usize)
+  (index : Std.Usize) (unresolved : Bool) :
+  Result (ControlFlow ((alloc.vec.Vec span_match.Binding) × Std.Usize ×
+    Std.Usize × Bool) ((Option Bool) × (alloc.vec.Vec span_match.Binding) ×
+    Std.Usize))
+  := do
+  if index < i
+  then
+    let (b, fuel1) ← span_match.spend fuel
+    if b
+    then
+      let i1 ← Slice.index_usize guards index
+      let (o, bindings1, fuel2) ←
+        span_match.bound_guard input automaton nodes pattern i1 bindings fuel1
+      match o with
+      | none =>
+        let index1 ← index + 1#usize
+        ok (cont (bindings1, fuel2, index1, true))
+      | some b1 =>
+        if b1
+        then
+          let index1 ← index + 1#usize
+          ok (cont (bindings1, fuel2, index1, unresolved))
+        else ok (done (o, bindings1, fuel2))
+    else ok (done (none, bindings, fuel1))
+  else
+    if unresolved
+    then ok (done (none, bindings, fuel))
+    else ok (done (some true, bindings, fuel))
+
+/-- [rwlog_certificate::span_match::bound_guards]: loop 0:
+    Source: 'certificate/src/span_match.rs', lines 479:4-503:1 -/
+@[rust_loop]
+def span_match.bound_guards_loop
+  (input : machine.Input) (automaton : ground.Automaton)
+  (nodes : Slice rwlog_term.view.Node) (pattern : span_match.PatternArena)
+  (guards : Slice Std.Usize) (i : Std.Usize)
+  (bindings : alloc.vec.Vec span_match.Binding) (fuel : Std.Usize)
+  (index : Std.Usize) (unresolved : Bool) :
+  Result ((Option Bool) × (alloc.vec.Vec span_match.Binding) × Std.Usize)
+  := do
+  loop
+    (fun (bindings1, fuel1, index1, unresolved1) =>
+      span_match.bound_guards_loop.body input automaton nodes pattern guards i
+      bindings1 fuel1 index1 unresolved1)
+    (bindings, fuel, index, unresolved)
+
+/-- [rwlog_certificate::span_match::bound_guards]:
+    Source: 'certificate/src/span_match.rs', lines 464:0-503:1 -/
+def span_match.bound_guards
+  (input : machine.Input) (automaton : ground.Automaton)
+  (nodes : Slice rwlog_term.view.Node) (pattern : span_match.PatternArena)
+  (guards : Slice Std.Usize) (window : source.Window)
+  (bindings : alloc.vec.Vec span_match.Binding) (fuel : Std.Usize) :
+  Result ((Option Bool) × (alloc.vec.Vec span_match.Binding) × Std.Usize)
+  := do
+  if window.first > window.end
+  then ok (none, bindings, fuel)
+  else
+    let i := Slice.len guards
+    if window.end > i
+    then ok (none, bindings, fuel)
+    else
+      span_match.bound_guards_loop input automaton nodes pattern guards
+        window.end bindings fuel window.first false
 
 /-- [rwlog_certificate::span_match::match_ports]: loop body 0:
-    Source: 'certificate/src/span_match.rs', lines 160:4-214:1 -/
+    Source: 'certificate/src/span_match.rs', lines 158:4-218:1 -/
 @[rust_loop_body]
 def span_match.match_ports_loop.body
   (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
@@ -7427,7 +7947,7 @@ def span_match.match_ports_loop.body
             match o2 with
             | none => ok (done (none, bindings, fuel1))
             | some b2 =>
-              let o3 ← span_match.compare_heads left right a b2
+              let o3 ← span_match.compare_heads a b2
               match o3 with
               | none => ok (done (none, bindings, fuel1))
               | some c =>
@@ -7437,11 +7957,15 @@ def span_match.match_ports_loop.body
                 | span_match.Comparison.Different =>
                   ok (done (some false, bindings, fuel1))
                 | span_match.Comparison.Children functions arguments =>
-                  let (p, p1) := arguments
+                  let (i, i1) := arguments
+                  let p ← span_match.child left i
+                  let p1 ← span_match.child right i1
                   let stack2 ←
                     rwlog_graph.lowering.stack_push stack1
                       (span_match.Task.Equal p p1)
-                  let (p2, p3) := functions
+                  let (i2, i3) := functions
+                  let p2 ← span_match.child left i2
+                  let p3 ← span_match.child right i3
                   let stack3 ←
                     rwlog_graph.lowering.stack_push stack2
                       (span_match.Task.Equal p2 p3)
@@ -7449,7 +7973,7 @@ def span_match.match_ports_loop.body
     else ok (done (none, bindings, fuel1))
 
 /-- [rwlog_certificate::span_match::match_ports]: loop 0:
-    Source: 'certificate/src/span_match.rs', lines 160:4-214:1 -/
+    Source: 'certificate/src/span_match.rs', lines 158:4-218:1 -/
 @[rust_loop]
 def span_match.match_ports_loop
   (stack : rwlog_graph.lowering.Stack span_match.Task) (input : machine.Input)
@@ -7463,7 +7987,7 @@ def span_match.match_ports_loop
     (stack, bindings, fuel)
 
 /-- [rwlog_certificate::span_match::match_ports]:
-    Source: 'certificate/src/span_match.rs', lines 145:0-214:1 -/
+    Source: 'certificate/src/span_match.rs', lines 143:0-218:1 -/
 def span_match.match_ports
   (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
   (patterns : span_match.PatternArena)
@@ -7483,536 +8007,53 @@ def span_match.match_ports
   span_match.match_ports_loop stack1 input nodes patterns bindings fuel
 
 /-- [rwlog_certificate::span_match::contains_generated]:
-    Source: 'certificate/src/span_match.rs', lines 445:0-468:1 -/
+    Source: 'certificate/src/span_match.rs', lines 560:0-596:1 -/
 def span_match.contains_generated
-  (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
+  (scope : ground.Scope) (nodes : Slice rwlog_term.view.Node)
   (arena : family_spans.SpanArena) (row : machine.Row)
   (left : family_membership.Port) (right : family_membership.Port)
   (fuel : Std.Usize) :
   Result ((Option Bool) × Std.Usize)
   := do
-  if row.first_guard != row.end_guard
-  then ok (none, fuel)
-  else
-    let b ← span_match.Binding.empty
-    let bindings ←
-      alloc.vec.Vec.push (alloc.vec.Vec.new span_match.Binding) b
-    let s := alloc.vec.Vec.deref arena.nodes
-    let (o, _, fuel1) ←
-      span_match.match_ports input nodes (span_match.PatternArena.Generated s)
-        (row.left, left) (row.right, right) bindings fuel
-    ok (o, fuel1)
-
-/-- [rwlog_certificate::ground::application_state]:
-    Source: 'certificate/src/ground.rs', lines 80:0-91:1 -/
-def ground.application_state
-  (automaton : ground.Automaton) (left : Std.Usize) (right : Std.Usize) :
-  Result (Option Std.Usize)
-  := do
-  let o ← lift (Usize.checked_mul left automaton.width)
+  let b ← span_match.Binding.empty
+  let bindings ← alloc.vec.Vec.push (alloc.vec.Vec.new span_match.Binding) b
+  let s := alloc.vec.Vec.deref arena.nodes
+  let (o, bindings1, fuel1) ←
+    span_match.match_ports scope.input nodes (span_match.PatternArena.Generated
+      s) (row.left, left) (row.right, right) bindings fuel
   match o with
-  | none => ok none
-  | some row =>
-    let o1 ← lift (Usize.checked_add row right)
-    match o1 with
-    | none => ok none
-    | some position =>
-      let s := alloc.vec.Vec.deref automaton.applications
-      let o2 ←
-        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-          s position
-      match o2 with
-      | none => ok none
-      | some _ => ok o2
-
-/-- [rwlog_certificate::ground::atom_state]:
-    Source: 'certificate/src/ground.rs', lines 73:0-78:1 -/
-def ground.atom_state
-  (automaton : ground.Automaton) (symbol : Std.Usize) :
-  Result (Option Std.Usize)
-  := do
-  let s := alloc.vec.Vec.deref automaton.atoms
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize) s
-      symbol
-  match o with
-  | none => ok none
-  | some _ => ok o
-
-/-- [rwlog_certificate::ground::source_state]:
-    Source: 'certificate/src/ground.rs', lines 66:0-71:1 -/
-def ground.source_state
-  (automaton : ground.Automaton) (term : Std.Usize) :
-  Result (Option Std.Usize)
-  := do
-  let s := alloc.vec.Vec.deref automaton.states
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option
-      Std.Usize)) s term
-  match o with
-  | none => ok none
-  | some state => ok state
-
-/-- [rwlog_certificate::span_match::bound_state]: loop body 0:
-    Source: 'certificate/src/span_match.rs', lines 296:4-341:1 -/
-@[rust_loop_body]
-def span_match.bound_state_loop.body
-  (i : machine.Input) (nodes : Slice rwlog_term.view.Node)
-  (automaton : ground.Automaton) (bindings : alloc.vec.Vec span_match.Binding)
-  (term : family_membership.Port) (fuel : Std.Usize)
-  (stack : rwlog_graph.lowering.Stack span_match.StateTask)
-  (ready : Option Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec span_match.Binding) ×
-    family_membership.Port × Std.Usize × (rwlog_graph.lowering.Stack
-    span_match.StateTask) × (Option Std.Usize)) ((Option Std.Usize) ×
-    (alloc.vec.Vec span_match.Binding) × Std.Usize))
-  := do
-  let (b, fuel1) ← span_match.spend fuel
-  if b
-  then
-    match ready with
-    | none =>
-      match term with
-      | family_membership.Port.Term _ =>
-        let o ← span_match.port_node i nodes term
-        match o with
-        | none => ok (done (none, bindings, fuel1))
-        | some n =>
-          match n with
-          | rwlog_term.view.Node.Var slot =>
-            let (o1, bindings1, fuel2) ←
-              span_match.lookup_binding bindings slot none fuel1
-            match o1 with
-            | none => ok (done (none, bindings1, fuel2))
-            | some o2 =>
-              match o2 with
-              | none => ok (done (none, bindings1, fuel2))
-              | some bound => ok (cont (bindings1, bound, fuel2, stack, none))
-          | rwlog_term.view.Node.Sym symbol =>
-            let o1 ← ground.atom_state automaton symbol
-            match o1 with
-            | none => ok (done (none, bindings, fuel1))
-            | some _ => ok (cont (bindings, term, fuel1, stack, o1))
-          | rwlog_term.view.Node.App function argument =>
-            let p ← span_match.child term argument
-            let stack1 ←
-              rwlog_graph.lowering.stack_push stack
-                (span_match.StateTask.Argument p)
-            let term1 ← span_match.child term function
-            ok (cont (bindings, term1, fuel1, stack1, none))
-      | family_membership.Port.Key handle =>
-        let o ← ground.source_state automaton handle
-        match o with
-        | none =>
-          let o1 ← span_match.port_node i nodes term
-          match o1 with
-          | none => ok (done (none, bindings, fuel1))
-          | some n =>
-            match n with
-            | rwlog_term.view.Node.Var slot =>
-              let (o2, bindings1, fuel2) ←
-                span_match.lookup_binding bindings slot none fuel1
-              match o2 with
-              | none => ok (done (none, bindings1, fuel2))
-              | some o3 =>
-                match o3 with
-                | none => ok (done (none, bindings1, fuel2))
-                | some bound =>
-                  ok (cont (bindings1, bound, fuel2, stack, none))
-            | rwlog_term.view.Node.Sym symbol =>
-              let o2 ← ground.atom_state automaton symbol
-              match o2 with
-              | none => ok (done (none, bindings, fuel1))
-              | some _ => ok (cont (bindings, term, fuel1, stack, o2))
-            | rwlog_term.view.Node.App function argument =>
-              let p ← span_match.child term argument
-              let stack1 ←
-                rwlog_graph.lowering.stack_push stack
-                  (span_match.StateTask.Argument p)
-              let term1 ← span_match.child term function
-              ok (cont (bindings, term1, fuel1, stack1, none))
-        | some _ => ok (cont (bindings, term, fuel1, stack, o))
-    | some state =>
-      let (o, stack1) ← rwlog_graph.lowering.stack_pop stack
-      match o with
-      | none => ok (done (ready, bindings, fuel1))
-      | some st =>
-        match st with
-        | span_match.StateTask.Argument argument =>
-          let stack2 ←
-            rwlog_graph.lowering.stack_push stack1 (span_match.StateTask.Apply
-              state)
-          ok (cont (bindings, argument, fuel1, stack2, none))
-        | span_match.StateTask.Apply left =>
-          let o1 ← ground.application_state automaton left state
-          match o1 with
-          | none => ok (done (none, bindings, fuel1))
-          | some _ => ok (cont (bindings, term, fuel1, stack1, o1))
-  else ok (done (none, bindings, fuel1))
-
-/-- [rwlog_certificate::span_match::bound_state]: loop 0:
-    Source: 'certificate/src/span_match.rs', lines 296:4-341:1 -/
-@[rust_loop]
-def span_match.bound_state_loop
-  (i : machine.Input) (nodes : Slice rwlog_term.view.Node)
-  (bindings : alloc.vec.Vec span_match.Binding) (term : family_membership.Port)
-  (fuel : Std.Usize) (automaton : ground.Automaton)
-  (stack : rwlog_graph.lowering.Stack span_match.StateTask)
-  (ready : Option Std.Usize) :
-  Result ((Option Std.Usize) × (alloc.vec.Vec span_match.Binding) ×
-    Std.Usize)
-  := do
-  loop
-    (fun (bindings1, term1, fuel1, stack1, ready1) =>
-      span_match.bound_state_loop.body i nodes automaton bindings1 term1 fuel1
-      stack1 ready1)
-    (bindings, term, fuel, stack, ready)
-
-/-- [rwlog_certificate::span_match::bound_state]:
-    Source: 'certificate/src/span_match.rs', lines 283:0-341:1 -/
-@[reducible]
-def span_match.bound_state
-  (scope : ground.Scope) (nodes : Slice rwlog_term.view.Node)
-  (bindings : alloc.vec.Vec span_match.Binding) (term : family_membership.Port)
-  (fuel : Std.Usize) :
-  Result ((Option Std.Usize) × (alloc.vec.Vec span_match.Binding) ×
-    Std.Usize)
-  := do
-  span_match.bound_state_loop scope.input nodes bindings term fuel
-    scope.automaton
-    {
-      slots := (alloc.vec.Vec.new (Option span_match.StateTask)),
-      used := 0#usize
-    } none
-
-/-- [rwlog_certificate::span_match::bound_head]:
-    Source: 'certificate/src/span_match.rs', lines 216:0-236:1 -/
-def span_match.bound_head
-  (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
-  (port : family_membership.Port) (bindings : alloc.vec.Vec span_match.Binding)
-  (fuel : Std.Usize) :
-  Result ((Option (family_membership.Port × rwlog_term.view.Node)) ×
-    (alloc.vec.Vec span_match.Binding) × Std.Usize)
-  := do
-  let o ← span_match.port_node input nodes port
-  match o with
-  | none => ok (none, bindings, fuel)
-  | some n =>
-    match n with
-    | rwlog_term.view.Node.Var slot =>
-      let (o1, bindings1, fuel1) ←
-        span_match.lookup_binding bindings slot none fuel
-      match o1 with
-      | none => ok (none, bindings1, fuel1)
-      | some o2 =>
-        match o2 with
-        | none => ok (none, bindings1, fuel1)
-        | some bound =>
-          let o3 ← span_match.port_node input nodes bound
-          match o3 with
-          | none => ok (none, bindings1, fuel1)
-          | some head => ok (some (bound, head), bindings1, fuel1)
-    | rwlog_term.view.Node.Sym _ => ok (some (port, n), bindings, fuel)
-    | rwlog_term.view.Node.App _ _ => ok (some (port, n), bindings, fuel)
-
-/-- [rwlog_certificate::span_match::bound_equal]: loop body 0:
-    Source: 'certificate/src/span_match.rs', lines 251:4-275:1 -/
-@[rust_loop_body]
-def span_match.bound_equal_loop.body
-  (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
-  (stack : rwlog_graph.lowering.Stack (family_membership.Port ×
-  family_membership.Port)) (bindings : alloc.vec.Vec span_match.Binding)
-  (fuel : Std.Usize) :
-  Result (ControlFlow ((rwlog_graph.lowering.Stack (family_membership.Port ×
-    family_membership.Port)) × (alloc.vec.Vec span_match.Binding) ×
-    Std.Usize) ((Option Bool) × (alloc.vec.Vec span_match.Binding) ×
-    Std.Usize))
-  := do
-  let (o, stack1) ← rwlog_graph.lowering.stack_pop stack
-  match o with
-  | none => ok (done (some true, bindings, fuel))
-  | some p =>
-    let (left, right) := p
-    let (b, fuel1) ← span_match.spend fuel
-    if b
+  | none => ok (none, fuel1)
+  | some b1 =>
+    if b1
     then
-      let b1 ← span_match.same_port left right
-      if b1
-      then ok (cont (stack1, bindings, fuel1))
-      else
-        let (o1, bindings1, fuel2) ←
-          span_match.bound_head input nodes left bindings fuel1
-        match o1 with
-        | none => ok (done (none, bindings1, fuel2))
-        | some p1 =>
-          let (left1, a) := p1
-          let (o2, bindings2, fuel3) ←
-            span_match.bound_head input nodes right bindings1 fuel2
-          match o2 with
-          | none => ok (done (none, bindings2, fuel3))
-          | some p2 =>
-            let (right1, b2) := p2
-            let o3 ← span_match.compare_heads left1 right1 a b2
-            match o3 with
-            | none => ok (done (none, bindings2, fuel3))
-            | some c =>
-              match c with
-              | span_match.Comparison.Equal =>
-                ok (cont (stack1, bindings2, fuel3))
-              | span_match.Comparison.Different =>
-                ok (done (some false, bindings2, fuel3))
-              | span_match.Comparison.Children functions arguments =>
-                let stack2 ← rwlog_graph.lowering.stack_push stack1 arguments
-                let stack3 ← rwlog_graph.lowering.stack_push stack2 functions
-                ok (cont (stack3, bindings2, fuel3))
-    else ok (done (none, bindings, fuel1))
+      let s1 := alloc.vec.Vec.deref arena.guards
+      let (o1, _, fuel2) ←
+        span_match.bound_guards scope.input scope.automaton nodes
+          (span_match.PatternArena.Generated s) s1
+          { first := row.first_guard, «end» := row.end_guard } bindings1
+          fuel1
+      ok (o1, fuel2)
+    else ok (o, fuel1)
 
-/-- [rwlog_certificate::span_match::bound_equal]: loop 0:
-    Source: 'certificate/src/span_match.rs', lines 251:4-275:1 -/
-@[rust_loop]
-def span_match.bound_equal_loop
-  (stack : rwlog_graph.lowering.Stack (family_membership.Port ×
-  family_membership.Port)) (input : machine.Input)
-  (nodes : Slice rwlog_term.view.Node)
-  (bindings : alloc.vec.Vec span_match.Binding) (fuel : Std.Usize) :
-  Result ((Option Bool) × (alloc.vec.Vec span_match.Binding) × Std.Usize)
-  := do
-  loop
-    (fun (stack1, bindings1, fuel1) => span_match.bound_equal_loop.body input
-      nodes stack1 bindings1 fuel1)
-    (stack, bindings, fuel)
-
-/-- [rwlog_certificate::span_match::bound_equal]:
-    Source: 'certificate/src/span_match.rs', lines 238:0-275:1 -/
-def span_match.bound_equal
-  (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
-  (left : family_membership.Port) (right : family_membership.Port)
-  (bindings : alloc.vec.Vec span_match.Binding) (fuel : Std.Usize) :
-  Result ((Option Bool) × (alloc.vec.Vec span_match.Binding) × Std.Usize)
-  := do
-  let stack ←
-    rwlog_graph.lowering.stack_push
-      {
-        slots :=
-          (alloc.vec.Vec.new
-            (Option
-            (family_membership.Port
-            ×
-            family_membership.Port))),
-        used := 0#usize
-      } (left, right)
-  span_match.bound_equal_loop stack input nodes bindings fuel
-
-/-- [rwlog_certificate::ground::column_member]:
-    Source: 'certificate/src/ground.rs', lines 246:0-254:1 -/
-def ground.column_member
-  (automaton : ground.Automaton) (column : Std.Usize) (state : Std.Usize) :
-  Result (Option Bool)
-  := do
-  let s := alloc.vec.Vec.deref automaton.members
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
-      Bool)) s column
-  match o with
-  | none => ok none
-  | some members =>
-    let s1 := alloc.vec.Vec.deref members
-    let o1 ←
-      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool) s1
-        state
-    match o1 with
-    | none => ok none
-    | some _ => ok o1
-
-/-- [rwlog_certificate::ground::sort_column]:
-    Source: 'certificate/src/ground.rs', lines 239:0-244:1 -/
-def ground.sort_column
-  (automaton : ground.Automaton) («name» : Std.Usize) :
-  Result (Option Std.Usize)
-  := do
-  let s := alloc.vec.Vec.deref automaton.names
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option
-      Std.Usize)) s «name»
-  match o with
-  | none => ok none
-  | some column => ok column
-
-/-- [rwlog_certificate::ground::disequality_arguments]:
-    Source: 'certificate/src/ground.rs', lines 188:0-203:1 -/
-def ground.disequality_arguments
-  (input : machine.Input) (head : Std.Usize) (right : Std.Usize) :
-  Result (Option (Std.Usize × Std.Usize))
-  := do
-  match input.disequality with
-  | none => ok none
-  | some «name» =>
-    let s := alloc.vec.Vec.deref input.terms
-    let o ←
-      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
-        Std.Usize × Std.Usize)) s head
-    match o with
-    | none => ok none
-    | some t =>
-      let (i, operator, left) := t
-      match i with
-      | 2#uscalar =>
-        let o1 ← ground.symbol input operator
-        match o1 with
-        | none => ok none
-        | some code =>
-          if code = «name»
-          then ok (some (left, right))
-          else ok none
-      | _ => ok none
-
-/-- [rwlog_certificate::span_match::bound_guard]:
-    Source: 'certificate/src/span_match.rs', lines 343:0-378:1 -/
-def span_match.bound_guard
-  (scope : ground.Scope) (nodes : Slice rwlog_term.view.Node)
-  (guard : Std.Usize) (bindings : alloc.vec.Vec span_match.Binding)
-  (fuel : Std.Usize) :
-  Result ((Option Bool) × (alloc.vec.Vec span_match.Binding) × Std.Usize)
-  := do
-  let s := alloc.vec.Vec.deref scope.input.terms
-  let o ← source_index.node_at s guard
-  match o with
-  | none => ok (none, bindings, fuel)
-  | some n =>
-    match n with
-    | rwlog_term.view.Node.Var _ => ok (none, bindings, fuel)
-    | rwlog_term.view.Node.Sym _ => ok (none, bindings, fuel)
-    | rwlog_term.view.Node.App function argument =>
-      let o1 ← ground.symbol scope.input function
-      match o1 with
-      | none =>
-        let o2 ← ground.disequality_arguments scope.input function argument
-        match o2 with
-        | none => ok (none, bindings, fuel)
-        | some p =>
-          let (left, right) := p
-          let (o3, bindings1, fuel1) ←
-            span_match.bound_equal scope.input nodes
-              (family_membership.Port.Key left) (family_membership.Port.Key
-              right) bindings fuel
-          match o3 with
-          | none => ok (none, bindings1, fuel1)
-          | some equal => ok (some (¬ equal), bindings1, fuel1)
-      | some «name» =>
-        let o2 ← ground.sort_column scope.automaton «name»
-        match o2 with
-        | none => ok (some false, bindings, fuel)
-        | some column =>
-          let (o3, bindings1, fuel1) ←
-            span_match.bound_state scope nodes bindings
-              (family_membership.Port.Key argument) fuel
-          match o3 with
-          | none => ok (none, bindings1, fuel1)
-          | some state =>
-            let o4 ← ground.column_member scope.automaton column state
-            ok (o4, bindings1, fuel1)
-
-/-- [rwlog_certificate::span_match::bound_guards]: loop body 0:
-    Source: 'certificate/src/span_match.rs', lines 395:4-411:1 -/
-@[rust_loop_body]
-def span_match.bound_guards_loop.body
-  (v : alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize))
-  (v1 : alloc.vec.Vec source.Instruction) (v2 : alloc.vec.Vec Std.Usize)
-  (v3 : alloc.vec.Vec Std.Usize) (i : Std.Usize) (v4 : alloc.vec.Vec Std.Usize)
-  (v5 : alloc.vec.Vec Bool) (o : Option Std.Usize) (a : ground.Automaton)
-  (nodes : Slice rwlog_term.view.Node) (i1 : Std.Usize)
-  (bindings : alloc.vec.Vec span_match.Binding) (fuel : Std.Usize)
-  (index : Std.Usize) (unresolved : Bool) :
-  Result (ControlFlow ((alloc.vec.Vec span_match.Binding) × Std.Usize ×
-    Std.Usize × Bool) ((Option Bool) × (alloc.vec.Vec span_match.Binding) ×
-    Std.Usize))
-  := do
-  if index < i1
-  then
-    let (b, fuel1) ← span_match.spend fuel
-    if b
-    then
-      let i2 ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-          v2 index
-      let (o1, bindings1, fuel2) ←
-        span_match.bound_guard
-          {
-            input :=
-              {
-                terms := v,
-                instructions := v1,
-                guards := v2,
-                bodies := v3,
-                root := i,
-                term_order := v4,
-                term_ground := v5,
-                disequality := o
-              },
-            automaton := a
-          } nodes i2 bindings fuel1
-      match o1 with
-      | none =>
-        let index1 ← index + 1#usize
-        ok (cont (bindings1, fuel2, index1, true))
-      | some b1 =>
-        if b1
-        then
-          let index1 ← index + 1#usize
-          ok (cont (bindings1, fuel2, index1, unresolved))
-        else ok (done (o1, bindings1, fuel2))
-    else ok (done (none, bindings, fuel1))
-  else
-    if unresolved
-    then ok (done (none, bindings, fuel))
-    else ok (done (some true, bindings, fuel))
-
-/-- [rwlog_certificate::span_match::bound_guards]: loop 0:
-    Source: 'certificate/src/span_match.rs', lines 395:4-411:1 -/
-@[rust_loop]
-def span_match.bound_guards_loop
-  (v : alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize))
-  (v1 : alloc.vec.Vec source.Instruction) (v2 : alloc.vec.Vec Std.Usize)
-  (v3 : alloc.vec.Vec Std.Usize) (i : Std.Usize) (v4 : alloc.vec.Vec Std.Usize)
-  (v5 : alloc.vec.Vec Bool) (o : Option Std.Usize) (a : ground.Automaton)
-  (nodes : Slice rwlog_term.view.Node) (i1 : Std.Usize)
-  (bindings : alloc.vec.Vec span_match.Binding) (fuel : Std.Usize)
-  (index : Std.Usize) (unresolved : Bool) :
-  Result ((Option Bool) × (alloc.vec.Vec span_match.Binding) × Std.Usize)
-  := do
-  loop
-    (fun (bindings1, fuel1, index1, unresolved1) =>
-      span_match.bound_guards_loop.body v v1 v2 v3 i v4 v5 o a nodes i1
-      bindings1 fuel1 index1 unresolved1)
-    (bindings, fuel, index, unresolved)
-
-/-- [rwlog_certificate::span_match::bound_guards]:
-    Source: 'certificate/src/span_match.rs', lines 380:0-411:1 -/
-def span_match.bound_guards
+/-- [rwlog_certificate::span_match::source_guards]:
+    Source: 'certificate/src/span_match.rs', lines 505:0-525:1 -/
+def span_match.source_guards
   (scope : ground.Scope) (nodes : Slice rwlog_term.view.Node)
   (window : source.Window) (bindings : alloc.vec.Vec span_match.Binding)
   (fuel : Std.Usize) :
   Result ((Option Bool) × (alloc.vec.Vec span_match.Binding) × Std.Usize)
   := do
-  if window.first > window.end
-  then ok (none, bindings, fuel)
-  else
-    let i := alloc.vec.Vec.len scope.input.guards
-    if window.end > i
-    then ok (none, bindings, fuel)
-    else
-      let o ← ground.guards_hold scope window
-      match o with
-      | none =>
-        span_match.bound_guards_loop scope.input.terms scope.input.instructions
-          scope.input.guards scope.input.bodies scope.input.root
-          scope.input.term_order scope.input.term_ground
-          scope.input.disequality scope.automaton nodes window.end bindings
-          fuel window.first false
-      | some _ => ok (o, bindings, fuel)
+  let o ← ground.guards_hold scope window
+  match o with
+  | none =>
+    let s := alloc.vec.Vec.deref scope.input.terms
+    let s1 := alloc.vec.Vec.deref scope.input.guards
+    span_match.bound_guards scope.input scope.automaton nodes
+      (span_match.PatternArena.Source s) s1 window bindings fuel
+  | some _ => ok (o, bindings, fuel)
 
 /-- [rwlog_certificate::span_match::contains]:
-    Source: 'certificate/src/span_match.rs', lines 413:0-443:1 -/
+    Source: 'certificate/src/span_match.rs', lines 527:0-558:1 -/
 def span_match.contains
   (scope : ground.Scope) (nodes : Slice rwlog_term.view.Node)
   (instruction : Std.Usize) (left : family_membership.Port)
@@ -8043,7 +8084,7 @@ def span_match.contains
         if b1
         then
           let (o2, _, fuel2) ←
-            span_match.bound_guards scope nodes guards bindings1 fuel1
+            span_match.source_guards scope nodes guards bindings1 fuel1
           ok (o2, fuel2)
         else ok (o1, fuel1)
     | source.Instruction.Or _ _ => ok (none, fuel)
@@ -8182,8 +8223,8 @@ def family_membership.step
           | none => ok (none, cache, fuel)
           | some row =>
             let (o3, fuel1) ←
-              span_match.contains_generated scope.input nodes arena row
-                demand.left demand.right fuel
+              span_match.contains_generated scope nodes arena row demand.left
+                demand.right fuel
             match o3 with
             | none => ok (none, cache, fuel1)
             | some value =>
@@ -9394,6 +9435,34 @@ def ground.member
     | none => ok none
     | some state => ground.column_member automaton column state
 
+/-- [rwlog_certificate::ground::disequality_arguments]:
+    Source: 'certificate/src/ground.rs', lines 188:0-203:1 -/
+def ground.disequality_arguments
+  (input : machine.Input) (head : Std.Usize) (right : Std.Usize) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  match input.disequality with
+  | none => ok none
+  | some «name» =>
+    let s := alloc.vec.Vec.deref input.terms
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
+        Std.Usize × Std.Usize)) s head
+    match o with
+    | none => ok none
+    | some t =>
+      let (i, operator, left) := t
+      match i with
+      | 2#uscalar =>
+        let o1 ← ground.symbol input operator
+        match o1 with
+        | none => ok none
+        | some code =>
+          if code = «name»
+          then ok (some (left, right))
+          else ok none
+      | _ => ok none
+
 /-- [rwlog_certificate::ground::ground_disequality]:
     Source: 'certificate/src/ground.rs', lines 205:0-217:1 -/
 def ground.ground_disequality
@@ -9445,7 +9514,7 @@ def ground.guard
     | _ => ok none
 
 /-- [rwlog_certificate::ground::guard_prefix]: loop body 0:
-    Source: 'certificate/src/ground.rs', lines 262:4-271:5 -/
+    Source: 'certificate/src/ground.rs', lines 266:4-275:5 -/
 @[rust_loop_body]
 def ground.guard_prefix_loop.body
   (i : machine.Input) (a : ground.Automaton)
@@ -9477,7 +9546,7 @@ def ground.guard_prefix_loop.body
   else ok (done «prefix»)
 
 /-- [rwlog_certificate::ground::guard_prefix]: loop 0:
-    Source: 'certificate/src/ground.rs', lines 262:4-271:5 -/
+    Source: 'certificate/src/ground.rs', lines 266:4-275:5 -/
 @[rust_loop]
 def ground.guard_prefix_loop
   (i : machine.Input) (a : ground.Automaton)
@@ -9492,7 +9561,7 @@ def ground.guard_prefix_loop
     («prefix», last_false, last_unresolved, index)
 
 /-- [rwlog_certificate::ground::guard_prefix]:
-    Source: 'certificate/src/ground.rs', lines 257:0-273:1 -/
+    Source: 'certificate/src/ground.rs', lines 261:0-277:1 -/
 @[reducible]
 def ground.guard_prefix
   (scope : ground.Scope) :

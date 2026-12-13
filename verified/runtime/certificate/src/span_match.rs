@@ -1,7 +1,7 @@
 //! Ground observation of checked source spans over borrowed term views.
 
 use crate::family_membership::Port;
-use crate::ground::{self, Scope};
+use crate::ground::{self, Automaton, Scope};
 use crate::machine::Input;
 use crate::source::{Instruction, TermRecord, Window};
 use crate::source_index;
@@ -111,7 +111,7 @@ enum Task {
 enum Comparison {
     Equal,
     Different,
-    Children((Port, Port), (Port, Port)),
+    Children((usize, usize), (usize, usize)),
 }
 
 #[derive(Clone, Copy)]
@@ -130,14 +130,12 @@ fn pattern_node(arena: PatternArena<'_>, handle: usize) -> Option<Node> {
     }
 }
 
-fn compare_heads(left: Port, right: Port, a: Node, b: Node) -> Option<Comparison> {
+fn compare_heads(a: Node, b: Node) -> Option<Comparison> {
     match (a, b) {
+        (Node::Var(a), Node::Var(b)) if a == b => Some(Comparison::Equal),
         (Node::Var(_), _) | (_, Node::Var(_)) => None,
         (Node::Sym(a), Node::Sym(b)) if a == b => Some(Comparison::Equal),
-        (Node::App(f, a), Node::App(g, b)) => Some(Comparison::Children(
-            (child(left, f), child(right, g)),
-            (child(left, a), child(right, b)),
-        )),
+        (Node::App(f, a), Node::App(g, b)) => Some(Comparison::Children((f, g), (a, b))),
         _ => Some(Comparison::Different),
     }
 }
@@ -198,13 +196,19 @@ fn match_ports(
                 let Some(b) = port_node(input, nodes, right) else {
                     return None;
                 };
-                match compare_heads(left, right, a, b) {
+                match compare_heads(a, b) {
                     None => return None,
                     Some(Comparison::Equal) => (),
                     Some(Comparison::Different) => return Some(false),
                     Some(Comparison::Children(functions, arguments)) => {
-                        stack_push(&mut stack, Task::Equal(arguments.0, arguments.1));
-                        stack_push(&mut stack, Task::Equal(functions.0, functions.1));
+                        stack_push(
+                            &mut stack,
+                            Task::Equal(child(left, arguments.0), child(right, arguments.1)),
+                        );
+                        stack_push(
+                            &mut stack,
+                            Task::Equal(child(left, functions.0), child(right, functions.1)),
+                        );
                     }
                 }
             }
@@ -213,23 +217,61 @@ fn match_ports(
     Some(true)
 }
 
+#[derive(Clone, Copy)]
+enum GuardPort {
+    Pattern(usize),
+    Bound(Port),
+}
+
+impl GuardPort {
+    fn child(self, address: usize) -> Self {
+        match self {
+            Self::Pattern(_) => Self::Pattern(address),
+            Self::Bound(port) => Self::Bound(child(port, address)),
+        }
+    }
+
+    fn same(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Pattern(a), Self::Pattern(b)) => a == b,
+            (Self::Bound(a), Self::Bound(b)) => same_port(a, b),
+            _ => false,
+        }
+    }
+}
+
+fn guard_node(
+    input: &Input,
+    nodes: &[Node],
+    pattern: PatternArena<'_>,
+    port: GuardPort,
+) -> Option<Node> {
+    match port {
+        GuardPort::Pattern(id) => pattern_node(pattern, id),
+        GuardPort::Bound(port) => port_node(input, nodes, port),
+    }
+}
+
 fn bound_head(
     input: &Input,
     nodes: &[Node],
-    port: Port,
+    pattern: PatternArena<'_>,
+    port: GuardPort,
     bindings: &mut Vec<Binding>,
     fuel: &mut usize,
-) -> Option<(Port, Node)> {
-    match port_node(input, nodes, port) {
-        Some(Node::Var(slot)) => {
-            let Some(Some(bound)) = lookup_binding(bindings, slot, None, fuel) else {
-                return None;
-            };
-            let Some(head) = port_node(input, nodes, bound) else {
-                return None;
-            };
-            Some((bound, head))
-        }
+) -> Option<(GuardPort, Node)> {
+    match guard_node(input, nodes, pattern, port) {
+        Some(Node::Var(slot)) => match lookup_binding(bindings, slot, None, fuel) {
+            Some(Some(bound)) => {
+                let bound = GuardPort::Bound(bound);
+                let Some(head) = guard_node(input, nodes, pattern, bound) else {
+                    return None;
+                };
+                Some((bound, head))
+            }
+            Some(None) => Some((port, Node::Var(slot))),
+            None => None,
+        },
         Some(head) => Some((port, head)),
         None => None,
     }
@@ -238,8 +280,9 @@ fn bound_head(
 fn bound_equal(
     input: &Input,
     nodes: &[Node],
-    left: Port,
-    right: Port,
+    pattern: PatternArena<'_>,
+    left: GuardPort,
+    right: GuardPort,
     bindings: &mut Vec<Binding>,
     fuel: &mut usize,
 ) -> Option<bool> {
@@ -252,22 +295,28 @@ fn bound_equal(
         if !spend(fuel) {
             return None;
         }
-        if same_port(left, right) {
+        if left.same(right) {
             continue;
         }
-        let Some((left, a)) = bound_head(input, nodes, left, bindings, fuel) else {
+        let Some((left, a)) = bound_head(input, nodes, pattern, left, bindings, fuel) else {
             return None;
         };
-        let Some((right, b)) = bound_head(input, nodes, right, bindings, fuel) else {
+        let Some((right, b)) = bound_head(input, nodes, pattern, right, bindings, fuel) else {
             return None;
         };
-        match compare_heads(left, right, a, b) {
+        match compare_heads(a, b) {
             None => return None,
             Some(Comparison::Equal) => (),
             Some(Comparison::Different) => return Some(false),
             Some(Comparison::Children(functions, arguments)) => {
-                stack_push(&mut stack, arguments);
-                stack_push(&mut stack, functions);
+                stack_push(
+                    &mut stack,
+                    (left.child(arguments.0), right.child(arguments.1)),
+                );
+                stack_push(
+                    &mut stack,
+                    (left.child(functions.0), right.child(functions.1)),
+                );
             }
         }
     }
@@ -276,18 +325,32 @@ fn bound_equal(
 
 #[derive(Clone, Copy)]
 enum StateTask {
-    Argument(Port),
+    Argument(GuardPort),
     Apply(usize),
 }
 
+fn cached_state(
+    automaton: &Automaton,
+    pattern: PatternArena<'_>,
+    port: GuardPort,
+) -> Option<usize> {
+    let handle = match (port, pattern) {
+        (GuardPort::Bound(Port::Key(handle)), _)
+        | (GuardPort::Pattern(handle), PatternArena::Source(_)) => handle,
+        _ => return None,
+    };
+    ground::source_state(automaton, handle)
+}
+
 fn bound_state(
-    scope: Scope<'_>,
+    input: &Input,
+    automaton: &Automaton,
     nodes: &[Node],
+    pattern: PatternArena<'_>,
     bindings: &mut Vec<Binding>,
-    mut term: Port,
+    mut term: GuardPort,
     fuel: &mut usize,
 ) -> Option<usize> {
-    let automaton = scope.automaton;
     let mut stack = Stack {
         slots: Vec::new(),
         used: 0,
@@ -311,13 +374,11 @@ fn bound_state(
             }
             continue;
         }
-        if let Port::Key(handle) = term {
-            if let Some(state) = ground::source_state(automaton, handle) {
-                ready = Some(state);
-                continue;
-            }
+        if let Some(state) = cached_state(automaton, pattern, term) {
+            ready = Some(state);
+            continue;
         }
-        match port_node(scope.input, nodes, term) {
+        match guard_node(input, nodes, pattern, term) {
             Some(Node::Sym(symbol)) => {
                 let Some(state) = ground::atom_state(automaton, symbol) else {
                     return None;
@@ -325,14 +386,14 @@ fn bound_state(
                 ready = Some(state);
             }
             Some(Node::App(function, argument)) => {
-                stack_push(&mut stack, StateTask::Argument(child(term, argument)));
-                term = child(term, function);
+                stack_push(&mut stack, StateTask::Argument(term.child(argument)));
+                term = term.child(function);
             }
             Some(Node::Var(slot)) => {
                 let Some(Some(bound)) = lookup_binding(bindings, slot, None, fuel) else {
                     return None;
                 };
-                term = bound;
+                term = GuardPort::Bound(bound);
             }
             None => return None,
         }
@@ -341,54 +402,77 @@ fn bound_state(
 }
 
 fn bound_guard(
-    scope: Scope<'_>,
+    input: &Input,
+    automaton: &Automaton,
     nodes: &[Node],
+    pattern: PatternArena<'_>,
     guard: usize,
     bindings: &mut Vec<Binding>,
     fuel: &mut usize,
 ) -> Option<bool> {
-    let Some(Node::App(function, argument)) = source_index::node_at(&scope.input.terms, guard)
-    else {
+    let Some(Node::App(function, argument)) = pattern_node(pattern, guard) else {
         return None;
     };
-    let Some(name) = ground::symbol(scope.input, function) else {
-        let Some((left, right)) = ground::disequality_arguments(scope.input, function, argument)
-        else {
-            return None;
-        };
-        let Some(equal) = bound_equal(
-            scope.input,
-            nodes,
-            Port::Key(left),
-            Port::Key(right),
-            bindings,
-            fuel,
-        ) else {
-            return None;
-        };
-        return Some(!equal);
-    };
-    let Some(column) = ground::sort_column(scope.automaton, name) else {
-        return Some(false);
-    };
-    let Some(state) = bound_state(scope, nodes, bindings, Port::Key(argument), fuel) else {
-        return None;
-    };
-    ground::column_member(scope.automaton, column, state)
+    match pattern_node(pattern, function) {
+        Some(Node::Sym(name)) => {
+            if !ground::knows_symbol(automaton, name) {
+                return None;
+            }
+            let Some(column) = ground::sort_column(automaton, name) else {
+                return Some(false);
+            };
+            let Some(state) = bound_state(
+                input,
+                automaton,
+                nodes,
+                pattern,
+                bindings,
+                GuardPort::Pattern(argument),
+                fuel,
+            ) else {
+                return None;
+            };
+            ground::column_member(automaton, column, state)
+        }
+        Some(Node::App(operator, left)) => {
+            let Some(builtin) = input.disequality else {
+                return None;
+            };
+            let Some(Node::Sym(name)) = pattern_node(pattern, operator) else {
+                return None;
+            };
+            if name != builtin {
+                return None;
+            }
+            let Some(equal) = bound_equal(
+                input,
+                nodes,
+                pattern,
+                GuardPort::Pattern(left),
+                GuardPort::Pattern(argument),
+                bindings,
+                fuel,
+            ) else {
+                return None;
+            };
+            Some(!equal)
+        }
+        _ => None,
+    }
 }
 
 fn bound_guards(
-    scope: Scope<'_>,
+    input: &Input,
+    automaton: &Automaton,
     nodes: &[Node],
+    pattern: PatternArena<'_>,
+    guards: &[usize],
     window: Window,
     bindings: &mut Vec<Binding>,
     fuel: &mut usize,
 ) -> Option<bool> {
-    if window.first > window.end || window.end > scope.input.guards.len() {
+    if window.first > window.end || window.end > guards.len() {
         return None;
-    }
-    if let Some(result) = ground::guards_hold(scope, window) {
-        return Some(result);
     }
     let mut index = window.first;
     let mut unresolved = false;
@@ -396,7 +480,15 @@ fn bound_guards(
         if !spend(fuel) {
             return None;
         }
-        match bound_guard(scope, nodes, scope.input.guards[index], bindings, fuel) {
+        match bound_guard(
+            input,
+            automaton,
+            nodes,
+            pattern,
+            guards[index],
+            bindings,
+            fuel,
+        ) {
             Some(false) => return Some(false),
             Some(true) => (),
             None => unresolved = true,
@@ -407,6 +499,28 @@ fn bound_guards(
         None
     } else {
         Some(true)
+    }
+}
+
+fn source_guards(
+    scope: Scope<'_>,
+    nodes: &[Node],
+    window: Window,
+    bindings: &mut Vec<Binding>,
+    fuel: &mut usize,
+) -> Option<bool> {
+    match ground::guards_hold(scope, window) {
+        Some(result) => Some(result),
+        None => bound_guards(
+            scope.input,
+            scope.automaton,
+            nodes,
+            PatternArena::Source(&scope.input.terms),
+            &scope.input.guards,
+            window,
+            bindings,
+            fuel,
+        ),
     }
 }
 
@@ -428,22 +542,23 @@ pub(crate) fn contains(
     };
     let mut bindings = Vec::new();
     bindings.push(Binding::empty());
+    let pattern = PatternArena::Source(&scope.input.terms);
     match match_ports(
         scope.input,
         nodes,
-        PatternArena::Source(&scope.input.terms),
+        pattern,
         (lhs, left),
         (rhs, right),
         &mut bindings,
         fuel,
     ) {
-        Some(true) => bound_guards(scope, nodes, guards, &mut bindings, fuel),
+        Some(true) => source_guards(scope, nodes, guards, &mut bindings, fuel),
         other => other,
     }
 }
 
 pub(crate) fn contains_generated(
-    input: &Input,
+    scope: Scope<'_>,
     nodes: &[Node],
     arena: &crate::family_spans::SpanArena,
     row: crate::machine::Row,
@@ -451,18 +566,31 @@ pub(crate) fn contains_generated(
     right: Port,
     fuel: &mut usize,
 ) -> Option<bool> {
-    if row.first_guard != row.end_guard {
-        return None;
-    }
     let mut bindings = Vec::new();
     bindings.push(Binding::empty());
-    match_ports(
-        input,
+    let pattern = PatternArena::Generated(&arena.nodes);
+    match match_ports(
+        scope.input,
         nodes,
-        PatternArena::Generated(&arena.nodes),
+        pattern,
         (row.left, left),
         (row.right, right),
         &mut bindings,
         fuel,
-    )
+    ) {
+        Some(true) => bound_guards(
+            scope.input,
+            scope.automaton,
+            nodes,
+            pattern,
+            &arena.guards,
+            Window {
+                first: row.first_guard,
+                end: row.end_guard,
+            },
+            &mut bindings,
+            fuel,
+        ),
+        other => other,
+    }
 }

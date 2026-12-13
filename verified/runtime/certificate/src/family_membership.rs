@@ -306,7 +306,7 @@ fn step(
                 return None;
             };
             let Some(value) =
-                span_match::contains_generated(input, nodes, arena, row, left, right, fuel)
+                span_match::contains_generated(scope, nodes, arena, row, left, right, fuel)
             else {
                 return None;
             };

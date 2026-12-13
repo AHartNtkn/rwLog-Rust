@@ -181,14 +181,50 @@ inductive PatternAt (tape : source.SourceTape) (spell : Nat → Sym) :
       (typed : TermAt nodes spell width ⟨term, 0#usize⟩ pat) :
       PatternAt tape spell (.Generated nodes) term pat
 
-private inductive PatternHeadAt (tape : source.SourceTape) (spell : Nat → Sym)
+private theorem raw_unique {symbols records id a b}
+    (first : SourceCertificate.TermAt symbols records id a) (second : SourceCertificate.TermAt symbols records id b) : a = b := by
+  induction first generalizing b with
+  | var read =>
+    cases second with
+    | var other =>
+      cases Option.some.inj (read.symm.trans other)
+      rfl
+    | sym other _ | app other _ _ _ _ => cases Option.some.inj (read.symm.trans other)
+  | sym read named =>
+    cases second with
+    | var other | app other _ _ _ _ => cases Option.some.inj (read.symm.trans other)
+    | sym other label =>
+      cases Option.some.inj (read.symm.trans other)
+      cases Option.some.inj (named.symm.trans label)
+      rfl
+  | app read _ _ _ _ ihLeft ihRight =>
+    cases second with
+    | var other | sym other _ => cases Option.some.inj (read.symm.trans other)
+    | app other _ _ left right =>
+      cases Option.some.inj (read.symm.trans other)
+      rw [ihLeft left, ihRight right]
+
+theorem PatternAt.functional {tape spell arena id a b}
+    (first : PatternAt tape spell arena id a) (second : PatternAt tape spell arena id b) : a = b := by
+  cases first with
+  | source same first =>
+    cases second with
+    | source _ second => rw [raw_unique first second]
+  | generated first =>
+    cases second with
+    | generated second =>
+      exact Runtime.Term.term_unique
+        (first.in_scope (fun slot held => (first.variables_lt slot held).trans_le (Nat.le_max_left _ _)))
+        (second.in_scope (fun slot held => (second.variables_lt slot held).trans_le (Nat.le_max_right _ _)))
+
+inductive PatternHeadAt (tape : source.SourceTape) (spell : Nat → Sym)
     (arena : PatternArena) : Node → Pat → Prop where
   | var (slot : Usize) : PatternHeadAt tape spell arena (.Var slot) (.var slot.val)
   | sym (code : Usize) : PatternHeadAt tape spell arena (.Sym code) (.sym (spell code.val))
   | app {lhs rhs : Usize} {a b : Pat} (left : PatternAt tape spell arena lhs a)
       (right : PatternAt tape spell arena rhs b) : PatternHeadAt tape spell arena (.App lhs rhs) (.app a b)
 
-private theorem pattern_head {tape scope spell key S arena id pat}
+theorem pattern_head {tape scope spell key S arena id pat}
     (sourceAt : GroundCertificate.ScopeAt tape scope spell key S)
     (pattern : PatternAt tape spell arena id pat) :
     ∃ node, span_match.pattern_node arena id = .ok (some node) ∧ PatternHeadAt tape spell arena node pat := by

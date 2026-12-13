@@ -72,11 +72,12 @@ remaining backend capabilities are tracked below.
 - [x] Check ground membership through one family operation for finite tables,
   unary recurrences, first-order spans, and their compositions.
 - [x] Match both endpoints of a symbolic span through one set of scoped
-  bindings. Use the same matcher on generated guard-free joins, even when
-  no source term fixes the middle column. Decide unary sort guards on bound
-  source terms using the checked sort automaton.
+  bindings. Use the same matcher on generated joins, even when no source
+  term fixes the middle column. Decide unary sort guards on bound source
+  and generated terms using the checked tree automaton.
 - [x] Decide disequality on compound terms after matching symbolic endpoints.
   Compare borrowed DAG views through the same slot bindings and fuel budget.
+  Reject self-disequality even when its variable is absent from both endpoints.
 - [ ] Solve residual constraints on variables left free by both endpoints.
 - [x] Resume cardinality and emptiness observations across budgets on
   published family circuits. Count distinct pairs when checked column

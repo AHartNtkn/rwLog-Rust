@@ -442,43 +442,54 @@ private theorem generated_exact {nodes : Slice Node} {spell : Spelling}
     {arena : family_spans.SpanArena} {row : machine.Row} {span : Span}
     {left right : Port} {a b : GTerm} {fuel remaining : Usize} {out : Bool}
     (groundAt : GroundCertificate.ScopeAt tape scope spell key S)
+    (machineAt : GroundAutomaton.AutomatonAt tape scope.automaton spell S)
     (typed : DirectReference.RowSpanAt arena.nodes.deref spell arena.guards.val row span)
     (first : FamilyKeys.PortAt scope.input nodes spell key left a)
     (second : FamilyKeys.PortAt scope.input nodes spell key right b)
-    (ran : span_match.contains_generated scope.input nodes arena row left right fuel = .ok (some out, remaining)) :
+    (ran : span_match.contains_generated scope nodes arena row left right fuel = .ok (some out, remaining)) :
     remaining.val ≤ fuel.val ∧ (out = true ↔ (a, b) ∈ span.denAt S.interp) := by
   unfold span_match.contains_generated at ran
-  by_cases noGuards : row.first_guard = row.end_guard
-  · simp [noGuards] at ran
-    obtain ⟨cell, empty, initialized⟩ := returnedBind ran
-    obtain ⟨bindings, pushed, matched⟩ := returnedBind initialized
-    obtain ⟨⟨result, _, leftFuel⟩, observed, reported⟩ := returnedBind matched
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective reported)
-    have initial := SpanBindings.initial empty pushed
-    have vacant : SpanEndpoints.BindingsGround scope.input nodes spell key (fun _ => none) := by
-      simp [SpanEndpoints.BindingsGround]
-    have emptyGuards : span.c = [] := List.length_eq_zero_iff.mp (by
-      have ends := typed.guardCount
-      rw [noGuards] at ends
-      omega)
-    obtain ⟨leftover, matching⟩ := SpanEndpoints.match_ports_exact groundAt
-      (.generated typed.left) (.generated typed.right) first second initial vacant observed
-    refine ⟨leftover, ?_⟩
-    cases out with
+  obtain ⟨cell, empty, initialized⟩ := returnedBind ran
+  obtain ⟨bindings, pushed, matched⟩ := returnedBind initialized
+  obtain ⟨⟨answer, after, leftFuel⟩, calculated, rest⟩ := returnedBind matched
+  have initial := SpanBindings.initial empty pushed
+  have vacant : SpanEndpoints.BindingsGround scope.input nodes spell key (fun _ => none) := by
+    intro slot port absent
+    simp at absent
+  obtain ⟨leftover, matching⟩ := SpanEndpoints.match_ports_exact groundAt
+    (.generated typed.left) (.generated typed.right) first second initial vacant calculated
+  cases answer with
+  | none => simp at rest
+  | some answer =>
+    cases answer with
     | false =>
+      obtain ⟨same, rfl⟩ := Prod.mk.inj (Result.ok_injective rest)
+      obtain rfl := Option.some.inj same
+      refine ⟨leftover, ?_⟩
       constructor
-      · intro impossible; cases impossible
+      · intro impossible
+        cases impossible
       · rintro ⟨σ, l, r, _⟩
         exact (matching σ ⟨by intro _ _ h; simp at h, l.symm, r.symm⟩).elim
     | true =>
-      constructor
-      · intro _
-        obtain ⟨_, _, known, endpoints⟩ := matching
-        obtain ⟨σ, assignment⟩ := SpanEndpoints.extends_exists known
-        obtain ⟨_, l, r⟩ := (endpoints σ).mp assignment
-        exact ⟨σ, l.symm, r.symm, by simp [emptyGuards]⟩
-      · simp
-  · simp [noGuards] at ran
+      obtain ⟨⟨accepted, final, balance⟩, guarded, result⟩ := returnedBind rest
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective result)
+      obtain ⟨environment, atEnv, groundEnv, exactEndpoints⟩ := matching
+      obtain ⟨σ, valuation⟩ := SpanEndpoints.extends_exists groundEnv
+      have windowAt : SpanGuards.WindowAt (.Generated arena.nodes.deref) tape spell arena.guards.deref
+          ⟨row.first_guard, row.end_guard⟩ span.c := by
+        refine ⟨typed.guardCount, by simpa only [Runtime.Term.deref_list] using typed.guardBound, ?_⟩
+        intro i pat expected
+        obtain ⟨id, stored, term⟩ := typed.guardAt i pat expected
+        exact ⟨id, by simpa only [Runtime.Term.deref_list] using stored, .generated term⟩
+      obtain ⟨budget, correct⟩ := SpanGuards.window_exact groundAt machineAt windowAt atEnv valuation guarded
+      refine ⟨budget.trans leftover, ⟨?_, ?_⟩⟩
+      · intro trueAt
+        obtain ⟨_, l, r⟩ := (exactEndpoints σ).mp valuation
+        exact ⟨σ, l.symm, r.symm, correct.mp trueAt⟩
+      · rintro ⟨witness, l, r, holds⟩
+        have extended := (exactEndpoints witness).mpr ⟨by intro _ _ h; simp at h, l.symm, r.symm⟩
+        exact (SpanGuards.window_exact groundAt machineAt windowAt atEnv extended guarded).2.mpr holds
 
 private theorem step_exact {nodes : Slice Node} {spell : Spelling} {terms : Readback}
     {scope : ground.Scope} {tape : source.SourceTape} {key : Nat → GTerm} {S : Sorts}
@@ -645,7 +656,12 @@ private theorem step_exact {nodes : Slice Node} {spell : Spelling} {terms : Read
                 rcases typed with ready | partialAt
                 · obtain ⟨_, source⟩ := ready entry found
                   obtain ⟨dense, represented, agrees⟩ := exactRows actual loaded found source
-                  obtain ⟨budget, truth⟩ := generated_exact groundAt represented ports.1 ports.2 matched
+                  have machineAt : GroundAutomaton.AutomatonAt tape scope.automaton spell S := by
+                    rcases sorts with machineAt | partialAt
+                    · exact machineAt
+                    · obtain ⟨address, tableNode⟩ := partial_is_table partialAt found
+                      simp [node] at tableNode
+                  obtain ⟨budget, truth⟩ := generated_exact groundAt machineAt represented ports.1 ports.2 matched
                   refine ⟨budget, cached, trivial, ?_⟩
                   exact truth.trans (Set.ext_iff.mp agrees _)
                 · obtain ⟨address, tableNode⟩ := partial_is_table partialAt found

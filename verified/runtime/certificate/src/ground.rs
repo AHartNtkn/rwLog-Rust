@@ -236,6 +236,10 @@ fn member(automaton: &Automaton, name: usize, argument: usize) -> Option<bool> {
     column_member(automaton, column, state)
 }
 
+pub(crate) fn knows_symbol(automaton: &Automaton, name: usize) -> bool {
+    name < automaton.names.len()
+}
+
 pub(crate) fn sort_column(automaton: &Automaton, name: usize) -> Option<usize> {
     match automaton.names.get(name) {
         Some(&column) => column,
