@@ -69,6 +69,32 @@ pub enum SpanWorkStep {
     DiscardReadback,
 }
 
+/// Recognize a residual disequality already refuted by the shared row scope.
+pub fn residual_refutes(input: &Input, nodes: &[Node], guard: usize) -> bool {
+    let Some(builtin) = input.disequality else {
+        return false;
+    };
+    let Some(&Node::App(head, right)) = nodes.get(guard) else {
+        return false;
+    };
+    let Some(&Node::App(operator, left)) = nodes.get(head) else {
+        return false;
+    };
+    let Some(&Node::Sym(code)) = nodes.get(operator) else {
+        return false;
+    };
+    if code != builtin {
+        return false;
+    }
+    match (nodes.get(left), nodes.get(right)) {
+        (Some(&Node::Var(a)), Some(&Node::Var(b))) | (Some(&Node::Sym(a)), Some(&Node::Sym(b))) => {
+            a == b
+        }
+        (Some(&Node::App(f, a)), Some(&Node::App(g, b))) => f == g && a == b,
+        _ => false,
+    }
+}
+
 impl SpanWork {
     fn ground_reader(left: usize, right: usize, first_guard: usize) -> Readback {
         Readback::new(

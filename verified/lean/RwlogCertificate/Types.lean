@@ -746,7 +746,7 @@ inductive ground.Seed where
 | Pair : Std.Usize → Std.Usize → ground.Seed
 
 /-- [rwlog_certificate::table::ProductCursor]
-    Source: 'certificate/src/table.rs', lines 805:0-822:1 -/
+    Source: 'certificate/src/table.rs', lines 810:0-827:1 -/
 @[discriminant isize]
 inductive table.ProductCursor where
 | Meet :
@@ -923,7 +923,7 @@ structure family_spans.SpanWork where
   job : family_spans.Job
 
 /-- [rwlog_certificate::table::Scan]
-    Source: 'certificate/src/table.rs', lines 738:0-802:1 -/
+    Source: 'certificate/src/table.rs', lines 738:0-807:1 -/
 @[discriminant isize]
 inductive table.Scan where
 | Initial : table.Scan
@@ -977,6 +977,11 @@ inductive table.Scan where
   family_spans.SpanWork →
   table.Scan
 | CompareProduct : table.ProductCursor → table.CompareSpan → table.Scan
+| RefuteProduct :
+  table.ProductCursor →
+  machine.Row →
+  Std.Usize →
+  table.Scan
 | Accepted : table.Scan
 | Rejected : table.Scan
 
@@ -1208,7 +1213,7 @@ inductive family_membership.Step where
 | Value : Bool → family_membership.Step
 
 /-- [rwlog_certificate::family_spans::SpanCompiler]
-    Source: 'certificate/src/family_spans.rs', lines 255:0-258:1 -/
+    Source: 'certificate/src/family_spans.rs', lines 281:0-284:1 -/
 structure family_spans.SpanCompiler where
   arena : family_spans.SpanArena
   job : Option family_spans.SpanWork

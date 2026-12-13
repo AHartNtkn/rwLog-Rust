@@ -31,6 +31,12 @@ structure ScopeAt (tape : source.SourceTape) (scope : ground.Scope)
     ground.member scope.automaton sortId argument = .ok (some answer) →
     ∀ σ : Nat → GTerm, answer = true ↔ S.Mem label ((rawPattern term).bind σ)
 
+theorem ScopeAt.disequality {tape scope spell key S} (known : ScopeAt tape scope spell key S) :
+    TableScan.DisequalityAt scope spell S.interp := by
+  intro code builtin term
+  rw [known.spells code neSym (known.disequality_name code builtin)]
+  simp [Sorts.interp, Sorts.Holds]
+
 theorem symbol_read {input : machine.Input} {position id : Usize}
     (checked : ground.symbol input position = .ok (some id)) :
     input.terms.val[position.val]? = some (1#u8, id, 0#usize) := by

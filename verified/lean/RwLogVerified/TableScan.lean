@@ -353,11 +353,17 @@ def relationRows (spell : Nat → RwLog.Sym) (M : RwLog.Interp) (key : Nat → R
     (arena : Option table.TableArena) (rows : Slice table.Row) : RwLog.PRel :=
   {point | ∃ value, HasValue rows.val value ∧ point ∈ valueRelation spell M key arena value}
 
+/-- The checked builtin cannot relate a term to itself. -/
+def DisequalityAt (scope : ground.Scope) (spell : Nat → RwLog.Sym) (M : RwLog.Interp) : Prop :=
+  ∀ code : Usize, scope.input.disequality = some code → ∀ term : RwLog.GTerm,
+    RwLog.Term.app (RwLog.Term.app (RwLog.Term.sym (spell code.val)) term) term ∉ M
+
 /-- Each checked product stays within the output table, even when its scoped rows overlap. -/
 def ProductCovered (scope : ground.Scope) (arena : Option table.TableArena)
     (output : Slice table.Row) (operation : machine.Binary) (first second : table.RowValue) : Prop :=
   ∀ {tape spell key} (M : RwLog.Interp),
     DirectReference.LeafInputAt spell tape scope.input → GroundInputs scope tape key →
+    DisequalityAt scope spell M →
     Function.Injective spell → Function.Injective key → ValueTyped spell arena first → ValueTyped spell arena second →
     ScopedSpans.applyRelation operation (valueRelation spell M key arena first)
       (valueRelation spell M key arena second) ⊆ relationRows spell M key arena output
@@ -366,7 +372,7 @@ theorem ground_meet_covered {scope : ground.Scope} {arena : Option table.TableAr
     {output : Slice table.Row} {first second : Pair}
     (present : first = second → Has output.val first) :
     ProductCovered scope arena output .Meet (.Ground first) (.Ground second) := by
-  intro tape spell key M _ _ _ distinct _ _ point together
+  intro tape spell key M _ _ _ _ distinct _ _ point together
   have left : point = (key first.1.val, key first.2.val) := Set.mem_singleton_iff.mp together.1
   have right : point = (key second.1.val, key second.2.val) := Set.mem_singleton_iff.mp together.2
   have equal := Prod.mk.inj (left.symm.trans right)
@@ -378,7 +384,7 @@ theorem ground_compose_covered {scope : ground.Scope} {arena : Option table.Tabl
     {output : Slice table.Row} {first second : Pair}
     (present : Has output.val (first.1, second.2)) :
     ProductCovered scope arena output .Compose (.Ground first) (.Ground second) := by
-  intro tape spell key M _ _ _ _ _ _ point together
+  intro tape spell key M _ _ _ _ _ _ _ point together
   obtain ⟨middle, left, right⟩ := together
   have firstAt : (point.1, middle) = (key first.1.val, key first.2.val) := Set.mem_singleton_iff.mp left
   have secondAt : (middle, point.2) = (key second.1.val, key second.2.val) := Set.mem_singleton_iff.mp right

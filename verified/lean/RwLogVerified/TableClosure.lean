@@ -115,8 +115,8 @@ private theorem meet_products {scope : ground.Scope} {snapshot : table.TableClai
 private theorem meet_comm {scope arena output first second}
     (covered : ProductCovered scope arena output .Meet first second) :
     ProductCovered scope arena output .Meet second first := by
-  intro tape spell key M inputAt grounds distinct unique lhs rhs point both
-  exact covered M inputAt grounds distinct unique rhs lhs ⟨both.2, both.1⟩
+  intro tape spell key M inputAt grounds disequality distinct unique lhs rhs point both
+  exact covered M inputAt grounds disequality distinct unique rhs lhs ⟨both.2, both.1⟩
 
 private def MeetAt (snapshot : table.TableClaim) (first second row : Usize)
     (output : Slice table.Row) (goal : Prop) : Prop :=
@@ -204,7 +204,7 @@ private def ProductAt (scope : ground.Scope) (snapshot : table.TableClaim) (repl
 def At (scope : ground.Scope) (snapshot : table.TableClaim) (replay : table.Replay)
     (scan : table.Scan) : Prop :=
   match scan with
-  | .CloseProduct .. | .CompareProduct .. => ProductAt scope snapshot replay scan
+  | .CloseProduct .. | .CompareProduct .. | .RefuteProduct .. => ProductAt scope snapshot replay scan
   | _ => ScanAt scope snapshot scan
 
 private theorem scan_at {scope snapshot replay scan} (checked : ScanAt scope snapshot scan) :
@@ -903,7 +903,7 @@ theorem step_preserves {scope : ground.Scope} {snapshot : table.TableClaim}
     obtain ⟨run, rfl⟩ := read_result executed
     exact ⟨check_join rowsAt replayAt (demand := demand) (outer := outer) (inner := inner) (reverse := reverse)
       (row := row) (bucket := bucket) prior run, replayAt⟩
-  | CloseProduct _ _ _ _ | CompareProduct _ _ => exact advance_product replayAt prior executed
+  | CloseProduct _ _ _ _ | CompareProduct _ _ | RefuteProduct _ _ _ => exact advance_product replayAt prior executed
   | Accepted | Rejected =>
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective executed)
     exact ⟨prior, replayAt⟩

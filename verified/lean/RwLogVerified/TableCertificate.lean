@@ -1283,7 +1283,8 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
     change point ∈ _ ∩ _ at member
     obtain ⟨first, firstStored, firstAt⟩ := left rfl aAt ⟨member.1, matched⟩
     obtain ⟨second, secondStored, secondAt⟩ := right rfl bAt ⟨member.2, matched⟩
-    exact covered first second firstStored secondStored _ sourceInput groundInputs groundAt.distinct groundAt.key_injective
+    exact covered first second firstStored secondStored _ sourceInput groundInputs groundAt.disequality
+      groundAt.distinct groundAt.key_injective
       (selected_value_typed sourceAt groundAt bodies verified.toDerivationsAt aAt typedLeft firstStored)
       (selected_value_typed sourceAt groundAt bodies verified.toDerivationsAt bAt typedRight secondStored)
       ⟨firstAt, secondAt⟩
@@ -1315,7 +1316,8 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
           subst expected
           exact projected_endpoint outerAt true
       obtain ⟨inner, innerStored, innerAt⟩ := right nextAt bAt ⟨second, nextMatches⟩
-      exact joined inner innerStored _ sourceInput groundInputs groundAt.distinct groundAt.key_injective
+      exact joined inner innerStored _ sourceInput groundInputs groundAt.disequality
+        groundAt.distinct groundAt.key_injective
         (selected_value_typed sourceAt groundAt bodies verified.toDerivationsAt aAt typedLeft outerStored)
         (selected_value_typed sourceAt groundAt bodies verified.toDerivationsAt bAt
           (nextAt.symm ▸ typedRight) innerStored)
@@ -1343,7 +1345,8 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
           subst expected
           exact projected_endpoint outerAt false
       obtain ⟨inner, innerStored, innerAt⟩ := left nextAt bAt ⟨first, nextMatches⟩
-      exact joined inner innerStored _ sourceInput groundInputs groundAt.distinct groundAt.key_injective
+      exact joined inner innerStored _ sourceInput groundInputs groundAt.disequality
+        groundAt.distinct groundAt.key_injective
         (selected_value_typed sourceAt groundAt bodies verified.toDerivationsAt bAt
           (nextAt.symm ▸ typedLeft) innerStored)
         (selected_value_typed sourceAt groundAt bodies verified.toDerivationsAt aAt typedRight outerStored)

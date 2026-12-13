@@ -1435,4 +1435,126 @@ theorem guards_exact {tape scope nodes spell key S σ env}
   | none =>
     exact window_exact known automaton (source_window_at known typed) bound realizes resumed
 
+private theorem decoded_node {nodes : Slice Node} {spell : Nat → Sym} {width : Nat}
+    {view : Runtime.Term.View} {pat : Pat} {node : Node}
+    (typed : Runtime.Term.TermAt nodes spell width view pat)
+    (read : nodes.val[view.term.val]? = some node) :
+    match node with
+    | .Var raw => pat = .var (view.offset.val + raw.val)
+    | .Sym code => pat = .sym (spell code.val)
+    | .App lhs rhs => ∃ a b,
+        Runtime.Term.TermAt nodes spell width ⟨lhs, view.offset⟩ a ∧
+        Runtime.Term.TermAt nodes spell width ⟨rhs, view.offset⟩ b ∧ pat = .app a b := by
+  cases typed with
+  | var root =>
+    obtain ⟨_, loaded, slot, _⟩ := root
+    obtain rfl := Option.some.inj (read.symm.trans loaded)
+    exact congrArg Term.var slot
+  | sym root =>
+    obtain rfl := Option.some.inj (read.symm.trans root)
+    rfl
+  | @app _ lhs rhs _ _ root first second =>
+    obtain ⟨loaded, leftOffset, rightOffset, _, _⟩ := root
+    obtain rfl := Option.some.inj (read.symm.trans loaded)
+    have leftView : lhs = ⟨lhs.term, view.offset⟩ := view_eq rfl leftOffset
+    have rightView : rhs = ⟨rhs.term, view.offset⟩ := view_eq rfl rightOffset
+    exact ⟨_, _, leftView ▸ first, rightView ▸ second, rfl⟩
+
+private theorem same_normalized_term {nodes : Slice Node} {spell : Nat → Sym} {width : Nat}
+    {left right : Usize} {a b : Pat} {node : Node}
+    (first : Runtime.Term.TermAt nodes spell width ⟨left, 0#usize⟩ a)
+    (second : Runtime.Term.TermAt nodes spell width ⟨right, 0#usize⟩ b)
+    (leftAt : nodes.val[left.val]? = some node) (rightAt : nodes.val[right.val]? = some node) : a = b := by
+  have firstShape := decoded_node first leftAt
+  have secondShape := decoded_node second rightAt
+  cases node with
+  | Var _ | Sym _ => exact firstShape.trans secondShape.symm
+  | App _ _ =>
+    obtain ⟨_, _, lhs, rhs, rfl⟩ := firstShape
+    obtain ⟨_, _, otherL, otherR, rfl⟩ := secondShape
+    exact congrArg₂ Term.app (Runtime.Term.term_unique lhs otherL) (Runtime.Term.term_unique rhs otherR)
+
+private theorem residual_reads {input : machine.Input} {nodes : Slice Node} {guard : Usize}
+    (ran : family_spans.residual_refutes input nodes guard = .ok true) :
+    ∃ (code head operator left right : Usize) (node : Node), input.disequality = some code ∧
+      nodes.val[guard.val]? = some (.App head right) ∧ nodes.val[head.val]? = some (.App operator left) ∧
+      nodes.val[operator.val]? = some (.Sym code) ∧
+      nodes.val[left.val]? = some node ∧ nodes.val[right.val]? = some node := by
+  simp only [family_spans.residual_refutes, slice_get_list, bind_ok] at ran
+  cases marked : input.disequality with
+  | none => simp [marked] at ran
+  | some builtin =>
+    simp only [marked] at ran
+    cases rootAt : nodes.val[guard.val]? with
+    | none => simp [rootAt] at ran
+    | some root =>
+      simp only [rootAt] at ran
+      cases root with
+      | Var _ | Sym _ => simp at ran
+      | App head right =>
+        cases headAt : nodes.val[head.val]? with
+        | none => simp [headAt] at ran
+        | some headNode =>
+          simp only [headAt] at ran
+          cases headNode with
+          | Var _ | Sym _ => simp at ran
+          | App operator left =>
+            cases operatorAt : nodes.val[operator.val]? with
+            | none => simp [operatorAt] at ran
+            | some operatorNode =>
+              simp only [operatorAt] at ran
+              cases operatorNode with
+              | Var _ | App _ _ => simp at ran
+              | Sym code =>
+                by_cases same : code = builtin
+                · subst code
+                  cases leftAt : nodes.val[left.val]? with
+                  | none => simp [leftAt] at ran
+                  | some leftNode =>
+                    cases rightAt : nodes.val[right.val]? with
+                    | none => simp [leftAt, rightAt] at ran
+                    | some rightNode =>
+                      have equal : leftNode = rightNode := by
+                        cases leftNode <;> cases rightNode <;> simp_all
+                        split at ran <;> simp_all
+                      exact ⟨builtin, head, operator, left, right, leftNode,
+                        rfl, rfl, headAt, operatorAt, leftAt, equal.symm ▸ rightAt⟩
+                · simp [same] at ran
+
+private theorem residual_guard_at {input : machine.Input} {nodes : Slice Node} {guard : Usize}
+    {spell : Nat → Sym} {width : Nat} {pat : Pat}
+    (typed : Runtime.Term.TermAt nodes spell width ⟨guard, 0#usize⟩ pat)
+    (ran : family_spans.residual_refutes input nodes guard = .ok true) :
+    ∃ code arg, input.disequality = some code ∧ pat = Term.app (Term.app (.sym (spell code.val)) arg) arg := by
+  obtain ⟨code, _, _, _, _, _, builtin, root, head, operator, leftAt, rightAt⟩ := residual_reads ran
+  obtain ⟨_, _, headAt, right, rfl⟩ := decoded_node typed root
+  obtain ⟨_, _, named, left, rfl⟩ := decoded_node headAt head
+  obtain rfl := decoded_node named operator
+  obtain rfl := same_normalized_term left right leftAt rightAt
+  exact ⟨code, _, builtin, rfl⟩
+
+theorem refuted_row {scope : ground.Scope} {spell : Nat → Sym} {M : Interp}
+    {nodes : ScopedSpans.Nodes} {guards : ScopedSpans.Guards} {row : machine.Row} {rel : PRel}
+    {index handle : Usize}
+    (typed : ScopedSpans.RowAt spell M nodes guards row rel)
+    (disequality : TableScan.DisequalityAt scope spell M)
+    (first : row.first_guard.val ≤ index.val) (last : index.val < row.end_guard.val)
+    (stored : guards.val[index.val]? = some handle)
+    (ran : family_spans.residual_refutes scope.input nodes.deref handle = .ok true) : rel = ∅ := by
+  obtain ⟨span, rowAt, rfl⟩ := typed
+  let offset := index.val - row.first_guard.val
+  have address : row.first_guard.val + offset = index.val := by omega
+  have count := rowAt.guardCount
+  have inside : offset < span.c.length := by omega
+  have selected : span.c[offset]? = some span.c[offset] := List.getElem?_eq_getElem inside
+  obtain ⟨id, loaded, guardAt⟩ := rowAt.guardAt offset _ selected
+  rw [address, stored] at loaded
+  obtain rfl := (Option.some.inj loaded).symm
+  obtain ⟨code, pat, builtin, same⟩ := residual_guard_at guardAt ran
+  apply Set.eq_empty_iff_forall_notMem.mpr
+  rintro point ⟨σ, _, _, holds⟩
+  have accepted := holds _ (List.mem_of_getElem? selected)
+  rw [same] at accepted
+  exact disequality code builtin (pat.bind σ) (by simpa only [Term.bind] using accepted)
+
 end RwLogVerified.SpanGuards

@@ -1,6 +1,6 @@
 //! Derivation and closure certificates for tabled demands.
 
-use crate::family_spans::{Operand, SpanWork, SpanWorkStep};
+use crate::family_spans::{residual_refutes, Operand, SpanWork, SpanWorkStep};
 use crate::ground::{self, Scope, Seed};
 use crate::machine::{Binary, Input, Row as SpanRow};
 use crate::source::{Instruction, Window, APPLICATION, SYMBOL};
@@ -796,6 +796,11 @@ pub(crate) enum Scan {
     CompareProduct {
         cursor: ProductCursor,
         comparison: CompareSpan,
+    },
+    RefuteProduct {
+        cursor: ProductCursor,
+        row: SpanRow,
+        guard: usize,
     },
     Accepted,
     Rejected,
@@ -1741,6 +1746,29 @@ fn begin_product(
     }
 }
 
+fn check_refute_product(
+    scope: Scope<'_>,
+    replay: &Replay,
+    cursor: ProductCursor,
+    row: SpanRow,
+    guard: usize,
+) -> Scan {
+    if guard >= row.end_guard {
+        return Scan::Rejected;
+    }
+    let Some(&handle) = replay.guards.get(guard) else {
+        return Scan::Rejected;
+    };
+    if residual_refutes(scope.input, &replay.nodes, handle) {
+        return cursor.resume();
+    }
+    Scan::RefuteProduct {
+        cursor,
+        row,
+        guard: guard + 1,
+    }
+}
+
 fn fact_work(
     scope: Scope<'_>,
     facts: &[Fact],
@@ -1931,7 +1959,11 @@ fn check_scan(scope: Scope<'_>, snapshot: &TableClaim, state: Scan, replay: &mut
             SpanWorkStep::Empty if expected.is_none() => cursor.resume(),
             SpanWorkStep::Ready(row) => {
                 let Some(span) = expected else {
-                    return Scan::Rejected;
+                    return Scan::RefuteProduct {
+                        cursor,
+                        row,
+                        guard: row.first_guard,
+                    };
                 };
                 let Some(arena) = &snapshot.arena else {
                     return Scan::Rejected;
@@ -1961,6 +1993,9 @@ fn check_scan(scope: Scope<'_>, snapshot: &TableClaim, state: Scan, replay: &mut
                 CompareSpanStep::Equal => cursor.resume(),
                 CompareSpanStep::Different => Scan::Rejected,
             }
+        }
+        Scan::RefuteProduct { cursor, row, guard } => {
+            check_refute_product(scope, replay, cursor, row, guard)
         }
         Scan::Accepted | Scan::Rejected => state,
     }

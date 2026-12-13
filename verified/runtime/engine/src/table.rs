@@ -1,6 +1,6 @@
 //! Resumable delta propagation over keyed relational demands.
 
-use rwlog_certificate::family_spans::{Operand, SpanWork, SpanWorkStep};
+use rwlog_certificate::family_spans::{residual_refutes, Operand, SpanWork, SpanWorkStep};
 use rwlog_certificate::ground::{Scope, Seed};
 use rwlog_certificate::machine::{Binary, Input, Row as SpanRow};
 use rwlog_certificate::source::{Instruction, Window, APPLICATION, SYMBOL};
@@ -1373,6 +1373,16 @@ impl Saturation {
                     }
                     self.insert(request, scope.input, demand, value, reason)
                 } else {
+                    // The exact checker can replay an omitted product's normalized guards.
+                    if product.is_some()
+                        && residual_refutes(
+                            scope.input,
+                            &self.spans.arena.nodes,
+                            *self.spans.arena.guards.get(next_guard)?,
+                        )
+                    {
+                        return Some(());
+                    }
                     let guard_prefix = self.spans.extend_guard_prefix(guard_prefix, next_guard)?;
                     request.work.push_back(Work::InternSpan {
                         demand,

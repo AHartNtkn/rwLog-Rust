@@ -111,6 +111,9 @@ remaining backend capabilities are tracked below.
   Charge each column entry read against the membership budget.
 - [x] Refute conjunctive sort requirements on the same residual argument
   when no checked automaton state satisfies them together.
+- [x] Drop fused table rows when unification makes the two sides of a
+  residual disequality share a normalized node descriptor. Check guards
+  during replay, one per credit, before accepting the omission.
 - [ ] Solve residual constraints that relate distinct partially bound terms.
 - [x] Resume cardinality and emptiness observations across budgets on
   published family circuits. Count distinct pairs when checked column
