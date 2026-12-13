@@ -3,10 +3,10 @@
 use rwlog_certificate::family_spans::{Operand, SpanWork, SpanWorkStep};
 use rwlog_certificate::ground::{Scope, Seed};
 use rwlog_certificate::machine::{Binary, Input, Row as SpanRow};
-use rwlog_certificate::source::{Instruction, APPLICATION, SYMBOL};
+use rwlog_certificate::source::{Instruction, Window, APPLICATION, SYMBOL};
 use rwlog_certificate::table::{
-    restricted_seed, sequence_pair, sequence_reverse, DemandKey, DemandRows, Fact, Product, Reason,
-    Row, RowValue, TableArena, TableClaim,
+    restricted_seed, sequence_pair, sequence_reverse, DemandKey, DemandRows, Fact, PatternPair,
+    PatternPort, PatternStep, Product, Reason, Row, RowValue, SeedClash, TableArena, TableClaim,
 };
 use rwlog_term::Node;
 use std::collections::{btree_map::Entry, BTreeMap, HashMap, HashSet, VecDeque};
@@ -41,6 +41,7 @@ struct Demand {
     consumers: Vec<Consumer>,
     all: Buckets,
     spans: Buckets,
+    clash: Option<Box<ClashPath>>,
 }
 
 #[derive(Default)]
@@ -129,6 +130,7 @@ enum Route {
 
 enum Work {
     Open(DemandKey),
+    Clash(ClashWork),
     MeetBucket {
         fact: usize,
         consumer: Consumer,
@@ -162,6 +164,91 @@ enum Work {
         next: usize,
         end: usize,
     },
+}
+
+enum PatternAction {
+    Compare(PatternPair),
+    Argument(PatternPair),
+    Ascend,
+}
+
+enum ClashStep {
+    Pending,
+    Found,
+    Absent,
+}
+
+struct ClashPath {
+    right: bool,
+    bits: Vec<bool>,
+}
+
+struct ClashWork {
+    demand: DemandKey,
+    seed: Seed,
+    right: bool,
+    next_side: Option<PatternPair>,
+    pending: Vec<PatternAction>,
+    path: Vec<bool>,
+    // Paired nodes of a shared subtree have the same result at every path.
+    seen: HashSet<PatternPair>,
+}
+
+impl ClashWork {
+    fn new(input: &Input, arena: &TableArena, demand: DemandKey, seed: Seed) -> Option<Self> {
+        let left = PatternPair::new(input, Some(arena), demand, false).filter(Self::distinct);
+        let right = PatternPair::new(input, Some(arena), demand, true).filter(Self::distinct);
+        Some(Self {
+            demand,
+            seed,
+            right: left.is_none(),
+            next_side: left.and(right),
+            pending: vec![PatternAction::Compare(left.or(right)?)],
+            path: Vec::new(),
+            seen: HashSet::new(),
+        })
+    }
+
+    fn distinct(pair: &PatternPair) -> bool {
+        pair.bound != PatternPort::Source(pair.source)
+    }
+
+    fn step(&mut self, input: &Input, arena: &TableArena) -> ClashStep {
+        match self.pending.pop() {
+            Some(PatternAction::Compare(pair)) => {
+                if Self::distinct(&pair) && self.seen.insert(pair) {
+                    match pair.compare(input, Some(arena)) {
+                        PatternStep::Stop => (),
+                        PatternStep::Clash => return ClashStep::Found,
+                        PatternStep::Branch(function, argument) => {
+                            // This bit remains live through both children.
+                            self.path.push(false);
+                            self.pending.extend([
+                                PatternAction::Ascend,
+                                PatternAction::Argument(argument),
+                                PatternAction::Compare(function),
+                            ]);
+                        }
+                    }
+                }
+            }
+            Some(PatternAction::Argument(pair)) => {
+                *self.path.last_mut().expect("argument follows a function") = true;
+                self.pending.push(PatternAction::Compare(pair));
+            }
+            Some(PatternAction::Ascend) => {
+                self.path.pop();
+            }
+            None => match self.next_side.take() {
+                Some(pair) => {
+                    self.right = true;
+                    self.pending.push(PatternAction::Compare(pair));
+                }
+                None => return ClashStep::Absent,
+            },
+        }
+        ClashStep::Pending
+    }
 }
 
 struct Request {
@@ -486,6 +573,9 @@ impl Saturation {
             arena: ArenaExport::new(),
             remaining_products: BTreeMap::new().into_iter(),
             products: Vec::new(),
+            current_clash: None,
+            clashes: Vec::new(),
+            clash_paths: Vec::new(),
         })
     }
 
@@ -544,6 +634,35 @@ impl Saturation {
         request.opened.get(&key).or_else(|| self.closed.get(&key))
     }
 
+    fn seed(
+        &mut self,
+        request: &mut Request,
+        input: &Input,
+        key: DemandKey,
+        seed: Seed,
+    ) -> Option<()> {
+        match seed {
+            Seed::Pair(left, right) => self.insert(
+                request,
+                input,
+                key,
+                RowValue::Ground((left, right)),
+                Reason::Leaf,
+            ),
+            Seed::Empty => Some(()),
+            Seed::Unsupported => {
+                let work = SpanWork::source(input, key.instruction, self.spans.arena.guards.len())?;
+                request.work.push_front(Work::Span {
+                    demand: key,
+                    work,
+                    reason: Reason::Leaf,
+                    product: None,
+                });
+                Some(())
+            }
+        }
+    }
+
     fn open(&mut self, request: &mut Request, scope: Scope<'_>, key: DemandKey) -> Option<()> {
         let copy = |converse| Consumer {
             demand: key,
@@ -552,28 +671,15 @@ impl Saturation {
         match *scope.input.instructions.get(key.instruction)? {
             Instruction::Zero => (),
             Instruction::Span { .. } => {
-                match restricted_seed(scope, Some(&self.spans.arena), key) {
-                    Seed::Pair(left, right) => self.insert(
-                        request,
-                        scope.input,
-                        key,
-                        RowValue::Ground((left, right)),
-                        Reason::Leaf,
-                    )?,
-                    Seed::Empty => (),
-                    Seed::Unsupported => {
-                        let work = SpanWork::source(
-                            scope.input,
-                            key.instruction,
-                            self.spans.arena.guards.len(),
-                        )?;
-                        request.work.push_front(Work::Span {
-                            demand: key,
-                            work,
-                            reason: Reason::Leaf,
-                            product: None,
-                        });
-                    }
+                let arena = &self.spans.arena;
+                let seed = restricted_seed(scope, Some(arena), key);
+                if matches!(seed, Seed::Empty) {
+                    return Some(());
+                }
+                if let Some(work) = ClashWork::new(scope.input, arena, key, seed) {
+                    request.work.push_front(Work::Clash(work));
+                } else {
+                    self.seed(request, scope.input, key, seed)?;
                 }
             }
             Instruction::Call { definition } => {
@@ -636,6 +742,20 @@ impl Saturation {
     fn service(&mut self, request: &mut Request, scope: Scope<'_>, work: Work) -> Option<()> {
         match work {
             Work::Open(key) => self.open(request, scope, key),
+            Work::Clash(mut work) => match work.step(scope.input, &self.spans.arena) {
+                ClashStep::Pending => {
+                    request.work.push_front(Work::Clash(work));
+                    Some(())
+                }
+                ClashStep::Found => {
+                    request.opened.get_mut(&work.demand)?.clash = Some(Box::new(ClashPath {
+                        right: work.right,
+                        bits: work.path,
+                    }));
+                    Some(())
+                }
+                ClashStep::Absent => self.seed(request, scope.input, work.demand, work.seed),
+            },
             Work::MeetBucket {
                 fact,
                 consumer,
@@ -947,6 +1067,9 @@ impl Saturation {
             arena: ArenaExport::new(),
             remaining_products: self.products.into_iter(),
             products: Vec::new(),
+            current_clash: None,
+            clashes: Vec::new(),
+            clash_paths: Vec::new(),
         }
     }
 }
@@ -1128,12 +1251,21 @@ impl Preview {
                 }],
                 arena: Some(self.arena.finish()),
                 products: Vec::new(),
+                clashes: Vec::new(),
+                clash_paths: Vec::new(),
             }),
         }
     }
 }
 
 type OrderedRows = std::collections::btree_map::IntoIter<RowValue, usize>;
+
+struct ClashExport {
+    demand: DemandKey,
+    right: bool,
+    first: usize,
+    bits: std::vec::IntoIter<bool>,
+}
 
 pub(crate) struct TableExport {
     demands: std::collections::btree_map::IntoIter<DemandKey, Demand>,
@@ -1146,10 +1278,30 @@ pub(crate) struct TableExport {
     arena: ArenaExport,
     remaining_products: std::collections::btree_map::IntoIter<ProductKey, usize>,
     products: Vec<Product>,
+    current_clash: Option<ClashExport>,
+    clashes: Vec<SeedClash>,
+    clash_paths: Vec<bool>,
 }
 
 impl TableExport {
     pub(crate) fn tick(&mut self) -> Option<TableClaim> {
+        if let Some(clash) = &mut self.current_clash {
+            if let Some(bit) = clash.bits.next() {
+                self.clash_paths.push(bit);
+            } else {
+                self.clashes.push(SeedClash {
+                    demand: clash.demand,
+                    right: clash.right,
+                    path: Window {
+                        first: clash.first,
+                        end: self.clash_paths.len(),
+                    },
+                });
+                self.current_clash = None;
+            }
+            return None;
+        }
+
         if let Some((demand, source, rows)) = &mut self.current {
             if let Some((value, fact)) = source.next() {
                 if fact >= self.first_new_fact {
@@ -1166,6 +1318,14 @@ impl TableExport {
         }
         match self.demands.next() {
             Some((demand, table)) => {
+                if let Some(clash) = table.clash {
+                    self.current_clash = Some(ClashExport {
+                        demand,
+                        right: clash.right,
+                        first: self.clash_paths.len(),
+                        bits: clash.bits.into_iter(),
+                    });
+                }
                 self.current = Some((demand, table.facts.into_iter(), Vec::new()));
                 None
             }
@@ -1193,6 +1353,8 @@ impl TableExport {
                     demands: std::mem::take(&mut self.finished),
                     arena: Some(self.arena.finish()),
                     products: std::mem::take(&mut self.products),
+                    clashes: std::mem::take(&mut self.clashes),
+                    clash_paths: std::mem::take(&mut self.clash_paths),
                 })
             }
         }

@@ -115,12 +115,12 @@ enum Comparison {
 }
 
 #[derive(Clone, Copy)]
-enum PatternArena<'a> {
+pub(crate) enum PatternArena<'a> {
     Source(&'a [TermRecord]),
     Generated(&'a [Node]),
 }
 
-fn pattern_node(arena: PatternArena<'_>, handle: usize) -> Option<Node> {
+pub(crate) fn pattern_node(arena: PatternArena<'_>, handle: usize) -> Option<Node> {
     match arena {
         PatternArena::Source(terms) => source_index::node_at(terms, handle),
         PatternArena::Generated(terms) => match terms.get(handle) {

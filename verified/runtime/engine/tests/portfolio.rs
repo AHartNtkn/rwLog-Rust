@@ -285,6 +285,48 @@ fn unbound_projection_preserves_the_finite_seed_join_direction() {
 }
 
 #[test]
+fn projected_demand_certifies_a_nested_constructor_clash() {
+    let span = |l, r| Expr::Span(Span { l, r, c: vec![] });
+    let app = |name, arg| SourceTerm::App(Box::new(symbol(name)), Box::new(arg));
+    let seq = |left, right| Expr::Seq(Box::new(left), Box::new(right));
+    let union = |left, right| Expr::Or(Box::new(left), Box::new(right));
+    let x = SourceTerm::Var(0);
+    let grow = union(
+        span(symbol("b"), symbol("b")),
+        seq(call("grow"), span(x.clone(), app("s", x.clone()))),
+    );
+    let fixed = app("f", app("g", symbol("a")));
+    let p = union(
+        call("p"),
+        union(
+            span(fixed.clone(), fixed),
+            seq(
+                span(app("f", app("h", x.clone())), symbol("b")),
+                call("grow"),
+            ),
+        ),
+    );
+    let source = SourceProgram {
+        defs: vec![("grow".into(), grow), ("p".into(), p)],
+        ..SourceProgram::default()
+    };
+    let root = seq(span(symbol("a"), app("f", app("g", x))), call("p"));
+    let mut query = start(source, root, Default::default()).expect("well-formed source");
+    let finished = (0..3_000)
+        .map(|_| query.advance(1))
+        .find(|advance| advance.status != EngineStatus::Pending)
+        .expect("the nested mismatch must close the projected demand");
+    assert_eq!(finished.status, EngineStatus::Complete);
+    let answers = query.answers();
+    assert!(finished.emitted.into_iter().any(|index| {
+        let Some(Answer::Family(id)) = answers.get(index) else {
+            return false;
+        };
+        matches!(answers.node(id), Some(FamilyNode::Table(_)))
+    }));
+}
+
+#[test]
 fn blocked_table_offers_its_rows_before_exact_symbolic_fallback() {
     let zero = symbol("z");
     let seed = Expr::Span(Span {

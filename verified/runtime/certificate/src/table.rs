@@ -3,7 +3,8 @@
 use crate::family_spans::{Operand, SpanWork, SpanWorkStep};
 use crate::ground::{self, Scope, Seed};
 use crate::machine::{Binary, Input, Row as SpanRow};
-use crate::source::{Instruction, APPLICATION, SYMBOL};
+use crate::source::{Instruction, Window, APPLICATION, SYMBOL};
+use crate::span_match::{pattern_node, PatternArena};
 use rwlog_graph::lowering::{stack_pop, stack_push, Stack};
 use rwlog_term::Node;
 
@@ -272,6 +273,121 @@ pub struct TableClaim {
     pub demands: Vec<DemandRows>,
     pub arena: Option<TableArena>,
     pub products: Vec<Product>,
+    /// Scoped constructor refutations, sorted by demand.
+    pub clashes: Vec<SeedClash>,
+    /// False follows a function and true follows an argument.
+    pub clash_paths: Vec<bool>,
+}
+
+pub struct SeedClash {
+    pub demand: DemandKey,
+    pub right: bool,
+    pub path: Window,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum PatternPort {
+    Source(usize),
+    Arena(usize),
+}
+
+impl PatternPort {
+    fn node(self, input: &Input, arena: Option<&TableArena>) -> Option<Node> {
+        match self {
+            Self::Source(id) => pattern_node(PatternArena::Source(&input.terms), id),
+            Self::Arena(id) => match arena {
+                Some(arena) => pattern_node(PatternArena::Generated(&arena.nodes), id),
+                None => None,
+            },
+        }
+    }
+
+    fn child(self, id: usize) -> Self {
+        match self {
+            Self::Source(_) => Self::Source(id),
+            Self::Arena(_) => Self::Arena(id),
+        }
+    }
+
+    fn index(self) -> usize {
+        match self {
+            Self::Source(id) | Self::Arena(id) => id,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct PatternPair {
+    pub source: usize,
+    pub bound: PatternPort,
+}
+
+pub enum PatternStep {
+    Stop,
+    Clash,
+    Branch(PatternPair, PatternPair),
+}
+
+impl PatternPair {
+    pub fn new(
+        input: &Input,
+        arena: Option<&TableArena>,
+        key: DemandKey,
+        right: bool,
+    ) -> Option<Self> {
+        let Some(&Instruction::Span {
+            left, right: last, ..
+        }) = input.instructions.get(key.instruction)
+        else {
+            return None;
+        };
+        let (source, endpoint) = if right {
+            (last, key.right)
+        } else {
+            (left, key.left)
+        };
+        let bound = match endpoint {
+            Some(Endpoint::Ground(term)) if is_ground(input, term) => PatternPort::Source(term),
+            Some(Endpoint::Projected(span, right)) => {
+                let Some(arena) = arena else { return None };
+                let Some(row) = arena.spans.get(span) else {
+                    return None;
+                };
+                PatternPort::Arena(if right { row.right } else { row.left })
+            }
+            _ => return None,
+        };
+        Some(Self { source, bound })
+    }
+
+    pub fn compare(self, input: &Input, arena: Option<&TableArena>) -> PatternStep {
+        match (
+            PatternPort::Source(self.source).node(input, arena),
+            self.bound.node(input, arena),
+        ) {
+            (Some(Node::Sym(a)), Some(Node::Sym(b))) if a != b => PatternStep::Clash,
+            (Some(Node::App(_, _)), Some(Node::Sym(_)))
+            | (Some(Node::Sym(_)), Some(Node::App(_, _))) => PatternStep::Clash,
+            (Some(Node::App(f, a)), Some(Node::App(g, b)))
+                if f < self.source
+                    && a < self.source
+                    && g < self.bound.index()
+                    && b < self.bound.index() =>
+            {
+                PatternStep::Branch(
+                    Self {
+                        source: f,
+                        bound: self.bound.child(g),
+                    },
+                    Self {
+                        source: a,
+                        bound: self.bound.child(b),
+                    },
+                )
+            }
+            _ => PatternStep::Stop,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -354,6 +470,7 @@ pub(crate) enum Scan {
     Row(usize, usize),
     RowsDone,
     Closure(usize),
+    RefuteSeed(usize, usize, usize, PatternPair),
     Copy {
         demand: usize,
         source: usize,
@@ -788,6 +905,78 @@ fn begin_copy(snapshot: &TableClaim, demand: usize, source: DemandKey, converse:
     }
 }
 
+fn find_seed_clash(clashes: &[SeedClash], demand: DemandKey) -> Option<usize> {
+    let mut first = 0;
+    let mut end = clashes.len();
+    while first < end {
+        let middle = first + (end - first) / 2;
+        let key = clashes[middle].demand;
+        if key_equal(key, demand) {
+            return Some(middle);
+        }
+        if key_less(key, demand) {
+            first = middle + 1;
+        } else {
+            end = middle;
+        }
+    }
+    None
+}
+
+fn begin_seed_refutation(scope: Scope<'_>, snapshot: &TableClaim, demand: usize) -> Scan {
+    let key = snapshot.demands[demand].demand;
+    let Some(clash) = find_seed_clash(&snapshot.clashes, key) else {
+        return Scan::Rejected;
+    };
+    let Some(witness) = snapshot.clashes.get(clash) else {
+        return Scan::Rejected;
+    };
+    if !key_equal(witness.demand, key)
+        || witness.path.first > witness.path.end
+        || witness.path.end > snapshot.clash_paths.len()
+    {
+        return Scan::Rejected;
+    }
+    let arena = match &snapshot.arena {
+        Some(arena) => Some(arena),
+        None => None,
+    };
+    match PatternPair::new(scope.input, arena, key, witness.right) {
+        Some(pair) => Scan::RefuteSeed(demand, clash, witness.path.first, pair),
+        None => Scan::Rejected,
+    }
+}
+
+fn check_seed_refutation(
+    scope: Scope<'_>,
+    snapshot: &TableClaim,
+    demand: usize,
+    clash: usize,
+    position: usize,
+    pair: PatternPair,
+) -> Scan {
+    let Some(witness) = snapshot.clashes.get(clash) else {
+        return Scan::Rejected;
+    };
+    let arena = match &snapshot.arena {
+        Some(arena) => Some(arena),
+        None => None,
+    };
+    let direction = if position < witness.path.end {
+        snapshot.clash_paths.get(position)
+    } else {
+        None
+    };
+    match (pair.compare(scope.input, arena), direction) {
+        (PatternStep::Branch(function, argument), Some(&right)) => {
+            let child = if right { argument } else { function };
+            Scan::RefuteSeed(demand, clash, position + 1, child)
+        }
+        (PatternStep::Clash, None) if position == witness.path.end => Scan::Closure(demand + 1),
+        _ => Scan::Rejected,
+    }
+}
+
 fn begin_closure(scope: Scope<'_>, snapshot: &TableClaim, demand: usize) -> Scan {
     let Some(entry) = snapshot.demands.get(demand) else {
         return Scan::Accepted;
@@ -812,9 +1001,9 @@ fn begin_closure(scope: Scope<'_>, snapshot: &TableClaim, demand: usize) -> Scan
                         value: RowValue::Span(_, false),
                         ..
                     }) => Scan::Closure(demand + 1),
-                    _ => Scan::Rejected,
+                    _ => begin_seed_refutation(scope, snapshot, demand),
                 },
-                _ => Scan::Rejected,
+                _ => begin_seed_refutation(scope, snapshot, demand),
             }
         }
         Instruction::Conv { body } => begin_copy(snapshot, demand, key.converse_at(body), true),
@@ -1329,6 +1518,9 @@ fn check_scan(scope: Scope<'_>, snapshot: &TableClaim, state: Scan, replay: &mut
         Scan::Row(demand, row) => check_row(scope, snapshot, demand, row),
         Scan::RowsDone => Scan::Closure(0),
         Scan::Closure(demand) => begin_closure(scope, snapshot, demand),
+        Scan::RefuteSeed(demand, clash, position, pair) => {
+            check_seed_refutation(scope, snapshot, demand, clash, position, pair)
+        }
         Scan::Copy {
             demand,
             source,

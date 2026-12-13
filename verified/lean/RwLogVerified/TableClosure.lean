@@ -167,8 +167,17 @@ private def JoinAt (scope : ground.Scope) (snapshot : table.TableClaim) (outer i
           BucketAt scope snapshot output inner reverse current cursor) ∧
     ((∀ row ∈ input.rows.val, JoinRow scope snapshot output inner reverse row) → goal)
 
+private def RefutingSeed (scope : ground.Scope) (snapshot : table.TableClaim)
+    (demand : Usize) (pair : table.PatternPair) : Prop :=
+  ∃ (entry : table.DemandRows) (left right : Usize) (window : source.Window),
+    snapshot.demands.val[demand.val]? = some entry ∧
+    scope.input.instructions.val[entry.demand.instruction.val]? = some (.Span left right window) ∧
+    TableScan.SeedRefutationAt scope.input snapshot.arena entry.demand pair
+
 private def ScanAt (scope : ground.Scope) (snapshot : table.TableClaim) : table.Scan → Prop
   | .Closure position => Prefix scope snapshot position
+  | .RefuteSeed demand _ _ pair => Prefix scope snapshot demand ∧
+      RefutingSeed scope snapshot demand pair
   | .Copy demand source row next converse => Prefix scope snapshot demand ∧
       Local scope snapshot demand (fun entry => CopyAt snapshot source row next converse entry.rows.deref)
   | .Meet demand first second row => Prefix scope snapshot demand ∧
@@ -220,6 +229,31 @@ private theorem advance_demand {scope : ground.Scope} {snapshot : table.TableCla
   change Checked snapshot.demands.val next.val (DemandCovered scope snapshot)
   rw [add_one advanced]
   exact prior.extend stored covered
+
+private theorem begin_seed_refutation {scope : ground.Scope} {snapshot : table.TableClaim}
+    {demand left right : Usize} {window : source.Window} {entry : table.DemandRows} {after : table.Scan}
+    (prior : Prefix scope snapshot demand)
+    (stored : snapshot.demands.val[demand.val]? = some entry)
+    (declared : scope.input.instructions.val[entry.demand.instruction.val]? = some (.Span left right window))
+    (called : table.begin_seed_refutation scope snapshot demand = .ok after) :
+    ScanAt scope snapshot after := by
+  rcases TableScan.seed_refutation_opened stored called with rfl | ⟨clash, position, pair, rfl, tracked⟩
+  · trivial
+  · exact ⟨prior, entry, left, right, window, stored, declared, tracked⟩
+
+private theorem check_seed_refutation {scope : ground.Scope} {snapshot : table.TableClaim}
+    {demand clash position : Usize} {pair : table.PatternPair} {after : table.Scan}
+    (prior : ScanAt scope snapshot (.RefuteSeed demand clash position pair))
+    (called : table.check_seed_refutation scope snapshot demand clash position pair = .ok after) :
+    ScanAt scope snapshot after := by
+  obtain ⟨done, entry, left, right, window, stored, declared, tracked⟩ := prior
+  rcases TableScan.seed_refutation_step stored tracked called with
+    rfl | ⟨next, nextPair, rfl, traced⟩ | ⟨next, rfl, moved, refuted⟩
+  · trivial
+  · exact ⟨done, entry, left, right, window, stored, declared, traced⟩
+  · change Checked snapshot.demands.val next.val (DemandCovered scope snapshot)
+    rw [moved]
+    exact done.extend stored ⟨.Span left right window, declared, .inr refuted⟩
 
 private theorem demand_index {snapshot : table.TableClaim} {i : Usize} {entry : table.DemandRows}
     (read : snapshot.demands.val[i.val]? = some entry) :
@@ -652,46 +686,42 @@ private theorem begin_closure {scope : ground.Scope} {snapshot : table.TableClai
       | Zero => exact advance_demand prior stored ⟨.Zero, declared, trivial⟩ called
       | Span a b guards =>
         have arena_at : (match snapshot.arena with
-            | none => ok none
-            | some _ => ok snapshot.arena) = .ok snapshot.arena := by
+            | none => ok (none, none)
+            | some _ => ok (snapshot.arena, snapshot.arena)) =
+            .ok (snapshot.arena, snapshot.arena) := by
           cases snapshot.arena <;> rfl
-        obtain ⟨arena, borrowed, called⟩ := returnedBind called
-        obtain rfl := Result.ok_injective (borrowed.symm.trans arena_at)
+        obtain ⟨⟨kept, arena⟩, borrowed, called⟩ := returnedBind called
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective (borrowed.symm.trans arena_at))
         obtain ⟨seed, computed, continuation⟩ := returnedBind called
         cases seed with
         | Unsupported =>
           cases first : output.rows.val[(0#usize).val]? with
           | none =>
             rw [first] at continuation
-            obtain rfl := (Result.ok_injective continuation).symm
-            trivial
+            exact begin_seed_refutation prior stored declared continuation
           | some row =>
             rw [first] at continuation
             cases value : row.value with
             | Ground pair =>
               simp only [value] at continuation
-              obtain rfl := (Result.ok_injective continuation).symm
-              trivial
+              exact begin_seed_refutation prior stored declared continuation
             | Span span reverseSpan =>
               cases reverseSpan
               · simp only [value] at continuation
-                exact advance_demand prior stored ⟨.Span a b guards, declared, .Unsupported, computed,
-                  span, row, by simpa only [Runtime.Term.deref_list] using List.mem_of_getElem? first,
-                  value⟩ continuation
+                exact advance_demand prior stored ⟨.Span a b guards, declared, .inl ⟨.Unsupported,
+                  computed, span, row, by simpa only [Runtime.Term.deref_list] using List.mem_of_getElem? first,
+                  value⟩⟩ continuation
               · simp only [value] at continuation
-                obtain rfl := (Result.ok_injective continuation).symm
-                trivial
+                exact begin_seed_refutation prior stored declared continuation
         | Empty =>
           exact advance_demand prior stored
-            ⟨.Span a b guards, declared, .Empty, computed, trivial⟩ continuation
+            ⟨.Span a b guards, declared, .inl ⟨.Empty, computed, trivial⟩⟩ continuation
         | Pair x y =>
           obtain ⟨covered, tested, next⟩ := returnedBind continuation
           cases covered with
-          | false =>
-            obtain rfl := (Result.ok_injective next).symm
-            trivial
-          | true => exact advance_demand prior stored ⟨.Span a b guards, declared,
-              .Pair x y, computed, (contains_at (sorted_rows rowsAt stored) tested).mp rfl⟩ next
+          | false => exact begin_seed_refutation prior stored declared next
+          | true => exact advance_demand prior stored ⟨.Span a b guards, declared, .inl ⟨
+              .Pair x y, computed, (contains_at (sorted_rows rowsAt stored) tested).mp rfl⟩⟩ next
       | Conv body =>
         simp only [table.DemandKey.converse_at, bind_ok] at called
         apply begin_copy rowsAt prior stored declared (called := called)
@@ -827,6 +857,10 @@ theorem step_preserves {scope : ground.Scope} {snapshot : table.TableClaim}
   | Closure position =>
     obtain ⟨run, rfl⟩ := read_result executed
     exact ⟨scan_at (begin_closure rowsAt (position := position) prior run), replayAt⟩
+  | RefuteSeed demand clash position pair =>
+    obtain ⟨run, rfl⟩ := read_result executed
+    exact ⟨scan_at (check_seed_refutation (demand := demand) (clash := clash)
+      (position := position) (pair := pair) prior run), replayAt⟩
   | Copy demand source row next converse =>
     obtain ⟨run, rfl⟩ := read_result executed
     exact ⟨scan_at (check_copy rowsAt (demand := demand) (source := source) (row := row) (next := next)

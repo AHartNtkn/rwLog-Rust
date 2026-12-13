@@ -54,8 +54,9 @@ remaining backend capabilities are tracked below.
 - [x] Carry projected symbolic endpoints through sequence demands and
   recursive calls. Check projection coverage in both join directions and
   prune constructor conflicts against the projected span.
-- [ ] Propagate deeper pattern mismatches and residual constraints into
-  demand pruning.
+- [x] Prune deeper constructor mismatches under ground and projected
+  endpoints. Check a path to an incompatible pair one edge per credit.
+- [ ] Propagate residual constraints into demand pruning.
 - [x] Replay symbolic meet and sequence derivations for partial tables in
   the same checker used for finite closure. Share the replay arena across
   facts and use constructor buckets to select symbolic meet candidates.
@@ -260,6 +261,10 @@ same query. The table remains available if that attempt cannot finish.
 A sequence demand can restrict its inner operand to the projection of a
 scoped row. The checked projection retains the row's variable scope and
 guards. Constructor conflicts can close a branch at its source span.
+The native producer compares each reached pair of DAG nodes at most once per
+probe. Exact offers store the path to a constructor clash in a shared
+buffer. The checker follows the path from the selected demand endpoint
+and releases the witnesses after admission.
 Join direction still favors ground restrictions and known finite seeds.
 The public ledger records protected ranges and each family in service order.
 Public answer positions use `u128`. Reference rows and family IDs retain

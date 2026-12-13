@@ -1,4 +1,5 @@
 import RwLogVerified.GroundCertificate
+import RwLogVerified.SpanEndpoints
 import RwLogVerified.TableFactRules
 
 /-! A table certificate gives both a positive derivation for each retained
@@ -10,6 +11,8 @@ open TableScan (Pair Has HasValue DerivationsAt Accepted selected read_vec)
 open TableLookup (key_equal_eval)
 open SourceCertificate (SourceAt ExprAt RawProgram RawExpr SpanAt sourceRel sourceSpan returnedBind)
 open DirectReference (sourceProgram source_call_body lookup_member)
+open Runtime.Term (Node)
+open SpanEndpoints (PatternAt PatternHeadAt)
 
 def decode (key : Nat → GTerm) (pair : Pair) : GTerm × GTerm :=
   (key pair.1.val, key pair.2.val)
@@ -734,6 +737,198 @@ private theorem span_conflict {tape : source.SourceTape} {scope : ground.Scope}
   · exact impossible_endpoint groundAt shape.rhs σ right fun required bound =>
       rhs ▸ matched.2 required bound
 
+private def PortPattern (tape : source.SourceTape) (input : machine.Input)
+    (spell : Nat → Sym) (arena : Option table.TableArena) : table.PatternPort → Pat → Prop
+  | .Source id, pat => PatternAt tape spell (.Source input.terms.deref) id pat
+  | .Arena id, pat => ∃ stored, arena = some stored ∧ PatternAt tape spell (.Generated stored.nodes.deref) id pat
+
+private inductive PortHead (tape : source.SourceTape) (input : machine.Input)
+    (spell : Nat → Sym) (arena : Option table.TableArena) (port : table.PatternPort) : Node → Pat → Prop where
+  | var (slot : Usize) : PortHead tape input spell arena port (.Var slot) (.var slot.val)
+  | sym (code : Usize) : PortHead tape input spell arena port (.Sym code) (.sym (spell code.val))
+  | app {f a : Usize} {lhs rhs : Pat} {left right : table.PatternPort}
+      (function : port.child f = .ok left) (functionAt : PortPattern tape input spell arena left lhs)
+      (argument : port.child a = .ok right) (argumentAt : PortPattern tape input spell arena right rhs) :
+      PortHead tape input spell arena port (.App f a) (.app lhs rhs)
+
+private theorem port_head_readback {tape : source.SourceTape} {input : machine.Input}
+    {spell : Nat → Sym} {arena : Option table.TableArena} {port : table.PatternPort}
+    {pattern : span_match.PatternArena} {node : Node} {pat : Pat}
+    (head : PatternHeadAt tape spell pattern node pat)
+    (child : ∀ id value, PatternAt tape spell pattern id value →
+      ∃ next, port.child id = .ok next ∧ PortPattern tape input spell arena next value) :
+    PortHead tape input spell arena port node pat := by
+  cases head with
+  | var slot => exact .var slot
+  | sym code => exact .sym code
+  | app lhs rhs =>
+    obtain ⟨_, left, function⟩ := child _ _ lhs
+    obtain ⟨_, right, argument⟩ := child _ _ rhs
+    exact .app left function right argument
+
+private theorem port_head {tape : source.SourceTape} {scope : ground.Scope}
+    {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts} {arena : Option table.TableArena}
+    {port : table.PatternPort} {pat : Pat} (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (typed : PortPattern tape scope.input spell arena port pat) :
+    ∃ node, port.node scope.input arena = .ok (some node) ∧ PortHead tape scope.input spell arena port node pat := by
+  cases port with
+  | Source id =>
+    obtain ⟨node, seen, head⟩ := SpanEndpoints.pattern_head known typed
+    exact ⟨node, seen, port_head_readback head fun n _ term => ⟨.Source n, rfl, term⟩⟩
+  | Arena id =>
+    obtain ⟨storage, held, typed⟩ := typed
+    obtain ⟨node, seen, head⟩ := SpanEndpoints.pattern_head known typed
+    exact ⟨node, by simpa only [table.PatternPort.node, held] using seen,
+      port_head_readback head fun n _ term => ⟨.Arena n, rfl, storage, held, term⟩⟩
+
+private def PatternEquality (tape : source.SourceTape) (input : machine.Input)
+    (spell : Nat → Sym) (arena : Option table.TableArena) (σ τ : Nat → GTerm) (pair : table.PatternPair) : Prop :=
+  ∃ (lhs rhs : Pat), PatternAt tape spell (.Source input.terms.deref) pair.source lhs ∧
+    PortPattern tape input spell arena pair.bound rhs ∧ lhs.bind σ = rhs.bind τ
+
+private def StepMeaning (holds : table.PatternPair → Prop) : table.PatternStep → Prop
+  | .Stop => True
+  | .Clash => False
+  | .Branch first second => holds first ∧ holds second
+
+private theorem pattern_step {tape : source.SourceTape} {scope : ground.Scope}
+    {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts} {arena : Option table.TableArena}
+    {σ τ : Nat → GTerm} {pair : table.PatternPair} {step : table.PatternStep}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (same : PatternEquality tape scope.input spell arena σ τ pair)
+    (ran : pair.compare scope.input arena = .ok step) :
+    StepMeaning (PatternEquality tape scope.input spell arena σ τ) step := by
+  obtain ⟨lhs, rhs, leftAt, rightAt, aligned⟩ := same
+  obtain ⟨left, read, leftHead⟩ := SpanEndpoints.pattern_head known leftAt
+  obtain ⟨right, readRight, rightHead⟩ := port_head known rightAt
+  have readLeft : (table.PatternPort.Source pair.source).node scope.input arena = .ok (some left) := read
+  simp only [table.PatternPair.compare, readLeft, readRight, bind_ok] at ran
+  have stopped (done : (.ok .Stop : Result table.PatternStep) = .ok step) :
+      StepMeaning (PatternEquality tape scope.input spell arena σ τ) step := by
+    obtain rfl := (Result.ok_injective done).symm
+    trivial
+  cases leftHead with
+  | var _ => exact stopped ran
+  | sym a =>
+    cases rightHead with
+    | var _ => exact stopped ran
+    | sym b =>
+      have equal : a = b := UScalar.eq_of_val_eq (known.distinct (Term.sym.inj aligned))
+      subst b
+      exact stopped (by simpa using ran)
+    | app _ _ _ _ => cases aligned
+  | app fn arg =>
+    cases rightHead with
+    | var _ => exact stopped ran
+    | sym _ => cases aligned
+    | app leftChild leftPattern rightChild rightPattern =>
+      dsimp only at ran
+      split at ran
+      · split at ran
+        · obtain ⟨_, _, branch⟩ := returnedBind ran
+          split at branch
+          · split at branch
+            · simp only [leftChild, rightChild, bind_ok] at branch
+              obtain rfl := (Result.ok_injective branch).symm
+              have subterms := Term.app.inj aligned
+              exact ⟨⟨_, _, fn, leftPattern, subterms.1⟩, ⟨_, _, arg, rightPattern, subterms.2⟩⟩
+            · exact stopped branch
+          · exact stopped branch
+        · exact stopped ran
+      · exact stopped ran
+
+private theorem pattern_path {tape : source.SourceTape} {scope : ground.Scope}
+    {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts} {arena : Option table.TableArena}
+    {σ τ : Nat → GTerm} {root leaf : table.PatternPair}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (same : PatternEquality tape scope.input spell arena σ τ root)
+    (path : TableScan.PatternPath scope.input arena root leaf) :
+    PatternEquality tape scope.input spell arena σ τ leaf := by
+  induction path with
+  | root => exact same
+  | function _ read ih => exact (pattern_step known ih read).1
+  | argument _ read ih => exact (pattern_step known ih read).2
+
+private theorem projection_pattern {tape : source.SourceTape} {spell : Nat → Sym}
+    {M : Interp} {key : Nat → GTerm} {storage : table.TableArena}
+    {span : Usize} {right : Bool} {row : machine.Row} {term : GTerm}
+    (stored : storage.spans.val[span.val]? = some row)
+    (satisfies : EndpointAt spell M key (some storage) (.Projected span right) term) :
+    ∃ (pat : Pat) (τ : Nat → GTerm),
+      SpanEndpoints.PatternAt tape spell (.Generated storage.nodes.deref)
+        (if right then row.right else row.left) pat ∧ pat.bind τ = term := by
+  obtain ⟨other, member⟩ := satisfies
+  simp only [valueRelation, stored, ScopedSpans.orientedRow, Bool.false_eq_true, ite_false] at member
+  obtain ⟨pattern, rowAt, τ, left, rightAt, _⟩ := member
+  cases right
+  · exact ⟨_, τ, .generated rowAt.left, left.symm⟩
+  · exact ⟨_, τ, .generated rowAt.right, rightAt.symm⟩
+
+private theorem pattern_started {tape : source.SourceTape} {scope : ground.Scope}
+    {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts} {arena : Option table.TableArena}
+    {demand : table.DemandKey} {left last : Usize} {window : source.Window} {right : Bool}
+    {raw : SourceCertificate.RawTerm} {σ : Nat → GTerm} {pair : table.PatternPair}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (instruction : scope.input.instructions.val[demand.instruction.val]? = some (.Span left last window))
+    (typed : SourceCertificate.TermAt tape.symbols tape.terms (if right then last else left) raw)
+    (satisfies : ∀ bound, (if right then demand.right else demand.left) = some bound →
+      EndpointAt spell S.interp key arena bound ((SourceCertificate.rawPattern raw).bind σ))
+    (ran : table.PatternPair.new scope.input arena demand right = .ok (some pair)) :
+    ∃ τ : Nat → GTerm, PatternEquality tape scope.input spell arena σ τ pair := by
+  have chosen : (if right then ok (last, demand.right) else ok (left, demand.left) :
+      Result (Usize × Option table.Endpoint)) =
+        ok (if right then last else left, if right then demand.right else demand.left) := by cases right <;> rfl
+  simp only [table.PatternPair.new, read_vec, bind_ok, instruction, chosen] at ran
+  cases selected : (if right then demand.right else demand.left) with
+  | none => simp [selected] at ran
+  | some bound =>
+    simp only [selected] at ran
+    cases bound with
+    | Ground id =>
+      obtain ⟨checked, marked, finished⟩ := returnedBind ran
+      cases checked with
+      | false => simp at finished
+      | true =>
+        obtain rfl := (Option.some.inj (Result.ok_injective finished)).symm
+        obtain ⟨other, fixed, rendered⟩ := GroundCertificate.ground_source known (tested_ground marked)
+        exact ⟨σ, _, _, .source (by simp only [Runtime.Term.deref_list, known.terms]) typed,
+          .source (by simp only [Runtime.Term.deref_list, known.terms]) fixed,
+          (satisfies (.Ground id) selected).trans (rendered σ).symm⟩
+    | Projected span side =>
+      cases arena with
+      | none => simp at ran
+      | some storage =>
+        dsimp only at ran
+        cases stored : storage.spans.val[span.val]? with
+        | none => simp [stored] at ran
+        | some row =>
+          obtain ⟨pat, τ, read, equal⟩ := projection_pattern (tape := tape) stored
+            (satisfies (.Projected span side) selected)
+          cases side <;> simp [stored] at ran <;> subst pair <;>
+            exact ⟨τ, _, pat, .source (by simp only [Runtime.Term.deref_list, known.terms]) typed,
+              ⟨storage, rfl, read⟩, equal.symm⟩
+
+private theorem refuted_span {tape : source.SourceTape} {scope : ground.Scope}
+    {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts} {arena : Option table.TableArena}
+    {span : SourceCertificate.RawSpan} {left right : Usize} {window : source.Window}
+    {demand : table.DemandKey} {point : GTerm × GTerm}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (instruction : scope.input.instructions.val[demand.instruction.val]? = some (.Span left right window))
+    (shape : SpanAt tape span left right window) (matched : Matches spell S.interp key arena demand point)
+    (member : point ∈ (sourceSpan span).denAt S.interp)
+    (refuted : TableScan.SeedRefutation scope.input arena demand) : False := by
+  obtain ⟨chooseRight, root, leaf, started, path, clash⟩ := refuted
+  obtain ⟨σ, lhs, rhs, _⟩ := member
+  cases chooseRight with
+  | false =>
+    obtain ⟨_, equal⟩ := pattern_started (right := false) known instruction shape.lhs
+      (fun bound selected => lhs ▸ matched.1 bound selected) started
+    exact pattern_step known (pattern_path known equal path) clash
+  | true =>
+    obtain ⟨_, equal⟩ := pattern_started (right := true) known instruction shape.rhs
+      (fun bound selected => rhs ▸ matched.2 bound selected) started
+    exact pattern_step known (pattern_path known equal path) clash
+
 /-- Each table restricts only points that match its demand. A definition
 without a matching stored demand places no restriction on that point. -/
 private def upper (raw : RawProgram) (tape : source.SourceTape) (snapshot : table.TableClaim)
@@ -762,43 +957,44 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
   | zero => simp [sourceRel, denoteAt]
   | span instruction shape =>
     have read := address.symm ▸ (groundAt.expressions ▸ instruction)
-    obtain ⟨candidate, tested, covered⟩ := verified.closure _ _ _ selectedHere read
     intro point ⟨member, matched⟩
-    cases candidate with
-    | Unsupported =>
-      obtain ⟨span, evidence⟩ := covered
-      obtain ⟨row, stored, value⟩ := evidence
-      obtain ⟨_, facts, checked, rows⟩ := verified.toDerivationsAt.rows _ _ selectedHere
-      obtain ⟨fact, placed, atKey, atValue⟩ := rows row stored
-      have seed : TableScan.CheckedSeed scope snapshot.arena fact := by
-        rcases checked row.fact fact placed with derived | seed | fused
-        · obtain ⟨actual, actualAt, rule⟩ := TableFactRules.accepted derived
-          have same := Option.some.inj (actualAt.symm.trans (atKey.symm ▸ read))
-          subst actual
-          cases rule with
-          | leaf _ ground => cases (atValue.trans value).symm.trans ground
-        · exact seed
-        · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rule, _, _, _, _⟩ := fused
-          have tested := atKey.symm ▸ read
-          cases rule with
-          | meet found _ _ | sequence found _ _ => cases Option.some.inj (found.symm.trans tested)
-      have meaning := seed_meaning (key := key) (M := (sourceProgram raw).sorts.interp) (leaf_input groundAt) groundAt.distinct (atKey.symm ▸ address.symm ▸
-        ExprAt.span instruction shape) seed (upper raw tape snapshot spell key)
-      exact ⟨.Span span false, ⟨row, stored, value⟩, by rwa [← value, ← atValue, meaning]⟩
-    | Empty =>
-      obtain seed | ⟨_, conflict⟩ := restricted_leaf read tested (by intro h; cases h)
-      · have empty := GroundCertificate.empty_meaning groundAt (.span instruction shape)
-          (address ▸ seed) (upper raw tape snapshot spell key)
-        rw [empty] at member
-        exact member.elim
-      · exact (span_conflict groundAt shape matched member conflict).elim
-    | Pair a b =>
-      obtain seed | ⟨impossible, _⟩ := restricted_leaf read tested (by intro h; cases h)
-      · have same := GroundCertificate.pair_meaning groundAt (.span instruction shape)
-          (address ▸ seed) (upper raw tape snapshot spell key)
-        rw [same] at member
-        exact show_ground_row covered (Set.mem_singleton_iff.mp member).symm
-      · cases impossible
+    rcases verified.closure _ _ _ selectedHere read with ⟨candidate, tested, covered⟩ | refuted
+    · cases candidate with
+      | Unsupported =>
+        obtain ⟨span, evidence⟩ := covered
+        obtain ⟨row, stored, value⟩ := evidence
+        obtain ⟨_, facts, checked, rows⟩ := verified.toDerivationsAt.rows _ _ selectedHere
+        obtain ⟨fact, placed, atKey, atValue⟩ := rows row stored
+        have seed : TableScan.CheckedSeed scope snapshot.arena fact := by
+          rcases checked row.fact fact placed with derived | seed | fused
+          · obtain ⟨actual, actualAt, rule⟩ := TableFactRules.accepted derived
+            have same := Option.some.inj (actualAt.symm.trans (atKey.symm ▸ read))
+            subst actual
+            cases rule with
+            | leaf _ ground => cases (atValue.trans value).symm.trans ground
+          · exact seed
+          · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rule, _, _, _, _⟩ := fused
+            have tested := atKey.symm ▸ read
+            cases rule with
+            | meet found _ _ | sequence found _ _ => cases Option.some.inj (found.symm.trans tested)
+        have meaning := seed_meaning (key := key) (M := (sourceProgram raw).sorts.interp) (leaf_input groundAt) groundAt.distinct (atKey.symm ▸ address.symm ▸
+          ExprAt.span instruction shape) seed (upper raw tape snapshot spell key)
+        exact ⟨.Span span false, ⟨row, stored, value⟩, by rwa [← value, ← atValue, meaning]⟩
+      | Empty =>
+        obtain seed | ⟨_, conflict⟩ := restricted_leaf read tested (by intro h; cases h)
+        · have empty := GroundCertificate.empty_meaning groundAt (.span instruction shape)
+            (address ▸ seed) (upper raw tape snapshot spell key)
+          rw [empty] at member
+          exact member.elim
+        · exact (span_conflict groundAt shape matched member conflict).elim
+      | Pair a b =>
+        obtain seed | ⟨impossible, _⟩ := restricted_leaf read tested (by intro h; cases h)
+        · have same := GroundCertificate.pair_meaning groundAt (.span instruction shape)
+            (address ▸ seed) (upper raw tape snapshot spell key)
+          rw [same] at member
+          exact show_ground_row covered (Set.mem_singleton_iff.mp member).symm
+        · cases impossible
+    · exact (refuted_span groundAt read shape matched member refuted).elim
   | or instruction _ _ _ _ left right =>
     obtain ⟨a, b, aAt, bAt, covered⟩ :=
       verified.closure _ _ _ selectedHere (address.symm ▸ (groundAt.expressions ▸ instruction))

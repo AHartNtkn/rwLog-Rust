@@ -404,13 +404,132 @@ theorem sequence_target_eval (demand : table.DemandKey) (instruction : Usize)
   | Span span flipped =>
     cases reverse <;> cases flipped <;> simp [table.DemandKey.sequence_follow, sequenceTarget]
 
+inductive PatternPath (input : machine.Input) (arena : Option table.TableArena)
+    (root : table.PatternPair) : table.PatternPair → Prop where
+  | root : PatternPath input arena root root
+  | function {current first second} (path : PatternPath input arena root current)
+      (compared : current.compare input arena = .ok (.Branch first second)) :
+      PatternPath input arena root first
+  | argument {current first second} (path : PatternPath input arena root current)
+      (compared : current.compare input arena = .ok (.Branch first second)) :
+      PatternPath input arena root second
+
+def SeedRefutationAt (input : machine.Input) (arena : Option table.TableArena)
+    (demand : table.DemandKey) (pair : table.PatternPair) : Prop :=
+  ∃ right root, table.PatternPair.new input arena demand right = .ok (some root) ∧
+    PatternPath input arena root pair
+
+def SeedRefutation (input : machine.Input) (arena : Option table.TableArena)
+    (demand : table.DemandKey) : Prop :=
+  ∃ right root leaf, table.PatternPair.new input arena demand right = .ok (some root) ∧
+    PatternPath input arena root leaf ∧ leaf.compare input arena = .ok .Clash
+
+private theorem borrowed_arena (snapshot : table.TableClaim) :
+    (match snapshot.arena with
+      | none => ok none
+      | some _ => ok snapshot.arena) = .ok snapshot.arena := by
+  cases snapshot.arena <;> rfl
+
+theorem seed_refutation_opened {scope : ground.Scope} {snapshot : table.TableClaim}
+    {demand : Usize} {entry : table.DemandRows} {after : table.Scan}
+    (stored : snapshot.demands.val[demand.val]? = some entry)
+    (ran : table.begin_seed_refutation scope snapshot demand = .ok after) :
+    after = .Rejected ∨ ∃ clash cursor pair, after = .RefuteSeed demand clash cursor pair ∧
+      SeedRefutationAt scope.input snapshot.arena entry.demand pair := by
+  have indexed :
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice table.DemandRows)
+        snapshot.demands demand = .ok entry := by
+    change snapshot.demands.index_usize demand = .ok entry
+    simp [alloc.vec.Vec.index_usize, stored]
+  simp only [table.begin_seed_refutation, indexed, read_vec, bind_ok] at ran
+  obtain ⟨found, _, ran⟩ := returnedBind ran
+  cases found with
+  | none => exact .inl (Result.ok_injective ran).symm
+  | some clash =>
+    dsimp only at ran
+    cases read : snapshot.clashes.val[clash.val]? with
+    | none =>
+      rw [read] at ran
+      exact .inl (Result.ok_injective ran).symm
+    | some witness =>
+      rw [read] at ran
+      obtain ⟨equal, _, ran⟩ := returnedBind ran
+      cases equal with
+      | false => exact .inl (Result.ok_injective ran).symm
+      | true =>
+        rw [ite_eq_left (show true = true from rfl)] at ran
+        split at ran
+        · exact .inl (Result.ok_injective ran).symm
+        · split at ran
+          · exact .inl (Result.ok_injective ran).symm
+          · obtain ⟨arena, borrowed, ran⟩ := returnedBind ran
+            obtain rfl := Result.ok_injective (borrowed.symm.trans (borrowed_arena snapshot))
+            obtain ⟨opened, started, ran⟩ := returnedBind ran
+            cases opened with
+            | none => exact .inl (Result.ok_injective ran).symm
+            | some pair =>
+              exact .inr ⟨clash, witness.path.first, pair, (Result.ok_injective ran).symm,
+                witness.right, pair, started, .root⟩
+
+theorem seed_refutation_step {scope : ground.Scope} {snapshot : table.TableClaim}
+    {demand clash position : Usize} {entry : table.DemandRows} {pair : table.PatternPair}
+    {after : table.Scan} (_stored : snapshot.demands.val[demand.val]? = some entry)
+    (tracked : SeedRefutationAt scope.input snapshot.arena entry.demand pair)
+    (ran : table.check_seed_refutation scope snapshot demand clash position pair = .ok after) :
+    after = .Rejected ∨
+      (∃ cursor next, after = .RefuteSeed demand clash cursor next ∧
+        SeedRefutationAt scope.input snapshot.arena entry.demand next) ∨
+      (∃ next, after = .Closure next ∧ next.val = demand.val + 1 ∧
+        SeedRefutation scope.input snapshot.arena entry.demand) := by
+  simp only [table.check_seed_refutation, read_vec, bind_ok] at ran
+  cases read : snapshot.clashes.val[clash.val]? with
+  | none =>
+    rw [read] at ran
+    exact .inl (Result.ok_injective ran).symm
+  | some witness =>
+    rw [read] at ran
+    obtain ⟨arena, borrowed, ran⟩ := returnedBind ran
+    obtain rfl := Result.ok_injective (borrowed.symm.trans (borrowed_arena snapshot))
+    obtain ⟨choice, _, ran⟩ := returnedBind ran
+    obtain ⟨state, compared, ran⟩ := returnedBind ran
+    obtain ⟨right, root, opened, path⟩ := tracked
+    cases state with
+    | Stop => exact .inl (Result.ok_injective ran).symm
+    | Clash =>
+      cases choice with
+      | some _ => exact .inl (Result.ok_injective ran).symm
+      | none =>
+        dsimp only at ran
+        split at ran
+        · obtain ⟨next, advanced, accepted⟩ := returnedBind ran
+          have add := UScalar.add_equiv demand 1#usize
+          rw [advanced] at add
+          exact .inr (.inr ⟨next, (Result.ok_injective accepted).symm, add.2.1,
+            right, root, pair, opened, path, compared⟩)
+        · exact .inl (Result.ok_injective ran).symm
+    | Branch function argument =>
+      cases choice with
+      | none => exact .inl (Result.ok_injective ran).symm
+      | some side =>
+        have child_at : (if side then ok argument else ok function) =
+            .ok (if side then argument else function) := by cases side <;> rfl
+        obtain ⟨child, selected, ran⟩ := returnedBind ran
+        obtain rfl := Result.ok_injective (selected.symm.trans child_at)
+        obtain ⟨cursor, _, ran⟩ := returnedBind ran
+        refine .inr (.inl ⟨cursor, _, (Result.ok_injective ran).symm, right, root, opened, ?_⟩)
+        cases side
+        · exact .function path compared
+        · exact .argument path compared
+
 def Coverage (scope : ground.Scope) (snapshot : table.TableClaim)
     (demand : table.DemandKey) (output : Slice table.Row) : source.Instruction → Prop
   | .Zero => True
-  | .Span _ _ _ => ∃ seed, table.restricted_seed scope snapshot.arena demand = .ok seed ∧ match seed with
-    | .Unsupported => ∃ span, HasValue output.val (.Span span false)
-    | .Empty => True
-    | .Pair a b => Has output.val (a, b)
+  | .Span _ _ _ =>
+    (∃ seed, table.restricted_seed scope snapshot.arena demand = .ok seed ∧ match seed with
+      | .Unsupported => ∃ span, HasValue output.val (.Span span false)
+      | .Empty => True
+      | .Pair a b => Has output.val (a, b)) ∨
+    SeedRefutation scope.input snapshot.arena demand
   | .Conv body => ∃ child, selected snapshot ⟨body, demand.right, demand.left⟩ = some child ∧
       ∀ value, HasValue child.val value → HasValue output.val (reversedValue value)
   | .Call definition => ∃ body child, scope.input.bodies.val[definition.val]? = some body ∧
@@ -465,7 +584,11 @@ def CheckedFacts (scope : ground.Scope) (arena : Option table.TableArena) (facts
     FactEvidence scope arena facts i fact
 
 def eraseFacts (snapshot : table.TableClaim) : table.TableClaim :=
-  { snapshot with facts := alloc.vec.Vec.new table.Fact, products := alloc.vec.Vec.new table.Product }
+  { snapshot with
+    facts := alloc.vec.Vec.new table.Fact
+    products := alloc.vec.Vec.new table.Product
+    clashes := alloc.vec.Vec.new table.SeedClash
+    clash_paths := alloc.vec.Vec.new Bool }
 
 @[simp] theorem selected_eraseFacts (snapshot : table.TableClaim) (demand : table.DemandKey) :
     selected (eraseFacts snapshot) demand = selected snapshot demand := by rfl
