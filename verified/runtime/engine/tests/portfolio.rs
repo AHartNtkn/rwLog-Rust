@@ -569,6 +569,46 @@ fn singleton_sort_guards_refute_a_source_leaf() {
 }
 
 #[test]
+fn fused_ground_sort_guard_skips_an_infinite_continuation() {
+    let span = |l, r, c| Expr::Span(Span { l, r, c });
+    let app = |name, x| SourceTerm::App(Box::new(symbol(name)), Box::new(x));
+    let seq = |left, right| Expr::Seq(Box::new(left), Box::new(right));
+    let union = |left, right| Expr::Or(Box::new(left), Box::new(right));
+    let x = SourceTerm::Var(0);
+    let y = SourceTerm::Var(1);
+    // The left span is symbolic, so its right endpoint arrives as a projection.
+    let prefix = seq(
+        span(x.clone(), symbol("b"), vec![]),
+        span(y.clone(), symbol("c"), vec![app("A", y)]),
+    );
+    let grow = union(
+        seq(call("grow"), span(x.clone(), app("s", x), vec![])),
+        span(symbol("c"), symbol("c"), vec![]),
+    );
+    let source = SourceProgram {
+        defs: vec![("grow".into(), grow)],
+        sorts: vec![(
+            "A".into(),
+            SourceSortDef {
+                cases: vec![("a".into(), vec![])],
+                rest: None,
+            },
+        )],
+    };
+    let root = seq(prefix, call("grow"));
+    let mut query = start(source, root, Default::default()).expect("well-formed source");
+    let finished = (0..4_000)
+        .map(|_| query.advance(1))
+        .find(|advance| advance.status != EngineStatus::Pending)
+        .expect(
+            "the false ground guard should close the native table before opening the continuation",
+        );
+    assert_eq!(finished.status, EngineStatus::Complete);
+    assert_eq!(finished.graph_work, 1);
+    assert!(finished.emitted.is_empty());
+}
+
+#[test]
 fn fused_sort_context_refutation_produces_an_empty_exact_table() {
     let span = |l, r, c| Expr::Span(Span { l, r, c });
     let app = |name, arg| SourceTerm::App(Box::new(symbol(name)), Box::new(arg));

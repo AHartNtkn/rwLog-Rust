@@ -130,6 +130,9 @@ remaining backend capabilities are tracked below.
   singleton automaton state. Reuse the joint sort search and its cached states.
 - [x] Replay omitted source leaves through the same resumable guard reducer
   used for fused rows, including leaves inside recursive demands.
+- [x] Check single residual guards and continue automaton reduction when a
+  join has bound every variable in the guard. Refute an omitted row using its
+  computed ground states, with one arena node or guard per reduction credit.
 - [x] Decide positive membership when the remaining guards are unary sorts
   on hidden variables. For each variable, find one inhabited automaton state
   that satisfies all its sort guards while preserving endpoint bindings.

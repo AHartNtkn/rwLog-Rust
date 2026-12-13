@@ -78,7 +78,7 @@ impl RowSortReduction {
         let Some(guards) = row.end_guard.checked_sub(row.first_guard) else {
             return None;
         };
-        if guards < 2 || first_node > end_node {
+        if guards == 0 || first_node > end_node {
             return None;
         }
         Some(Self {
@@ -163,7 +163,10 @@ impl RowSortReduction {
 
     fn begin_search(&mut self) -> ReductionStep {
         if self.anchors.is_empty() {
-            ReductionStep::Possible
+            // A join can leave ground guards even when no slots need a state.
+            self.states = Vec::new();
+            self.phase = Phase::Nodes(0);
+            ReductionStep::Pending
         } else {
             self.open(0)
         }
@@ -276,6 +279,14 @@ impl RowSortReduction {
         ReductionStep::Pending
     }
 
+    fn reject(&mut self, depth: usize) -> ReductionStep {
+        if self.anchors.is_empty() {
+            ReductionStep::Refuted
+        } else {
+            self.advance(depth)
+        }
+    }
+
     /// Check one anchor, candidate, arena node, or guard per step.
     pub fn step(&mut self, scope: Scope<'_>, nodes: &[Node], guards: &[usize]) -> ReductionStep {
         match self.phase {
@@ -348,10 +359,10 @@ impl RowSortReduction {
                     return ReductionStep::Possible;
                 };
                 if self.excludes(scope.automaton, nodes, handle) {
-                    return self.advance(depth);
+                    return self.reject(depth);
                 }
                 if self.excludes_disequality(scope, nodes, handle) {
-                    return self.advance(depth);
+                    return self.reject(depth);
                 }
                 self.phase = match self.project(scope.automaton, nodes, handle) {
                     Some((projection, column)) => {
@@ -362,7 +373,7 @@ impl RowSortReduction {
             }
             Phase::Project(depth, index, projection, column, candidate) => {
                 if candidate >= scope.automaton.width {
-                    return self.advance(depth);
+                    return self.reject(depth);
                 }
                 self.phase = if projection.rejects(scope.automaton, column, candidate) {
                     Phase::Project(depth, index, projection, column, candidate + 1)

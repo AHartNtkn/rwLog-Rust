@@ -302,6 +302,31 @@ private theorem advanced {scope nodes guards row status after} {work : RowSortRe
       intro i limit state inside saved lower
       exact checked inside saved lower
 
+private theorem anchors_empty {anchors : Vec Anchor} (ran : anchors.is_empty = .ok true) :
+    anchors.val = [] := by
+  simpa [Vec.is_empty] using ran
+
+private theorem reject_current {scope nodes guards row status after} {work : RowSortReduction} {depth : Usize}
+    (aligned : work.row = row) (anchors : AnchorsAt scope nodes guards row work.anchors.val)
+    (search : SearchAt scope nodes guards row work.anchors.val work.candidates.val depth.val)
+    (refute : ∀ {spell M stateAt span σ}, TableScan.SortStatesAt scope spell M stateAt →
+      TableScan.DisequalityAt scope spell M →
+      DirectReference.RowSpanAt nodes.deref spell guards.val row span → (∀ guard ∈ span.c, guard.bind σ ∈ M) →
+      FitsBelow work.anchors.val work.candidates.val (depth.val + 1) stateAt σ → False)
+    (ran : work.reject depth = .ok (status, after)) : Outcome scope nodes guards row (status, after) := by
+  unfold RowSortReduction.reject at ran
+  obtain ⟨empty, tested, ran⟩ := returnedBind ran
+  cases empty with
+  | false => exact advanced aligned anchors search (fun found => excluded_current found refute) ran
+  | true =>
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective ran).symm
+    intro spell M rel automaton disequality typed
+    obtain ⟨_, model⟩ := automaton
+    obtain ⟨_, rowAt, rfl⟩ := typed
+    apply Set.eq_empty_iff_forall_notMem.mpr
+    rintro _ ⟨σ, _, _, held⟩
+    exact refute model disequality rowAt held (by simp [FitsBelow, anchors_empty tested])
+
 private theorem successor {i next : Usize} (ran : (i + 1#usize : Result Usize) = .ok next) : next.val = i.val + 1 := by
   have spec := UScalar.add_equiv i 1#usize
   rw [ran] at spec
@@ -335,9 +360,13 @@ private theorem begin_search {scope nodes guards row status after} {work : RowSo
     (aligned : work.row = row) (anchors : AnchorsAt scope nodes guards row work.anchors.val)
     (ran : work.begin_search = .ok (status, after)) : Outcome scope nodes guards row (status, after) := by
   unfold RowSortReduction.begin_search at ran
-  obtain ⟨empty, _, ran⟩ := returnedBind ran
+  obtain ⟨empty, tested, ran⟩ := returnedBind ran
   cases empty with
-  | true => exact possible ran
+  | true =>
+    refine pending ran ⟨aligned, anchors, ?_, ?_⟩
+    · simp [SearchAt, Excluded, anchors_empty tested]
+    · intro _ _ _ stored
+      simp [Vec.new] at stored
   | false => exact opened aligned anchors (fun earlier => (Nat.not_lt_zero _ earlier).elim) ran
 
 private theorem advance_anchor {scope nodes guards row status after} {work : RowSortReduction}
@@ -506,19 +535,19 @@ private theorem step_checked {scope nodes guards row work status after}
               · intro _ inside
                 exact (Nat.not_lt_zero _ inside).elim
           | true =>
-            exact advanced aligned anchors search (fun found => excluded_current found
-              (SortReduction.excludes_disequality_state cache lower upper stored checkedDisequality)) ran
+            exact reject_current aligned anchors search
+              (SortReduction.excludes_disequality_state cache lower upper stored checkedDisequality) ran
         | true =>
-          exact advanced aligned anchors search (fun found => excluded_current found
-            (fun model _ => SortReduction.excludes_state cache lower upper stored checked model)) ran
+          exact reject_current aligned anchors search
+            (fun model _ => SortReduction.excludes_state cache lower upper stored checked model) ran
   | Project depth index projection column probe =>
     simp only [phaseAt] at ran invariant
     obtain ⟨search, cache, lower, upper, ⟨handle, stored, eligible⟩, rejected⟩ := invariant
     split at ran
     · have complete : scope.automaton.width.val ≤ probe.val := by scalar_tac
-      exact advanced aligned anchors search (fun found => excluded_current found
+      exact reject_current aligned anchors search
         (fun model _ => SortReduction.projected_guard_false cache lower upper stored eligible
-          (fun inside => rejected (inside.trans_le complete)) model)) ran
+          (fun inside => rejected (inside.trans_le complete)) model) ran
     · obtain ⟨bad, checked, ran⟩ := returnedBind ran
       cases bad with
       | false =>

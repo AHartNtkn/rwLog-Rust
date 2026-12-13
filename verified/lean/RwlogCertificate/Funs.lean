@@ -5731,7 +5731,7 @@ def span_match.sort_requirement
         | rwlog_term.view.Node.App _ _ => ok none
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::advance]:
-    Source: 'certificate/src/sort_reduction.rs', lines 267:4-277:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 270:4-280:5 -/
 def sort_reduction.RowSortReduction.advance
   (self : sort_reduction.RowSortReduction) (depth : Std.Usize) :
   Result (sort_reduction.ReductionStep × sort_reduction.RowSortReduction)
@@ -5758,8 +5758,19 @@ def sort_reduction.RowSortReduction.advance
             candidates := v, phase := (sort_reduction.Phase.Start depth)
         })
 
+/-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::reject]:
+    Source: 'certificate/src/sort_reduction.rs', lines 282:4-288:5 -/
+def sort_reduction.RowSortReduction.reject
+  (self : sort_reduction.RowSortReduction) (depth : Std.Usize) :
+  Result (sort_reduction.ReductionStep × sort_reduction.RowSortReduction)
+  := do
+  let b ← alloc.vec.Vec.is_empty self.anchors
+  if b
+  then ok (sort_reduction.ReductionStep.Refuted, self)
+  else sort_reduction.RowSortReduction.advance self depth
+
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::open]:
-    Source: 'certificate/src/sort_reduction.rs', lines 255:4-265:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 258:4-268:5 -/
 def sort_reduction.RowSortReduction.open
   (self : sort_reduction.RowSortReduction) (depth : Std.Usize) :
   Result (sort_reduction.ReductionStep × sort_reduction.RowSortReduction)
@@ -5806,7 +5817,7 @@ def sort_reduction.RowSortReduction.cached
     | some state => ok state
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::project]:
-    Source: 'certificate/src/sort_reduction.rs', lines 233:4-252:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 236:4-255:5 -/
 def sort_reduction.RowSortReduction.project
   (self : sort_reduction.RowSortReduction) (automaton : ground.Automaton)
   (nodes : Slice rwlog_term.view.Node) (guard : Std.Usize) :
@@ -5902,7 +5913,7 @@ def family_spans.residual_disequality
               | rwlog_term.view.Node.App _ _ => ok none
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::excludes_disequality]:
-    Source: 'certificate/src/sort_reduction.rs', lines 223:4-231:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 226:4-234:5 -/
 def sort_reduction.RowSortReduction.excludes_disequality
   (self : sort_reduction.RowSortReduction) (scope : ground.Scope)
   (nodes : Slice rwlog_term.view.Node) (guard : Std.Usize) :
@@ -5947,7 +5958,7 @@ def ground.column_member
     | some _ => ok o1
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::excludes]:
-    Source: 'certificate/src/sort_reduction.rs', lines 211:4-221:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 214:4-224:5 -/
 def sort_reduction.RowSortReduction.excludes
   (self : sort_reduction.RowSortReduction) (automaton : ground.Automaton)
   (nodes : Slice rwlog_term.view.Node) (guard : Std.Usize) :
@@ -5972,14 +5983,21 @@ def sort_reduction.RowSortReduction.excludes
                   else ok true
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::begin_search]:
-    Source: 'certificate/src/sort_reduction.rs', lines 164:4-170:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 164:4-173:5 -/
 def sort_reduction.RowSortReduction.begin_search
   (self : sort_reduction.RowSortReduction) :
   Result (sort_reduction.ReductionStep × sort_reduction.RowSortReduction)
   := do
   let b ← alloc.vec.Vec.is_empty self.anchors
   if b
-  then ok (sort_reduction.ReductionStep.Possible, self)
+  then
+    ok (sort_reduction.ReductionStep.Pending,
+      {
+        self
+          with
+          states := (alloc.vec.Vec.new (Option Std.Usize)),
+          phase := (sort_reduction.Phase.Nodes 0#usize)
+      })
   else sort_reduction.RowSortReduction.open self 0#usize
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::register]:
@@ -6010,7 +6028,7 @@ def sort_reduction.RowSortReduction.register
     else ok (true, self)
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::discover]:
-    Source: 'certificate/src/sort_reduction.rs', lines 172:4-209:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 175:4-212:5 -/
 def sort_reduction.RowSortReduction.discover
   (self : sort_reduction.RowSortReduction) (nodes : Slice rwlog_term.view.Node)
   :
@@ -6271,7 +6289,7 @@ def sort_reduction.Anchor.rejects
   else ok false
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::step]:
-    Source: 'certificate/src/sort_reduction.rs', lines 280:4-375:5
+    Source: 'certificate/src/sort_reduction.rs', lines 291:4-386:5
     Visibility: public -/
 def sort_reduction.RowSortReduction.step
   (self : sort_reduction.RowSortReduction) (scope : ground.Scope)
@@ -6403,13 +6421,13 @@ def sort_reduction.RowSortReduction.step
           sort_reduction.RowSortReduction.excludes self scope.automaton nodes
             handle
         if b
-        then sort_reduction.RowSortReduction.advance self depth
+        then sort_reduction.RowSortReduction.reject self depth
         else
           let b1 ←
             sort_reduction.RowSortReduction.excludes_disequality self scope
               nodes handle
           if b1
-          then sort_reduction.RowSortReduction.advance self depth
+          then sort_reduction.RowSortReduction.reject self depth
           else
             let o1 ←
               sort_reduction.RowSortReduction.project self scope.automaton
@@ -6435,7 +6453,7 @@ def sort_reduction.RowSortReduction.step
                 })
   | sort_reduction.Phase.Project depth index projection column candidate =>
     if candidate >= scope.automaton.width
-    then sort_reduction.RowSortReduction.advance self depth
+    then sort_reduction.RowSortReduction.reject self depth
     else
       let b ←
         sort_reduction.Projection.rejects projection scope.automaton column
@@ -6550,7 +6568,7 @@ def sort_reduction.RowSortReduction.new
   match o with
   | none => ok none
   | some guards =>
-    if guards < 2#usize
+    if guards = 0#usize
     then ok none
     else
       if first_node > end_node
