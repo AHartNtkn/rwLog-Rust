@@ -1,5 +1,6 @@
 //! Bounded search over shared variable states in normalized sort guards.
 
+use crate::family_spans::residual_disequality;
 use crate::ground::{self, Automaton, Scope};
 use crate::machine::Row;
 use crate::span_match::{sort_requirement, PatternArena};
@@ -219,6 +220,16 @@ impl RowSortReduction {
         matches!(ground::column_member(automaton, column, state), Some(false))
     }
 
+    fn excludes_disequality(&self, scope: Scope<'_>, nodes: &[Node], guard: usize) -> bool {
+        let Some((left, right)) = residual_disequality(scope.input, nodes, guard) else {
+            return false;
+        };
+        let (Some(left), Some(right)) = (self.cached(left), self.cached(right)) else {
+            return false;
+        };
+        left == right && ground::singleton_state(scope.automaton, left)
+    }
+
     fn project(
         &self,
         automaton: &Automaton,
@@ -337,6 +348,9 @@ impl RowSortReduction {
                     return ReductionStep::Possible;
                 };
                 if self.excludes(scope.automaton, nodes, handle) {
+                    return self.advance(depth);
+                }
+                if self.excludes_disequality(scope, nodes, handle) {
                     return self.advance(depth);
                 }
                 self.phase = match self.project(scope.automaton, nodes, handle) {

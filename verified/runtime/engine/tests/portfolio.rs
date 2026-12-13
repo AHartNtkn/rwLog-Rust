@@ -444,6 +444,75 @@ fn fused_disequality_refutation_produces_an_empty_exact_table() {
 }
 
 #[test]
+fn singleton_sort_guards_refute_fused_disequality() {
+    let app = |f, x| SourceTerm::App(Box::new(f), Box::new(x));
+    let unary = |name, x| app(symbol(name), x);
+    let binary = |name, x, y| app(unary(name, x), y);
+    let span = |l, r, c| Expr::Span(Span { l, r, c });
+    let atom_sort = |root: &str| SourceSortDef {
+        cases: vec![(root.into(), vec![])],
+        rest: None,
+    };
+    let compound_sort = |argument: &str| SourceSortDef {
+        cases: vec![("h".into(), vec![Some(argument.into())])],
+        rest: None,
+    };
+    for (compound, compatible) in [(false, false), (false, true), (true, false), (true, true)] {
+        let x = SourceTerm::Var(0);
+        let y = SourceTerm::Var(1);
+        let middle = binary("pair", x.clone(), y.clone());
+        let left = span(symbol("a"), middle.clone(), vec![unary("A", x.clone())]);
+        let requirement = unary(if compatible { "B" } else { "A" }, y.clone());
+        let (first, second) = if compound {
+            (unary("h", x), unary("h", y))
+        } else {
+            (x, y)
+        };
+        let right = span(
+            middle,
+            symbol("b"),
+            vec![requirement, binary("!=", first, second)],
+        );
+        let product = Expr::Seq(Box::new(left), Box::new(right));
+        let mut sorts = vec![("A".into(), atom_sort("a")), ("B".into(), atom_sort("b"))];
+        if compound {
+            sorts.extend([
+                ("HA".into(), compound_sort("A")),
+                ("HB".into(), compound_sort("B")),
+            ]);
+        }
+        let source = SourceProgram {
+            defs: vec![("p".into(), Expr::Or(Box::new(product), Box::new(call("p"))))],
+            sorts,
+        };
+        let mut query = start(source, call("p"), Default::default()).expect("well-formed source");
+        let finished = (0..10_000)
+            .map(|_| query.advance(1))
+            .find(|advance| advance.status != EngineStatus::Pending)
+            .expect("the native exact table should settle the mixed sort and disequality guards");
+        assert_eq!(finished.status, EngineStatus::Complete);
+        let answers = query.answers();
+        let exact_rows = finished
+            .emitted
+            .filter_map(|position| {
+                let Answer::Family(id) = answers.get(position)? else {
+                    return None;
+                };
+                let FamilyView::Table(rows) = answers.materialize(id, 1)? else {
+                    return None;
+                };
+                Some(rows.len())
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            exact_rows,
+            if compatible { vec![1] } else { vec![] },
+            "compound={compound}, compatible={compatible}"
+        );
+    }
+}
+
+#[test]
 fn fused_sort_context_refutation_produces_an_empty_exact_table() {
     let span = |l, r, c| Expr::Span(Span { l, r, c });
     let app = |name, arg| SourceTerm::App(Box::new(symbol(name)), Box::new(arg));

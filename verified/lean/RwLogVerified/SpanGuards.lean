@@ -1538,16 +1538,42 @@ private theorem residual_descriptor_reads {input : machine.Input} {nodes : Slice
 private theorem residual_guard_at {input : machine.Input} {nodes : Slice Node} {guard lhs rhs : Usize}
     {spell : Nat → Sym} {width : Nat} {pat : Pat}
     (typed : Runtime.Term.TermAt nodes spell width ⟨guard, 0#usize⟩ pat)
-    (ran : family_spans.residual_disequality input nodes guard = .ok (some (lhs, rhs)))
-    (equal : ∀ {p q : Pat}, Runtime.Term.TermAt nodes spell width ⟨lhs, 0#usize⟩ p →
-      Runtime.Term.TermAt nodes spell width ⟨rhs, 0#usize⟩ q → p = q) :
-    ∃ code arg, input.disequality = some code ∧ pat = Term.app (Term.app (.sym (spell code.val)) arg) arg := by
+    (ran : family_spans.residual_disequality input nodes guard = .ok (some (lhs, rhs))) :
+    ∃ code left right, input.disequality = some code ∧
+      Runtime.Term.TermAt nodes spell width ⟨lhs, 0#usize⟩ left ∧
+      Runtime.Term.TermAt nodes spell width ⟨rhs, 0#usize⟩ right ∧
+      pat = Term.app (Term.app (.sym (spell code.val)) left) right := by
   obtain ⟨code, _, _, builtin, root, head, operator⟩ := residual_disequality_reads ran
   obtain ⟨_, _, headAt, right, rfl⟩ := decoded_node typed root
   obtain ⟨_, _, named, left, rfl⟩ := decoded_node headAt head
   obtain rfl := decoded_node named operator
-  obtain rfl := equal left right
-  exact ⟨code, _, builtin, rfl⟩
+  exact ⟨code, _, _, builtin, left, right, rfl⟩
+
+/-- Equal values under the same valuation refute a recognized disequality in the row. -/
+theorem residual_rejects {scope : ground.Scope} {spell : Nat → Sym} {M : Interp}
+    {nodes : ScopedSpans.Nodes} {guards : ScopedSpans.Guards} {row : machine.Row} {span : Span}
+    {index handle lhs rhs : Usize} {σ : Nat → GTerm}
+    (rowAt : DirectReference.RowSpanAt nodes.deref spell guards.val row span)
+    (disequality : TableScan.DisequalityAt scope spell M)
+    (first : row.first_guard.val ≤ index.val) (last : index.val < row.end_guard.val)
+    (stored : guards.val[index.val]? = some handle)
+    (recognized : family_spans.residual_disequality scope.input nodes.deref handle = .ok (some (lhs, rhs)))
+    (holds : ∀ guard ∈ span.c, guard.bind σ ∈ M)
+    (equal : ∀ {p q : Pat}, Runtime.Term.TermAt nodes.deref spell row.width.val ⟨lhs, 0#usize⟩ p →
+      Runtime.Term.TermAt nodes.deref spell row.width.val ⟨rhs, 0#usize⟩ q → p.bind σ = q.bind σ) : False := by
+  let offset := index.val - row.first_guard.val
+  have address : row.first_guard.val + offset = index.val := by omega
+  have count := rowAt.guardCount
+  have inside : offset < span.c.length := by omega
+  have selected : span.c[offset]? = some span.c[offset] := List.getElem?_eq_getElem inside
+  obtain ⟨id, loaded, guardAt⟩ := rowAt.guardAt offset _ selected
+  rw [address, stored] at loaded
+  obtain rfl := (Option.some.inj loaded).symm
+  obtain ⟨code, left, right, builtin, leftAt, rightAt, shape⟩ := residual_guard_at guardAt recognized
+  have accepted := holds _ (List.mem_of_getElem? selected)
+  rw [shape] at accepted
+  simp only [Term.bind, ← equal leftAt rightAt] at accepted
+  exact disequality code builtin (left.bind σ) accepted
 
 theorem refuted_row_by_terms {scope : ground.Scope} {spell : Nat → Sym} {M : Interp}
     {nodes : ScopedSpans.Nodes} {guards : ScopedSpans.Guards} {row : machine.Row} {rel : PRel}
@@ -1560,20 +1586,10 @@ theorem refuted_row_by_terms {scope : ground.Scope} {spell : Nat → Sym} {M : I
     (equal : ∀ {p q : Pat}, Runtime.Term.TermAt nodes.deref spell row.width.val ⟨lhs, 0#usize⟩ p →
        Runtime.Term.TermAt nodes.deref spell row.width.val ⟨rhs, 0#usize⟩ q → p = q) : rel = ∅ := by
   obtain ⟨span, rowAt, rfl⟩ := typed
-  let offset := index.val - row.first_guard.val
-  have address : row.first_guard.val + offset = index.val := by omega
-  have count := rowAt.guardCount
-  have inside : offset < span.c.length := by omega
-  have selected : span.c[offset]? = some span.c[offset] := List.getElem?_eq_getElem inside
-  obtain ⟨id, loaded, guardAt⟩ := rowAt.guardAt offset _ selected
-  rw [address, stored] at loaded
-  obtain rfl := (Option.some.inj loaded).symm
-  obtain ⟨code, pat, builtin, same⟩ := residual_guard_at guardAt recognized equal
   apply Set.eq_empty_iff_forall_notMem.mpr
   rintro point ⟨σ, _, _, holds⟩
-  have accepted := holds _ (List.mem_of_getElem? selected)
-  rw [same] at accepted
-  exact disequality code builtin (pat.bind σ) (by simpa only [Term.bind] using accepted)
+  exact residual_rejects rowAt disequality first last stored recognized holds
+    (fun leftAt rightAt => congrArg (fun pat => pat.bind σ) (equal leftAt rightAt))
 
 theorem refuted_row {scope : ground.Scope} {spell : Nat → Sym} {M : Interp}
     {nodes : ScopedSpans.Nodes} {guards : ScopedSpans.Guards} {row : machine.Row} {rel : PRel}

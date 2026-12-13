@@ -1,3 +1,4 @@
+import RwLogVerified.SpanGuards
 import RwLogVerified.TableScan
 
 /-! Soundness of guarded tree automaton state propagation for a partial assignment. -/
@@ -280,6 +281,46 @@ theorem excludes_state {scope nodes row depth} {work : RowSortReduction}
   obtain ⟨code, arg, known, selected, termAt, rfl⟩ := requirement_read typed recognized
   have actual : stateAt tested (arg.bind σ) := cached_state cache read model fits termAt
   exact model.reject_column known selected actual rejected (valid _ belongs)
+
+private theorem excludes_disequality_reads {scope : ground.Scope} {work : RowSortReduction} {nodes : Slice Node}
+    {handle : Usize} (ran : work.excludes_disequality scope nodes handle = .ok true) :
+    ∃ left right state, family_spans.residual_disequality scope.input nodes handle = .ok (some (left, right)) ∧
+      work.cached left = .ok (some state) ∧ work.cached right = .ok (some state) ∧
+      ground.singleton_state scope.automaton state = .ok true := by
+  unfold RowSortReduction.excludes_disequality at ran
+  obtain ⟨recognized, readGuard, ran⟩ := returnedBind ran
+  cases recognized with
+  | none => simp at ran
+  | some pair =>
+    obtain ⟨left, right⟩ := pair
+    obtain ⟨lhs, readLeft, ran⟩ := returnedBind ran
+    obtain ⟨rhs, readRight, ran⟩ := returnedBind ran
+    cases lhs with
+    | none => simp at ran
+    | some lhs =>
+      cases rhs with
+      | none => simp at ran
+      | some rhs =>
+        by_cases matching : lhs = rhs
+        · subst rhs
+          exact ⟨left, right, lhs, readGuard, readLeft, readRight, by simpa using ran⟩
+        · simp [matching] at ran
+
+theorem excludes_disequality_state {scope nodes row depth} {work : RowSortReduction}
+    {guards : ScopedSpans.Guards} {index handle : Usize}
+    (cache : CacheAt scope nodes row work.anchors.val work.candidates.val depth work.first_node work.states)
+    (lower : row.first_guard.val ≤ index.val) (upper : index.val < row.end_guard.val)
+    (stored : guards.val[index.val]? = some handle)
+    (ran : work.excludes_disequality scope nodes.deref handle = .ok true) :
+    ∀ {spell M stateAt span σ}, TableScan.SortStatesAt scope spell M stateAt →
+      TableScan.DisequalityAt scope spell M → RowSpanAt nodes.deref spell guards.val row span →
+      (∀ guard ∈ span.c, guard.bind σ ∈ M) →
+      FitsBelow work.anchors.val work.candidates.val (depth.val + 1) stateAt σ → False := by
+  intro spell M stateAt span σ model disequality rowAt valid fits
+  obtain ⟨_, _, _, recognized, leftAt, rightAt, singleton⟩ := excludes_disequality_reads ran
+  refine SpanGuards.residual_rejects rowAt disequality lower upper stored recognized valid ?_
+  intro p q left right
+  exact model.singleton singleton (cached_state cache leftAt model fits left) (cached_state cache rightAt model fits right)
 
 private theorem projection_read {work : RowSortReduction} {automaton : ground.Automaton}
     {nodes : Slice Node} {handle column : Usize} {projection : Projection}

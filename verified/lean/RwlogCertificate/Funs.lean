@@ -4605,7 +4605,7 @@ def recurrence.check
           | source.Instruction.Call _ => ok false
 
 /-- [rwlog_certificate::ground::guards_hold]:
-    Source: 'certificate/src/ground.rs', lines 320:0-338:1 -/
+    Source: 'certificate/src/ground.rs', lines 339:0-357:1 -/
 def ground.guards_hold
   (scope : ground.Scope) (window : source.Window) : Result (Option Bool) := do
   if window.first > window.end
@@ -4635,7 +4635,7 @@ def ground.guards_hold
             else ok (some true)
 
 /-- [rwlog_certificate::ground::seed]:
-    Source: 'certificate/src/ground.rs', lines 340:0-360:1
+    Source: 'certificate/src/ground.rs', lines 359:0-379:1
     Visibility: public -/
 def ground.seed
   (scope : ground.Scope) (demand : Std.Usize) : Result ground.Seed := do
@@ -4683,7 +4683,7 @@ def ground.seed
     | source.Instruction.Call _ => ok ground.Seed.Unsupported
 
 /-- [rwlog_certificate::ground::symbol]:
-    Source: 'certificate/src/ground.rs', lines 181:0-186:1 -/
+    Source: 'certificate/src/ground.rs', lines 200:0-205:1 -/
 def ground.symbol
   (input : machine.Input) (term : Std.Usize) : Result (Option Std.Usize) := do
   let s := alloc.vec.Vec.deref input.terms
@@ -5678,7 +5678,7 @@ def span_match.pattern_node
     | some _ => ok o
 
 /-- [rwlog_certificate::ground::sort_column]:
-    Source: 'certificate/src/ground.rs', lines 247:0-252:1 -/
+    Source: 'certificate/src/ground.rs', lines 266:0-271:1 -/
 def ground.sort_column
   (automaton : ground.Automaton) («name» : Std.Usize) :
   Result (Option Std.Usize)
@@ -5692,7 +5692,7 @@ def ground.sort_column
   | some column => ok column
 
 /-- [rwlog_certificate::ground::knows_symbol]:
-    Source: 'certificate/src/ground.rs', lines 243:0-245:1 -/
+    Source: 'certificate/src/ground.rs', lines 262:0-264:1 -/
 def ground.knows_symbol
   (automaton : ground.Automaton) («name» : Std.Usize) : Result Bool := do
   let i := alloc.vec.Vec.len automaton.names
@@ -5731,7 +5731,7 @@ def span_match.sort_requirement
         | rwlog_term.view.Node.App _ _ => ok none
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::advance]:
-    Source: 'certificate/src/sort_reduction.rs', lines 256:4-266:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 267:4-277:5 -/
 def sort_reduction.RowSortReduction.advance
   (self : sort_reduction.RowSortReduction) (depth : Std.Usize) :
   Result (sort_reduction.ReductionStep × sort_reduction.RowSortReduction)
@@ -5759,7 +5759,7 @@ def sort_reduction.RowSortReduction.advance
         })
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::open]:
-    Source: 'certificate/src/sort_reduction.rs', lines 244:4-254:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 255:4-265:5 -/
 def sort_reduction.RowSortReduction.open
   (self : sort_reduction.RowSortReduction) (depth : Std.Usize) :
   Result (sort_reduction.ReductionStep × sort_reduction.RowSortReduction)
@@ -5788,7 +5788,7 @@ def sort_reduction.RowSortReduction.open
     else ok (sort_reduction.ReductionStep.Possible, self)
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::cached]:
-    Source: 'certificate/src/sort_reduction.rs', lines 101:4-109:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 102:4-110:5 -/
 def sort_reduction.RowSortReduction.cached
   (self : sort_reduction.RowSortReduction) (term : Std.Usize) :
   Result (Option Std.Usize)
@@ -5806,7 +5806,7 @@ def sort_reduction.RowSortReduction.cached
     | some state => ok state
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::project]:
-    Source: 'certificate/src/sort_reduction.rs', lines 222:4-241:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 233:4-252:5 -/
 def sort_reduction.RowSortReduction.project
   (self : sort_reduction.RowSortReduction) (automaton : ground.Automaton)
   (nodes : Slice rwlog_term.view.Node) (guard : Std.Usize) :
@@ -5843,8 +5843,90 @@ def sort_reduction.RowSortReduction.project
             ok (some (sort_reduction.Projection.Argument state, column))
           | some _ => ok none
 
+/-- [rwlog_certificate::ground::singleton_state]:
+    Source: 'certificate/src/ground.rs', lines 97:0-99:1 -/
+def ground.singleton_state
+  (automaton : ground.Automaton) (state : Std.Usize) : Result Bool := do
+  let s := alloc.vec.Vec.deref automaton.singletons
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool) s state
+  match o with
+  | none => ok false
+  | some b => if b
+              then ok true
+              else ok false
+
+/-- [rwlog_certificate::family_spans::residual_disequality]:
+    Source: 'certificate/src/family_spans.rs', lines 73:0-87:1
+    Visibility: public -/
+def family_spans.residual_disequality
+  (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
+  (guard : Std.Usize) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  match input.disequality with
+  | none => ok none
+  | some builtin =>
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+        rwlog_term.view.Node) nodes guard
+    match o with
+    | none => ok none
+    | some n =>
+      match n with
+      | rwlog_term.view.Node.Var _ => ok none
+      | rwlog_term.view.Node.Sym _ => ok none
+      | rwlog_term.view.Node.App head right =>
+        let o1 ←
+          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+            rwlog_term.view.Node) nodes head
+        match o1 with
+        | none => ok none
+        | some n1 =>
+          match n1 with
+          | rwlog_term.view.Node.Var _ => ok none
+          | rwlog_term.view.Node.Sym _ => ok none
+          | rwlog_term.view.Node.App operator left =>
+            let o2 ←
+              core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+                rwlog_term.view.Node) nodes operator
+            match o2 with
+            | none => ok none
+            | some n2 =>
+              match n2 with
+              | rwlog_term.view.Node.Var _ => ok none
+              | rwlog_term.view.Node.Sym code =>
+                if code = builtin
+                then ok (some (left, right))
+                else ok none
+              | rwlog_term.view.Node.App _ _ => ok none
+
+/-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::excludes_disequality]:
+    Source: 'certificate/src/sort_reduction.rs', lines 223:4-231:5 -/
+def sort_reduction.RowSortReduction.excludes_disequality
+  (self : sort_reduction.RowSortReduction) (scope : ground.Scope)
+  (nodes : Slice rwlog_term.view.Node) (guard : Std.Usize) :
+  Result Bool
+  := do
+  let o ← family_spans.residual_disequality scope.input nodes guard
+  match o with
+  | none => ok false
+  | some p =>
+    let (left, right) := p
+    let o1 ← sort_reduction.RowSortReduction.cached self left
+    let o2 ← sort_reduction.RowSortReduction.cached self right
+    match o1 with
+    | none => ok false
+    | some left1 =>
+      match o2 with
+      | none => ok false
+      | some right1 =>
+        if left1 = right1
+        then ground.singleton_state scope.automaton left1
+        else ok false
+
 /-- [rwlog_certificate::ground::column_member]:
-    Source: 'certificate/src/ground.rs', lines 254:0-262:1 -/
+    Source: 'certificate/src/ground.rs', lines 273:0-281:1 -/
 def ground.column_member
   (automaton : ground.Automaton) (column : Std.Usize) (state : Std.Usize) :
   Result (Option Bool)
@@ -5865,7 +5947,7 @@ def ground.column_member
     | some _ => ok o1
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::excludes]:
-    Source: 'certificate/src/sort_reduction.rs', lines 210:4-220:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 211:4-221:5 -/
 def sort_reduction.RowSortReduction.excludes
   (self : sort_reduction.RowSortReduction) (automaton : ground.Automaton)
   (nodes : Slice rwlog_term.view.Node) (guard : Std.Usize) :
@@ -5890,7 +5972,7 @@ def sort_reduction.RowSortReduction.excludes
                   else ok true
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::begin_search]:
-    Source: 'certificate/src/sort_reduction.rs', lines 163:4-169:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 164:4-170:5 -/
 def sort_reduction.RowSortReduction.begin_search
   (self : sort_reduction.RowSortReduction) :
   Result (sort_reduction.ReductionStep × sort_reduction.RowSortReduction)
@@ -5901,7 +5983,7 @@ def sort_reduction.RowSortReduction.begin_search
   else sort_reduction.RowSortReduction.open self 0#usize
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::register]:
-    Source: 'certificate/src/sort_reduction.rs', lines 151:4-161:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 152:4-162:5 -/
 def sort_reduction.RowSortReduction.register
   (self : sort_reduction.RowSortReduction) (anchor : sort_reduction.Anchor) :
   Result (Bool × sort_reduction.RowSortReduction)
@@ -5928,7 +6010,7 @@ def sort_reduction.RowSortReduction.register
     else ok (true, self)
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::discover]:
-    Source: 'certificate/src/sort_reduction.rs', lines 171:4-208:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 172:4-209:5 -/
 def sort_reduction.RowSortReduction.discover
   (self : sort_reduction.RowSortReduction) (nodes : Slice rwlog_term.view.Node)
   :
@@ -6027,7 +6109,7 @@ def sort_reduction.RowSortReduction.discover
                   { self with pending := s2, seen := v })
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::anchor_slot]:
-    Source: 'certificate/src/sort_reduction.rs', lines 135:4-149:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 136:4-150:5 -/
 def sort_reduction.RowSortReduction.anchor_slot
   (self : sort_reduction.RowSortReduction) (automaton : ground.Automaton)
   (nodes : Slice rwlog_term.view.Node) (guard : Std.Usize) :
@@ -6055,7 +6137,7 @@ def sort_reduction.RowSortReduction.anchor_slot
       | rwlog_term.view.Node.App _ _ => ok none
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::assigned]:
-    Source: 'certificate/src/sort_reduction.rs', lines 111:4-122:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 112:4-123:5 -/
 def sort_reduction.RowSortReduction.assigned
   (self : sort_reduction.RowSortReduction) (depth : Std.Usize)
   (slot : Std.Usize) :
@@ -6092,7 +6174,7 @@ def sort_reduction.RowSortReduction.assigned
                       else ok none
 
 /-- [rwlog_certificate::ground::application_state]:
-    Source: 'certificate/src/ground.rs', lines 80:0-91:1 -/
+    Source: 'certificate/src/ground.rs', lines 84:0-95:1 -/
 def ground.application_state
   (automaton : ground.Automaton) (left : Std.Usize) (right : Std.Usize) :
   Result (Option Std.Usize)
@@ -6114,7 +6196,7 @@ def ground.application_state
       | some _ => ok o2
 
 /-- [rwlog_certificate::ground::atom_state]:
-    Source: 'certificate/src/ground.rs', lines 73:0-78:1 -/
+    Source: 'certificate/src/ground.rs', lines 77:0-82:1 -/
 def ground.atom_state
   (automaton : ground.Automaton) (symbol : Std.Usize) :
   Result (Option Std.Usize)
@@ -6128,7 +6210,7 @@ def ground.atom_state
   | some _ => ok o
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::node_state]:
-    Source: 'certificate/src/sort_reduction.rs', lines 124:4-133:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 125:4-134:5 -/
 def sort_reduction.RowSortReduction.node_state
   (self : sort_reduction.RowSortReduction) (automaton : ground.Automaton)
   (node : rwlog_term.view.Node) (depth : Std.Usize) :
@@ -6149,7 +6231,7 @@ def sort_reduction.RowSortReduction.node_state
       | some right1 => ground.application_state automaton left1 right1
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::Projection}::rejects]:
-    Source: 'certificate/src/sort_reduction.rs', lines 33:4-42:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 34:4-43:5 -/
 def sort_reduction.Projection.rejects
   (self : sort_reduction.Projection) (automaton : ground.Automaton)
   (column : Std.Usize) (candidate : Std.Usize) :
@@ -6172,7 +6254,7 @@ def sort_reduction.Projection.rejects
                 else ok true
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::Anchor}::rejects]:
-    Source: 'certificate/src/sort_reduction.rs', lines 17:4-23:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 18:4-24:5 -/
 def sort_reduction.Anchor.rejects
   (self : sort_reduction.Anchor) (automaton : ground.Automaton)
   (state : Std.Usize) :
@@ -6189,7 +6271,7 @@ def sort_reduction.Anchor.rejects
   else ok false
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::step]:
-    Source: 'certificate/src/sort_reduction.rs', lines 269:4-361:5
+    Source: 'certificate/src/sort_reduction.rs', lines 280:4-375:5
     Visibility: public -/
 def sort_reduction.RowSortReduction.step
   (self : sort_reduction.RowSortReduction) (scope : ground.Scope)
@@ -6323,28 +6405,34 @@ def sort_reduction.RowSortReduction.step
         if b
         then sort_reduction.RowSortReduction.advance self depth
         else
-          let o1 ←
-            sort_reduction.RowSortReduction.project self scope.automaton nodes
-              handle
-          match o1 with
-          | none =>
-            let i ← index + 1#usize
-            ok (sort_reduction.ReductionStep.Pending,
-              { self with phase := (sort_reduction.Phase.Guards depth i) })
-          | some p =>
-            let (projection, column) := p
-            ok (sort_reduction.ReductionStep.Pending,
-              {
-                self
-                  with
-                  phase :=
-                    (sort_reduction.Phase.Project
-                      depth
-                      index
-                      projection
-                      column
-                      0#usize)
-              })
+          let b1 ←
+            sort_reduction.RowSortReduction.excludes_disequality self scope
+              nodes handle
+          if b1
+          then sort_reduction.RowSortReduction.advance self depth
+          else
+            let o1 ←
+              sort_reduction.RowSortReduction.project self scope.automaton
+                nodes handle
+            match o1 with
+            | none =>
+              let i ← index + 1#usize
+              ok (sort_reduction.ReductionStep.Pending,
+                { self with phase := (sort_reduction.Phase.Guards depth i) })
+            | some p =>
+              let (projection, column) := p
+              ok (sort_reduction.ReductionStep.Pending,
+                {
+                  self
+                    with
+                    phase :=
+                      (sort_reduction.Phase.Project
+                        depth
+                        index
+                        projection
+                        column
+                        0#usize)
+                })
   | sort_reduction.Phase.Project depth index projection column candidate =>
     if candidate >= scope.automaton.width
     then sort_reduction.RowSortReduction.advance self depth
@@ -6452,7 +6540,7 @@ def table.term_comparison
     } first_node
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::new]:
-    Source: 'certificate/src/sort_reduction.rs', lines 76:4-99:5
+    Source: 'certificate/src/sort_reduction.rs', lines 77:4-100:5
     Visibility: public -/
 def sort_reduction.RowSortReduction.new
   (row : machine.Row) (first_node : Std.Usize) (end_node : Std.Usize) :
@@ -6486,51 +6574,6 @@ def sort_reduction.RowSortReduction.new
             states := (alloc.vec.Vec.new (Option Std.Usize)),
             phase := sort_reduction.Phase.Anchors
           })
-
-/-- [rwlog_certificate::family_spans::residual_disequality]:
-    Source: 'certificate/src/family_spans.rs', lines 73:0-87:1
-    Visibility: public -/
-def family_spans.residual_disequality
-  (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
-  (guard : Std.Usize) :
-  Result (Option (Std.Usize × Std.Usize))
-  := do
-  match input.disequality with
-  | none => ok none
-  | some builtin =>
-    let o ←
-      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-        rwlog_term.view.Node) nodes guard
-    match o with
-    | none => ok none
-    | some n =>
-      match n with
-      | rwlog_term.view.Node.Var _ => ok none
-      | rwlog_term.view.Node.Sym _ => ok none
-      | rwlog_term.view.Node.App head right =>
-        let o1 ←
-          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-            rwlog_term.view.Node) nodes head
-        match o1 with
-        | none => ok none
-        | some n1 =>
-          match n1 with
-          | rwlog_term.view.Node.Var _ => ok none
-          | rwlog_term.view.Node.Sym _ => ok none
-          | rwlog_term.view.Node.App operator left =>
-            let o2 ←
-              core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-                rwlog_term.view.Node) nodes operator
-            match o2 with
-            | none => ok none
-            | some n2 =>
-              match n2 with
-              | rwlog_term.view.Node.Var _ => ok none
-              | rwlog_term.view.Node.Sym code =>
-                if code = builtin
-                then ok (some (left, right))
-                else ok none
-              | rwlog_term.view.Node.App _ _ => ok none
 
 /-- [rwlog_certificate::family_spans::residual_refutes]:
     Source: 'certificate/src/family_spans.rs', lines 90:0-101:1
@@ -7989,7 +8032,7 @@ def table.begin_closure
           table.begin_copy snapshot demand dk false
 
 /-- [rwlog_certificate::ground::source_state]:
-    Source: 'certificate/src/ground.rs', lines 66:0-71:1 -/
+    Source: 'certificate/src/ground.rs', lines 70:0-75:1 -/
 def ground.source_state
   (automaton : ground.Automaton) (term : Std.Usize) :
   Result (Option Std.Usize)
@@ -8261,7 +8304,7 @@ def table.SortProbe.projected_column_for
           arena1 offset
 
 /-- [rwlog_certificate::ground::column_size]:
-    Source: 'certificate/src/ground.rs', lines 264:0-269:1 -/
+    Source: 'certificate/src/ground.rs', lines 283:0-288:1 -/
 def ground.column_size
   (automaton : ground.Automaton) (column : Std.Usize) :
   Result (Option Std.Usize)
@@ -11355,7 +11398,7 @@ def span_match.bound_equal
   span_match.bound_equal_loop stack input nodes pattern bindings fuel
 
 /-- [rwlog_certificate::ground::uniform_member]: loop body 0:
-    Source: 'certificate/src/ground.rs', lines 289:4-293:5 -/
+    Source: 'certificate/src/ground.rs', lines 308:4-312:5 -/
 @[rust_loop_body]
 def ground.uniform_member_loop.body
   (members : alloc.vec.Vec Bool) (answer : Bool) (fuel : Std.Usize)
@@ -11381,7 +11424,7 @@ def ground.uniform_member_loop.body
   else ok (done (fuel, index, uniform))
 
 /-- [rwlog_certificate::ground::uniform_member]: loop 0:
-    Source: 'certificate/src/ground.rs', lines 289:4-293:5 -/
+    Source: 'certificate/src/ground.rs', lines 308:4-312:5 -/
 @[rust_loop]
 def ground.uniform_member_loop
   (fuel : Std.Usize) (members : alloc.vec.Vec Bool) (answer : Bool)
@@ -11394,7 +11437,7 @@ def ground.uniform_member_loop
     (fuel, index, uniform)
 
 /-- [rwlog_certificate::ground::uniform_member]:
-    Source: 'certificate/src/ground.rs', lines 272:0-299:1 -/
+    Source: 'certificate/src/ground.rs', lines 291:0-318:1 -/
 def ground.uniform_member
   (automaton : ground.Automaton) (column : Std.Usize) (fuel : Std.Usize) :
   Result ((Option Bool) × Std.Usize)
@@ -12577,7 +12620,7 @@ def gate.PendingStartup.sorts
   ok self.encoded
 
 /-- [rwlog_certificate::ground::member]:
-    Source: 'certificate/src/ground.rs', lines 233:0-241:1 -/
+    Source: 'certificate/src/ground.rs', lines 252:0-260:1 -/
 def ground.member
   (automaton : ground.Automaton) («name» : Std.Usize) (argument : Std.Usize)
   :
@@ -12593,7 +12636,7 @@ def ground.member
     | some state => ground.column_member automaton column state
 
 /-- [rwlog_certificate::ground::disequality_arguments]:
-    Source: 'certificate/src/ground.rs', lines 188:0-203:1 -/
+    Source: 'certificate/src/ground.rs', lines 207:0-222:1 -/
 def ground.disequality_arguments
   (input : machine.Input) (head : Std.Usize) (right : Std.Usize) :
   Result (Option (Std.Usize × Std.Usize))
@@ -12621,7 +12664,7 @@ def ground.disequality_arguments
       | _ => ok none
 
 /-- [rwlog_certificate::ground::disequality]:
-    Source: 'certificate/src/ground.rs', lines 205:0-221:1 -/
+    Source: 'certificate/src/ground.rs', lines 224:0-240:1 -/
 def ground.disequality
   (input : machine.Input) (head : Std.Usize) (right : Std.Usize) :
   Result (Option Bool)
@@ -12655,7 +12698,7 @@ def ground.disequality
         else ok none
 
 /-- [rwlog_certificate::ground::guard]:
-    Source: 'certificate/src/ground.rs', lines 223:0-231:1 -/
+    Source: 'certificate/src/ground.rs', lines 242:0-250:1 -/
 def ground.guard
   (scope : ground.Scope) (handle : Std.Usize) : Result (Option Bool) := do
   let s := alloc.vec.Vec.deref scope.input.terms
@@ -12675,7 +12718,7 @@ def ground.guard
     | _ => ok none
 
 /-- [rwlog_certificate::ground::guard_prefix]: loop body 0:
-    Source: 'certificate/src/ground.rs', lines 307:4-316:5 -/
+    Source: 'certificate/src/ground.rs', lines 326:4-335:5 -/
 @[rust_loop_body]
 def ground.guard_prefix_loop.body
   (i : machine.Input) (a : ground.Automaton)
@@ -12707,7 +12750,7 @@ def ground.guard_prefix_loop.body
   else ok (done «prefix»)
 
 /-- [rwlog_certificate::ground::guard_prefix]: loop 0:
-    Source: 'certificate/src/ground.rs', lines 307:4-316:5 -/
+    Source: 'certificate/src/ground.rs', lines 326:4-335:5 -/
 @[rust_loop]
 def ground.guard_prefix_loop
   (i : machine.Input) (a : ground.Automaton)
@@ -12722,7 +12765,7 @@ def ground.guard_prefix_loop
     («prefix», last_false, last_unresolved, index)
 
 /-- [rwlog_certificate::ground::guard_prefix]:
-    Source: 'certificate/src/ground.rs', lines 302:0-318:1 -/
+    Source: 'certificate/src/ground.rs', lines 321:0-337:1 -/
 @[reducible]
 def ground.guard_prefix
   (scope : ground.Scope) :
@@ -12732,7 +12775,7 @@ def ground.guard_prefix
     (Std.Usize × Std.Usize)) 0#usize 0#usize 0#usize
 
 /-- [rwlog_certificate::ground::term_state]:
-    Source: 'certificate/src/ground.rs', lines 46:0-64:1 -/
+    Source: 'certificate/src/ground.rs', lines 50:0-68:1 -/
 def ground.term_state
   (automaton : ground.Automaton) (states : Slice (Option Std.Usize))
   (record : (Std.U8 × Std.Usize × Std.Usize)) :
@@ -12766,7 +12809,7 @@ def ground.term_state
   | _ => ok none
 
 /-- [rwlog_certificate::ground::source_states]: loop body 0:
-    Source: 'certificate/src/ground.rs', lines 143:4-147:5 -/
+    Source: 'certificate/src/ground.rs', lines 161:4-165:5 -/
 @[rust_loop_body]
 def ground.source_states_loop.body
   (terms : Slice (Std.U8 × Std.Usize × Std.Usize))
@@ -12787,7 +12830,7 @@ def ground.source_states_loop.body
   else ok (done states)
 
 /-- [rwlog_certificate::ground::source_states]: loop 0:
-    Source: 'certificate/src/ground.rs', lines 143:4-147:5 -/
+    Source: 'certificate/src/ground.rs', lines 161:4-165:5 -/
 @[rust_loop]
 def ground.source_states_loop
   (terms : Slice (Std.U8 × Std.Usize × Std.Usize))
@@ -12801,7 +12844,7 @@ def ground.source_states_loop
     (states, index)
 
 /-- [rwlog_certificate::ground::source_states]:
-    Source: 'certificate/src/ground.rs', lines 140:0-149:1 -/
+    Source: 'certificate/src/ground.rs', lines 158:0-167:1 -/
 @[reducible]
 def ground.source_states
   (terms : Slice (Std.U8 × Std.Usize × Std.Usize))
@@ -12812,7 +12855,7 @@ def ground.source_states
     Std.Usize)) 0#usize
 
 /-- [rwlog_certificate::ground::member_columns]: loop body 0:
-    Source: 'certificate/src/ground.rs', lines 133:4-136:5 -/
+    Source: 'certificate/src/ground.rs', lines 151:4-154:5 -/
 @[rust_loop_body]
 def ground.member_columns_loop.body
   (columns : alloc.vec.Vec rwlog_sorts.sort_mutual_automata.DeclarationColumn)
@@ -12835,7 +12878,7 @@ def ground.member_columns_loop.body
   else ok (done members)
 
 /-- [rwlog_certificate::ground::member_columns]: loop 0:
-    Source: 'certificate/src/ground.rs', lines 133:4-136:5 -/
+    Source: 'certificate/src/ground.rs', lines 151:4-154:5 -/
 @[rust_loop]
 def ground.member_columns_loop
   (columns : alloc.vec.Vec rwlog_sorts.sort_mutual_automata.DeclarationColumn)
@@ -12848,7 +12891,7 @@ def ground.member_columns_loop
     (columns, members, index)
 
 /-- [rwlog_certificate::ground::member_columns]:
-    Source: 'certificate/src/ground.rs', lines 130:0-138:1 -/
+    Source: 'certificate/src/ground.rs', lines 148:0-156:1 -/
 @[reducible]
 def ground.member_columns
   (columns : alloc.vec.Vec rwlog_sorts.sort_mutual_automata.DeclarationColumn)
@@ -12859,7 +12902,7 @@ def ground.member_columns
     0#usize
 
 /-- [rwlog_certificate::ground::declaration_index]: loop body 0:
-    Source: 'certificate/src/ground.rs', lines 115:4-118:5 -/
+    Source: 'certificate/src/ground.rs', lines 133:4-136:5 -/
 @[rust_loop_body]
 def ground.declaration_index_loop0.body
   (count : Std.Usize) (names : alloc.vec.Vec (Option Std.Usize))
@@ -12875,7 +12918,7 @@ def ground.declaration_index_loop0.body
   else ok (done names)
 
 /-- [rwlog_certificate::ground::declaration_index]: loop 0:
-    Source: 'certificate/src/ground.rs', lines 115:4-118:5 -/
+    Source: 'certificate/src/ground.rs', lines 133:4-136:5 -/
 @[rust_loop]
 def ground.declaration_index_loop0
   (count : Std.Usize) (names : alloc.vec.Vec (Option Std.Usize))
@@ -12888,7 +12931,7 @@ def ground.declaration_index_loop0
     (names, index)
 
 /-- [rwlog_certificate::ground::declaration_index]: loop body 1:
-    Source: 'certificate/src/ground.rs', lines 120:4-126:5 -/
+    Source: 'certificate/src/ground.rs', lines 138:4-144:5 -/
 @[rust_loop_body]
 def ground.declaration_index_loop1.body
   (declarations : Slice (Std.Usize × rwlog_sorts.sort_input.SortDef))
@@ -12922,7 +12965,7 @@ def ground.declaration_index_loop1.body
   else ok (done names)
 
 /-- [rwlog_certificate::ground::declaration_index]: loop 1:
-    Source: 'certificate/src/ground.rs', lines 120:4-126:5 -/
+    Source: 'certificate/src/ground.rs', lines 138:4-144:5 -/
 @[rust_loop]
 def ground.declaration_index_loop1
   (declarations : Slice (Std.Usize × rwlog_sorts.sort_input.SortDef))
@@ -12935,7 +12978,7 @@ def ground.declaration_index_loop1
     (names, index)
 
 /-- [rwlog_certificate::ground::declaration_index]:
-    Source: 'certificate/src/ground.rs', lines 112:0-128:1 -/
+    Source: 'certificate/src/ground.rs', lines 130:0-146:1 -/
 def ground.declaration_index
   (declarations : Slice (Std.Usize × rwlog_sorts.sort_input.SortDef))
   (count : Std.Usize) :
@@ -12947,7 +12990,7 @@ def ground.declaration_index
   ground.declaration_index_loop1 declarations names 0#usize
 
 /-- [rwlog_certificate::ground::atom_index]: loop body 0:
-    Source: 'certificate/src/ground.rs', lines 96:4-99:5 -/
+    Source: 'certificate/src/ground.rs', lines 114:4-117:5 -/
 @[rust_loop_body]
 def ground.atom_index_loop0.body
   (count : Std.Usize) (atoms : alloc.vec.Vec Std.Usize) (index : Std.Usize) :
@@ -12962,7 +13005,7 @@ def ground.atom_index_loop0.body
   else ok (done atoms)
 
 /-- [rwlog_certificate::ground::atom_index]: loop 0:
-    Source: 'certificate/src/ground.rs', lines 96:4-99:5 -/
+    Source: 'certificate/src/ground.rs', lines 114:4-117:5 -/
 @[rust_loop]
 def ground.atom_index_loop0
   (count : Std.Usize) (atoms : alloc.vec.Vec Std.Usize) (index : Std.Usize) :
@@ -12973,7 +13016,7 @@ def ground.atom_index_loop0
     (atoms, index)
 
 /-- [rwlog_certificate::ground::atom_index]: loop body 1:
-    Source: 'certificate/src/ground.rs', lines 101:4-108:5 -/
+    Source: 'certificate/src/ground.rs', lines 119:4-126:5 -/
 @[rust_loop_body]
 def ground.atom_index_loop1.body
   (symbols : Slice rwlog_sorts.tree_automata.SymbolRow)
@@ -13001,7 +13044,7 @@ def ground.atom_index_loop1.body
   else ok (done atoms)
 
 /-- [rwlog_certificate::ground::atom_index]: loop 1:
-    Source: 'certificate/src/ground.rs', lines 101:4-108:5 -/
+    Source: 'certificate/src/ground.rs', lines 119:4-126:5 -/
 @[rust_loop]
 def ground.atom_index_loop1
   (symbols : Slice rwlog_sorts.tree_automata.SymbolRow)
@@ -13014,7 +13057,7 @@ def ground.atom_index_loop1
     (atoms, index)
 
 /-- [rwlog_certificate::ground::atom_index]:
-    Source: 'certificate/src/ground.rs', lines 93:0-110:1 -/
+    Source: 'certificate/src/ground.rs', lines 111:0-128:1 -/
 def ground.atom_index
   (symbols : Slice rwlog_sorts.tree_automata.SymbolRow) (count : Std.Usize) :
   Result (alloc.vec.Vec Std.Usize)
@@ -13023,8 +13066,61 @@ def ground.atom_index
     ground.atom_index_loop0 count (alloc.vec.Vec.new Std.Usize) 0#usize
   ground.atom_index_loop1 symbols atoms 0#usize
 
+/-- [rwlog_certificate::ground::singleton_states]: loop body 0:
+    Source: 'certificate/src/ground.rs', lines 104:4-107:5 -/
+@[rust_loop_body]
+def ground.singleton_states_loop.body
+  (witnesses : Slice rwlog_sorts.tree_cardinality.StateWitness)
+  (states : alloc.vec.Vec Bool) (state : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Bool) × Std.Usize) (alloc.vec.Vec Bool))
+  := do
+  let i := Slice.len witnesses
+  if state < i
+  then
+    let sw ← Slice.index_usize witnesses state
+    match sw.grade with
+    | rwlog_sorts.tree_cardinality.Grade.Empty =>
+      let states1 ← alloc.vec.Vec.push states false
+      let state1 ← state + 1#usize
+      ok (cont (states1, state1))
+    | rwlog_sorts.tree_cardinality.Grade.One =>
+      let states1 ← alloc.vec.Vec.push states true
+      let state1 ← state + 1#usize
+      ok (cont (states1, state1))
+    | rwlog_sorts.tree_cardinality.Grade.FiniteMany =>
+      let states1 ← alloc.vec.Vec.push states false
+      let state1 ← state + 1#usize
+      ok (cont (states1, state1))
+    | rwlog_sorts.tree_cardinality.Grade.Infinite =>
+      let states1 ← alloc.vec.Vec.push states false
+      let state1 ← state + 1#usize
+      ok (cont (states1, state1))
+  else ok (done states)
+
+/-- [rwlog_certificate::ground::singleton_states]: loop 0:
+    Source: 'certificate/src/ground.rs', lines 104:4-107:5 -/
+@[rust_loop]
+def ground.singleton_states_loop
+  (witnesses : Slice rwlog_sorts.tree_cardinality.StateWitness)
+  (states : alloc.vec.Vec Bool) (state : Std.Usize) :
+  Result (alloc.vec.Vec Bool)
+  := do
+  loop
+    (fun (states1, state1) => ground.singleton_states_loop.body witnesses
+      states1 state1)
+    (states, state)
+
+/-- [rwlog_certificate::ground::singleton_states]:
+    Source: 'certificate/src/ground.rs', lines 101:0-109:1 -/
+@[reducible]
+def ground.singleton_states
+  (witnesses : Slice rwlog_sorts.tree_cardinality.StateWitness) :
+  Result (alloc.vec.Vec Bool)
+  := do
+  ground.singleton_states_loop witnesses (alloc.vec.Vec.new Bool) 0#usize
+
 /-- [rwlog_certificate::ground::prepare]:
-    Source: 'certificate/src/ground.rs', lines 151:0-172:1 -/
+    Source: 'certificate/src/ground.rs', lines 169:0-191:1 -/
 def ground.prepare
   (input : machine.Input)
   (declarations : Slice (Std.Usize × rwlog_sorts.sort_input.SortDef))
@@ -13037,9 +13133,11 @@ def ground.prepare
   let i := alloc.vec.Vec.len certificate.shapes
   let v1 ← ground.declaration_index declarations symbol_count
   let v2 ← ground.member_columns certificate.columns
-  let s1 := alloc.vec.Vec.deref input.terms
-  let v3 ←
-    ground.source_states s1
+  let s1 := alloc.vec.Vec.deref certificate.witnesses
+  let v3 ← ground.singleton_states s1
+  let s2 := alloc.vec.Vec.deref input.terms
+  let v4 ←
+    ground.source_states s2
       {
         atoms := v,
         applications := certificate.applications,
@@ -13047,9 +13145,10 @@ def ground.prepare
         names := v1,
         members := v2,
         states := (alloc.vec.Vec.new (Option Std.Usize)),
+        singletons := v3,
         guard_prefix := (alloc.vec.Vec.new (Std.Usize × Std.Usize))
       }
-  let v4 ←
+  let v5 ←
     ground.guard_prefix
       {
         input,
@@ -13060,7 +13159,8 @@ def ground.prepare
             width := i,
             names := v1,
             members := v2,
-            states := v3,
+            states := v4,
+            singletons := v3,
             guard_prefix := (alloc.vec.Vec.new (Std.Usize × Std.Usize))
           }
       }
@@ -13071,12 +13171,13 @@ def ground.prepare
       width := i,
       names := v1,
       members := v2,
-      states := v3,
-      guard_prefix := v4
+      states := v4,
+      singletons := v3,
+      guard_prefix := v5
     }
 
 /-- [rwlog_certificate::ground::empty]:
-    Source: 'certificate/src/ground.rs', lines 29:0-44:1 -/
+    Source: 'certificate/src/ground.rs', lines 32:0-48:1 -/
 def ground.empty (input : machine.Input) : Result ground.Automaton := do
   let v ←
     ground.guard_prefix
@@ -13090,6 +13191,7 @@ def ground.empty (input : machine.Input) : Result ground.Automaton := do
             names := (alloc.vec.Vec.new (Option Std.Usize)),
             members := (alloc.vec.Vec.new (alloc.vec.Vec Bool)),
             states := (alloc.vec.Vec.new (Option Std.Usize)),
+            singletons := (alloc.vec.Vec.new Bool),
             guard_prefix := (alloc.vec.Vec.new (Std.Usize × Std.Usize))
           }
       }
@@ -13101,6 +13203,7 @@ def ground.empty (input : machine.Input) : Result ground.Automaton := do
       names := (alloc.vec.Vec.new (Option Std.Usize)),
       members := (alloc.vec.Vec.new (alloc.vec.Vec Bool)),
       states := (alloc.vec.Vec.new (Option Std.Usize)),
+      singletons := (alloc.vec.Vec.new Bool),
       guard_prefix := v
     }
 

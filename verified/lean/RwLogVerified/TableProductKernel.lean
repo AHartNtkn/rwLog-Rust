@@ -368,7 +368,7 @@ theorem step {scope snapshot replay cursor state output operation first second n
     | Refuted =>
       refine .inr (.inr ⟨continued, empty_covered ?_⟩)
       intro tape spell key M inputAt grounded disequality sorts distinct lhs rhs
-      exact meaning sorts (model M inputAt grounded disequality sorts distinct lhs rhs)
+      exact meaning sorts disequality (model M inputAt grounded disequality sorts distinct lhs rhs)
     | Possible => exact .inr (.inl (Result.ok_injective continued).symm)
 
 end RwLogVerified.TableProductKernel

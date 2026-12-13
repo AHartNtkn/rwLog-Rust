@@ -718,7 +718,7 @@ structure machine.Input where
   disequality : Option Std.Usize
 
 /-- [rwlog_certificate::ground::Automaton]
-    Source: 'certificate/src/ground.rs', lines 19:0-27:1
+    Source: 'certificate/src/ground.rs', lines 21:0-30:1
     Visibility: public -/
 structure ground.Automaton where
   atoms : alloc.vec.Vec Std.Usize
@@ -727,17 +727,18 @@ structure ground.Automaton where
   names : alloc.vec.Vec (Option Std.Usize)
   members : alloc.vec.Vec (alloc.vec.Vec Bool)
   states : alloc.vec.Vec (Option Std.Usize)
+  singletons : alloc.vec.Vec Bool
   guard_prefix : alloc.vec.Vec (Std.Usize × Std.Usize)
 
 /-- [rwlog_certificate::ground::Scope]
-    Source: 'certificate/src/ground.rs', lines 14:0-17:1
+    Source: 'certificate/src/ground.rs', lines 16:0-19:1
     Visibility: public -/
 structure ground.Scope where
   input : machine.Input
   automaton : ground.Automaton
 
 /-- [rwlog_certificate::ground::Seed]
-    Source: 'certificate/src/ground.rs', lines 175:0-179:1
+    Source: 'certificate/src/ground.rs', lines 194:0-198:1
     Visibility: public -/
 @[discriminant isize]
 inductive ground.Seed where
@@ -819,14 +820,14 @@ structure table.CompareSpan where
   guard : Std.Usize
 
 /-- [rwlog_certificate::sort_reduction::Projection]
-    Source: 'certificate/src/sort_reduction.rs', lines 27:0-30:1 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 28:0-31:1 -/
 @[discriminant isize]
 inductive sort_reduction.Projection where
 | Argument : Std.Usize → sort_reduction.Projection
 | Function : Std.Usize → sort_reduction.Projection
 
 /-- [rwlog_certificate::sort_reduction::Phase]
-    Source: 'certificate/src/sort_reduction.rs', lines 46:0-53:1 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 47:0-54:1 -/
 @[discriminant isize]
 inductive sort_reduction.Phase where
 | Anchors : sort_reduction.Phase
@@ -843,14 +844,14 @@ inductive sort_reduction.Phase where
   sort_reduction.Phase
 
 /-- [rwlog_certificate::sort_reduction::Anchor]
-    Source: 'certificate/src/sort_reduction.rs', lines 10:0-14:1 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 11:0-15:1 -/
 structure sort_reduction.Anchor where
   slot : Std.Usize
   column : Std.Usize
   direct : Bool
 
 /-- [rwlog_certificate::sort_reduction::RowSortReduction]
-    Source: 'certificate/src/sort_reduction.rs', lines 55:0-67:1
+    Source: 'certificate/src/sort_reduction.rs', lines 56:0-68:1
     Visibility: public -/
 structure sort_reduction.RowSortReduction where
   row : machine.Row
@@ -1097,7 +1098,7 @@ inductive span_match.PatternArena where
 | Generated : Slice rwlog_term.view.Node → span_match.PatternArena
 
 /-- [rwlog_certificate::sort_reduction::ReductionStep]
-    Source: 'certificate/src/sort_reduction.rs', lines 69:0-73:1
+    Source: 'certificate/src/sort_reduction.rs', lines 70:0-74:1
     Visibility: public -/
 @[discriminant isize]
 inductive sort_reduction.ReductionStep where

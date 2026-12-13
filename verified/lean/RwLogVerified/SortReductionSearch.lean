@@ -14,6 +14,7 @@ open SortDiscovery (PendingColumnsAt)
 private def Excluded (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (guards : ScopedSpans.Guards)
     (row : machine.Row) (anchors : List Anchor) (candidates : List Usize) (depth : Nat) (state : Usize) : Prop :=
   ∀ {spell M stateAt span σ anchor}, TableScan.SortStatesAt scope spell M stateAt →
+    TableScan.DisequalityAt scope spell M →
     DirectReference.RowSpanAt nodes.deref spell guards.val row span → (∀ guard ∈ span.c, guard.bind σ ∈ M) →
     anchors[depth]? = some anchor → FitsBelow anchors candidates depth stateAt σ →
     stateAt state (σ anchor.slot.val) → False
@@ -49,17 +50,18 @@ private theorem excluded_earlier {scope nodes guards row anchors before after de
     (same : Earlier before after depth)
     (excluded : Excluded scope nodes guards row anchors before depth state) :
     Excluded scope nodes guards row anchors after depth state := by
-  intro spell M stateAt span σ anchor model typed valid anchorAt fit semantic
-  exact excluded model typed valid anchorAt (fits_earlier same fit) semantic
+  intro spell M stateAt span σ anchor model disequality typed valid anchorAt fit semantic
+  exact excluded model disequality typed valid anchorAt (fits_earlier same fit) semantic
 
 private theorem excluded_current {scope nodes guards row anchors candidates depth state}
     (selected : candidates[depth]? = some state)
     (refute : ∀ {spell M stateAt span σ}, TableScan.SortStatesAt scope spell M stateAt →
+      TableScan.DisequalityAt scope spell M →
       DirectReference.RowSpanAt nodes.deref spell guards.val row span → (∀ guard ∈ span.c, guard.bind σ ∈ M) →
       FitsBelow anchors candidates (depth + 1) stateAt σ → False) :
     Excluded scope nodes guards row anchors candidates depth state := by
-  intro spell M stateAt span σ anchor model typed valid anchorAt fit semantic
-  exact refute model typed valid (fits_extend fit anchorAt selected semantic)
+  intro spell M stateAt span σ anchor model disequality typed valid anchorAt fit semantic
+  exact refute model disequality typed valid (fits_extend fit anchorAt selected semantic)
 
 private theorem excluded_parent {scope nodes guards row anchors candidates depth state limit}
     (search : SearchAt scope nodes guards row anchors candidates (depth + 1))
@@ -68,10 +70,10 @@ private theorem excluded_parent {scope nodes guards row anchors candidates depth
     (childAnchor : anchors[depth + 1]? = some anchor) (checked : AnchorAt scope nodes guards row anchor)
     (complete : scope.automaton.width.val ≤ limit.val) :
     Excluded scope nodes guards row anchors candidates depth state := by
-  intro spell M stateAt span σ current model typed valid anchorAt before semantic
+  intro spell M stateAt span σ current model disequality typed valid anchorAt before semantic
   obtain ⟨_, column⟩ := checked.column
   obtain ⟨next, inside, actual⟩ := model.total column (σ anchor.slot.val)
-  exact search (Nat.le_refl _) child (inside.trans_le complete) model typed valid childAnchor
+  exact search (Nat.le_refl _) child (inside.trans_le complete) model disequality typed valid childAnchor
     (fits_extend before anchorAt selected semantic) actual
 
 private theorem exhausted {scope nodes guards row anchors candidates limit anchor}
@@ -79,6 +81,7 @@ private theorem exhausted {scope nodes guards row anchors candidates limit ancho
     (selected : candidates[0]? = some limit) (anchorAt : anchors[0]? = some anchor)
     (checked : AnchorAt scope nodes guards row anchor) (complete : scope.automaton.width.val ≤ limit.val)
     {spell M rel} (automaton : TableScan.SortReductionAt scope spell M)
+    (disequality : TableScan.DisequalityAt scope spell M)
     (typed : ScopedSpans.RowAt spell M nodes guards row rel) : rel = ∅ := by
   obtain ⟨_, model⟩ := automaton
   obtain ⟨_, rowAt, rfl⟩ := typed
@@ -86,7 +89,7 @@ private theorem exhausted {scope nodes guards row anchors candidates limit ancho
   apply Set.eq_empty_iff_forall_notMem.mpr
   rintro _ ⟨σ, _, _, valid⟩
   obtain ⟨state, inside, actual⟩ := model.total column (σ anchor.slot.val)
-  exact search (Nat.le_refl _) selected (inside.trans_le complete) model rowAt valid anchorAt
+  exact search (Nat.le_refl _) selected (inside.trans_le complete) model disequality rowAt valid anchorAt
     (fun earlier => (Nat.not_lt_zero _ earlier).elim) actual
 
 private theorem search_open {scope nodes guards row anchors before after depth}
@@ -152,7 +155,7 @@ structure Invariant (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (guards :
 private def Outcome (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (guards : ScopedSpans.Guards)
     (row : machine.Row) : ReductionStep × RowSortReduction → Prop
   | (.Pending, after) => Invariant scope nodes guards row after
-  | (.Refuted, _) => ∀ {spell M rel}, TableScan.SortReductionAt scope spell M →
+  | (.Refuted, _) => ∀ {spell M rel}, TableScan.SortReductionAt scope spell M → TableScan.DisequalityAt scope spell M →
       ScopedSpans.RowAt spell M nodes guards row rel → rel = ∅
   | (.Possible, _) => True
 
@@ -427,8 +430,8 @@ private theorem step_checked {scope nodes guards row work status after}
           · rename_i zero
             subst depth
             obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective ran)
-            intro spell M rel model typed
-            exact exhausted invariant selected anchorAt checked width model typed
+            intro spell M rel model disequality typed
+            exact exhausted invariant selected anchorAt checked width model disequality typed
           · obtain ⟨parent, decreased, continued⟩ := returnedBind ran
             have depthAt := predecessor decreased
             refine advanced aligned anchors (fun inside => invariant (by omega : _ ≤ depth.val)) ?_ continued
@@ -441,7 +444,7 @@ private theorem step_checked {scope nodes guards row work status after}
             exact pending ended ⟨aligned, anchors, invariant, by intro _ _ _ found; simp [Vec.new] at found⟩
           | true =>
             refine advanced aligned anchors invariant ?_ ended
-            intro value stored spell M stateAt span σ other model rowAt valid same _ actual
+            intro value stored spell M stateAt span σ other model _ rowAt valid same _ actual
             obtain rfl := Option.some.inj (selected.symm.trans stored)
             obtain rfl := Option.some.inj (anchorAt.symm.trans same)
             obtain ⟨direct, column⟩ := SortReduction.anchor_rejects tested
@@ -487,29 +490,35 @@ private theorem step_checked {scope nodes guards row work status after}
         have stored : guards.val[index.val]? = some handle := by simpa only [Runtime.Term.deref_list] using loaded
         cases bad with
         | false =>
-          obtain ⟨plan, eligible, ran⟩ := returnedBind ran
-          cases plan with
-          | none =>
-            obtain ⟨_, increased, ran⟩ := returnedBind ran
-            exact pending ran ⟨aligned, anchors, search, cache,
-              lower.trans (by rw [successor increased]; exact Nat.le_succ _)⟩
-          | some plan =>
-            obtain ⟨projection, column⟩ := plan
-            refine pending ran ⟨aligned, anchors, search, cache, lower, upper, ⟨handle, stored, ?_⟩, ?_⟩
-            · rwa [rephase_project]
-            · intro _ inside
-              exact (Nat.not_lt_zero _ inside).elim
+          obtain ⟨refuted, checkedDisequality, ran⟩ := returnedBind ran
+          cases refuted with
+          | false =>
+            obtain ⟨plan, eligible, ran⟩ := returnedBind ran
+            cases plan with
+            | none =>
+              obtain ⟨_, increased, ran⟩ := returnedBind ran
+              exact pending ran ⟨aligned, anchors, search, cache,
+                lower.trans (by rw [successor increased]; exact Nat.le_succ _)⟩
+            | some plan =>
+              obtain ⟨projection, column⟩ := plan
+              refine pending ran ⟨aligned, anchors, search, cache, lower, upper, ⟨handle, stored, ?_⟩, ?_⟩
+              · rwa [rephase_project]
+              · intro _ inside
+                exact (Nat.not_lt_zero _ inside).elim
+          | true =>
+            exact advanced aligned anchors search (fun found => excluded_current found
+              (SortReduction.excludes_disequality_state cache lower upper stored checkedDisequality)) ran
         | true =>
           exact advanced aligned anchors search (fun found => excluded_current found
-            (SortReduction.excludes_state cache lower upper stored checked)) ran
+            (fun model _ => SortReduction.excludes_state cache lower upper stored checked model)) ran
   | Project depth index projection column probe =>
     simp only [phaseAt] at ran invariant
     obtain ⟨search, cache, lower, upper, ⟨handle, stored, eligible⟩, rejected⟩ := invariant
     split at ran
     · have complete : scope.automaton.width.val ≤ probe.val := by scalar_tac
       exact advanced aligned anchors search (fun found => excluded_current found
-        (SortReduction.projected_guard_false cache lower upper stored eligible
-          (fun inside => rejected (inside.trans_le complete)))) ran
+        (fun model _ => SortReduction.projected_guard_false cache lower upper stored eligible
+          (fun inside => rejected (inside.trans_le complete)) model)) ran
     · obtain ⟨bad, checked, ran⟩ := returnedBind ran
       cases bad with
       | false =>
@@ -527,7 +536,7 @@ theorem step {scope nodes guards row work status after}
     (ran : RowSortReduction.step work scope nodes.deref guards.deref = .ok (status, after)) :
     match status with
     | .Pending => Invariant scope nodes guards row after
-    | .Refuted => ∀ {spell M rel}, TableScan.SortReductionAt scope spell M →
+    | .Refuted => ∀ {spell M rel}, TableScan.SortReductionAt scope spell M → TableScan.DisequalityAt scope spell M →
       ScopedSpans.RowAt spell M nodes guards row rel → rel = ∅
     | .Possible => True := by
   cases status <;> exact step_checked prior ran

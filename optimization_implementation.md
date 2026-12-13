@@ -126,7 +126,9 @@ remaining backend capabilities are tracked below.
 - [x] Discover variables inside compound sort guards while traversing the
   generated term DAG. Include their states in the same resumable joint
   search when no direct sort guard restricts them.
-- [ ] Combine sort-state reasoning with residual disequalities.
+- [x] Refute a residual disequality when both operands reach the same checked
+  singleton automaton state. Reuse the joint sort search and its cached states.
+- [ ] Solve and project general mixed sort and disequality constraints.
 - [x] Resume cardinality and emptiness observations across budgets on
   published family circuits. Count distinct pairs when checked column
   restrictions justify sums or products, and report unknown otherwise.

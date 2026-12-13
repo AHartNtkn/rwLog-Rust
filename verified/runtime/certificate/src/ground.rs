@@ -4,8 +4,10 @@ use crate::machine::Input;
 use crate::source::{Instruction, TermRecord, Window, APPLICATION, SYMBOL};
 use rwlog_graph::SortDef;
 use rwlog_sorts::{
-    sort_mutual_automata::DeclarationColumn, sort_wellformed::OwnedCertificate,
+    sort_mutual_automata::DeclarationColumn,
+    sort_wellformed::OwnedCertificate,
     tree_automata::SymbolRow,
+    tree_cardinality::{Grade, StateWitness},
 };
 
 pub type Declarations = Vec<(usize, SortDef)>;
@@ -23,6 +25,7 @@ pub struct Automaton {
     names: Vec<Option<usize>>,
     members: Vec<Vec<bool>>,
     states: Vec<Option<usize>>,
+    singletons: Vec<bool>,
     guard_prefix: Vec<(usize, usize)>,
 }
 
@@ -34,6 +37,7 @@ pub(crate) fn empty(input: &Input) -> Automaton {
         names: Vec::new(),
         members: Vec::new(),
         states: Vec::new(),
+        singletons: Vec::new(),
         guard_prefix: Vec::new(),
     };
     automaton.guard_prefix = guard_prefix(Scope {
@@ -88,6 +92,20 @@ pub(crate) fn application_state(automaton: &Automaton, left: usize, right: usize
         Some(&state) => Some(state),
         None => None,
     }
+}
+
+pub(crate) fn singleton_state(automaton: &Automaton, state: usize) -> bool {
+    matches!(automaton.singletons.get(state), Some(&true))
+}
+
+fn singleton_states(witnesses: &[StateWitness]) -> Vec<bool> {
+    let mut states = Vec::new();
+    let mut state = 0;
+    while state < witnesses.len() {
+        states.push(matches!(witnesses[state].grade, Grade::One));
+        state += 1;
+    }
+    states
 }
 
 fn atom_index(symbols: &[SymbolRow], count: usize) -> Vec<usize> {
@@ -161,6 +179,7 @@ pub(crate) fn prepare(
         names: declaration_index(declarations, symbol_count),
         members: member_columns(certificate.columns),
         states: Vec::new(),
+        singletons: singleton_states(&certificate.witnesses),
         guard_prefix: Vec::new(),
     };
     automaton.states = source_states(&input.terms, &automaton);

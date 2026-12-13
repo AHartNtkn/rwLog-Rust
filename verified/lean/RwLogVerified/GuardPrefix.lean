@@ -234,6 +234,7 @@ theorem prepared_index {input : machine.Input} {declarations : Slice (Usize × r
   obtain ⟨_, _, tail⟩ := returnedBind tail
   obtain ⟨_, _, tail⟩ := returnedBind tail
   obtain ⟨_, _, tail⟩ := returnedBind tail
+  obtain ⟨_, _, tail⟩ := returnedBind tail
   obtain ⟨_, built, installed⟩ := returnedBind tail
   obtain rfl := (Result.ok_injective installed).symm
   exact guard_prefix_checked built

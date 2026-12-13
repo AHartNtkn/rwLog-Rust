@@ -40,6 +40,8 @@ structure ModelAt (tape : source.SourceTape) (automaton : ground.Automaton)
       ∃ state answer, stateAt state value ∧ ground.column_member automaton column state = .ok (some answer)
   total : ∀ {code column}, ground.sort_column automaton code = .ok (some column) →
     ∀ term, ∃ state, state.val < automaton.width.val ∧ stateAt state term
+  singleton : ∀ {state left right}, ground.singleton_state automaton state = .ok true →
+    stateAt state left → stateAt state right → left = right
 
 def AutomatonAt (tape : source.SourceTape) (automaton : ground.Automaton)
     (spell : Nat → Sym) (S : Sorts) : Prop :=
@@ -49,7 +51,7 @@ theorem ModelAt.sort_reduction {tape scope spell key S stateAt}
     (model : ModelAt tape scope.automaton spell S stateAt)
     (known : GroundCertificate.ScopeAt tape scope spell key S) :
     TableScan.SortReductionAt scope spell S.interp := by
-  refine ⟨stateAt, ⟨model.total, model.atom, model.apply, ?_⟩⟩
+  refine ⟨stateAt, ⟨model.total, model.atom, model.apply, ?_, model.singleton⟩⟩
   intro code column state term recognized selected actual absent
   obtain ⟨label, named⟩ := model.known_symbol recognized
   rw [known.spells code label named, Sorts.sort_mem_interp]
@@ -314,6 +316,91 @@ private theorem cached_states {tape : source.SourceTape} {automaton : ground.Aut
     CacheAt tape (TreeAutomataNative.model nm machine valid) result.val :=
   cached_states_loop atoms applications width rfl (by intro _ _ _ impossible; simp at impossible) ran
 
+private def singletonWitness (row : rwlog_sorts.tree_cardinality.StateWitness) : Bool :=
+  match row.grade with
+  | .One => true
+  | _ => false
+
+private theorem singleton_states_loop {witnesses : Slice rwlog_sorts.tree_cardinality.StateWitness}
+    {flags result : alloc.vec.Vec Bool} {cursor : Usize}
+    (aligned : flags.val = (witnesses.val.take cursor.val).map singletonWitness)
+    (bounded : cursor.val ≤ witnesses.val.length)
+    (ran : ground.singleton_states_loop witnesses flags cursor = .ok result) :
+    result.val = witnesses.val.map singletonWitness := by
+  generalize rank : witnesses.val.length - cursor.val = remaining
+  induction remaining using Nat.strong_induction_on generalizing flags cursor with
+  | h remaining ih =>
+    unfold ground.singleton_states_loop at ran
+    rw [loop.eq_1] at ran
+    obtain ⟨tick, ranTick, tail⟩ := returnedBind ran
+    change ground.singleton_states_loop.body witnesses flags cursor = .ok tick at ranTick
+    unfold ground.singleton_states_loop.body at ranTick
+    dsimp only at ranTick
+    split at ranTick
+    · rename_i inRange
+      obtain ⟨row, visited, grading⟩ := returnedBind ranTick
+      have inside : cursor.val < witnesses.val.length := by scalar_tac
+      have proceed (step :
+          (do
+            let extended ← alloc.vec.Vec.push flags (singletonWitness row)
+            let next : Usize ← cursor + 1#usize
+            ok (cont (extended, next))) = .ok tick) :
+          result.val = witnesses.val.map singletonWitness := by
+        obtain ⟨extended, pushed, moving⟩ := returnedBind step
+        obtain ⟨next, moved, continued⟩ := returnedBind moving
+        obtain rfl := (Result.ok_injective continued).symm
+        have stepAt := UScalar.add_equiv cursor 1#usize
+        rw [moved] at stepAt
+        have shifted : next.val = cursor.val + 1 := stepAt.2.1
+        have rowAt := row_read visited
+        rw [List.getElem?_eq_getElem inside] at rowAt
+        have nextPrefix : extended.val = (witnesses.val.take next.val).map singletonWitness := by
+          rw [DirectReference.vec_push_result pushed, aligned, shifted,
+            List.take_succ_eq_append_getElem inside, List.map_append, List.map_singleton,
+            Option.some.inj rowAt]
+        exact ih (witnesses.val.length - next.val) (by omega) nextPrefix (by omega) tail rfl
+      apply proceed
+      cases grade : row.grade <;> simpa only [singletonWitness, grade, bind_tc_eq] using grading
+    · rename_i atEnd
+      obtain rfl := (Result.ok_injective ranTick).symm
+      obtain rfl := (Result.ok_injective tail).symm
+      have finished : cursor.val = witnesses.val.length := by scalar_tac
+      simpa [finished] using aligned
+
+private theorem singleton_states_exact {witnesses : Slice rwlog_sorts.tree_cardinality.StateWitness}
+    {flags : alloc.vec.Vec Bool} (ran : ground.singleton_states witnesses = .ok flags) :
+    flags.val = witnesses.val.map singletonWitness :=
+  singleton_states_loop rfl (Nat.zero_le _) ran
+
+private theorem singleton_state_read {automaton : ground.Automaton} {state : Usize}
+    (ran : ground.singleton_state automaton state = .ok true) :
+    automaton.singletons.val[state.val]? = some true := by
+  simp only [ground.singleton_state, read_vec, bind_ok] at ran
+  cases stored : automaton.singletons.val[state.val]? with
+  | none => simp [stored] at ran
+  | some bit => cases bit <;> simp_all
+
+private theorem same_singleton_fiber {nm : Option Nat → Sym} {machine : TreeAutomataNative.Machine}
+    {valid : TreeAutomataNative.Valid machine} {rows : List rwlog_sorts.tree_cardinality.StateWitness}
+    {state : Usize} {left right : GTerm} (grades : TreeCardinalityNative.GradesAt nm machine valid rows)
+    (single : TreeCardinalityNative.gradeAt rows state.val = .One)
+    (leftAt : state.val = ((TreeAutomataNative.model nm machine valid).run left).val)
+    (rightAt : state.val = ((TreeAutomataNative.model nm machine valid).run right).val) : left = right := by
+  let model := TreeAutomataNative.model nm machine valid
+  have grade : TreeCardinalityNative.stateGrades machine rows (model.run left) = .one := by
+    unfold TreeCardinalityNative.stateGrades
+    rw [← leftAt, single]
+    rfl
+  have certified := grades.2 (model.run left)
+  rw [grade] at certified
+  obtain ⟨term, unique⟩ := certified
+  let fiber := RwLog.Optimized.TreeAutomata.CardinalityCertificate.fiber model (model.run left)
+  have leftMember : left ∈ fiber := rfl
+  have rightMember : right ∈ fiber := Fin.ext (rightAt.symm.trans leftAt)
+  change fiber = {term} at unique
+  rw [unique] at leftMember rightMember
+  exact (Set.mem_singleton_iff.mp leftMember).trans (Set.mem_singleton_iff.mp rightMember).symm
+
 theorem empty_model {input : machine.Input} {tape : source.SourceTape}
     {automaton : ground.Automaton} {spell : Nat → Sym} {S : Sorts}
     (empty : ground.empty input = .ok automaton) (declared : S = []) :
@@ -321,7 +408,7 @@ theorem empty_model {input : machine.Input} {tape : source.SourceTape}
   unfold ground.empty at empty
   obtain ⟨_, _, returned⟩ := returnedBind empty
   obtain rfl := (Result.ok_injective returned).symm
-  refine ⟨fun _ _ => False, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
+  refine ⟨fun _ _ => False, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
   · intro term raw state typed ran
     simp [ground.source_state, read_vec, alloc.vec.Vec.new] at ran
   · intro term value state typed ran
@@ -342,6 +429,8 @@ theorem empty_model {input : machine.Input} {tape : source.SourceTape}
     simp [ground.sort_column, read_vec, alloc.vec.Vec.new] at ran
   · intro code column ran
     simp [ground.sort_column, read_vec, alloc.vec.Vec.new] at ran
+  · intro state left right _ impossible _
+    exact impossible.elim
 
 theorem prepared_model {input : machine.Input} {tape : source.SourceTape}
     {declarations : Slice GroundIndex.RawDeclaration} {count : Usize}
@@ -362,13 +451,14 @@ theorem prepared_model {input : machine.Input} {tape : source.SourceTape}
     (accepted : SortWellFormedNative.CertificateAt nm encoded certificate limits)
     (prepared : ground.prepare input declarations count owned = .ok automaton) :
     AutomatonAt tape automaton spell S := by
-  obtain ⟨largest, checked, _⟩ := accepted
-  obtain ⟨symbolsAt, defaultAt, appsAt, _, shapesAt, columnsAt, _, _, _⟩ :=
+  obtain ⟨largest, checked, grades⟩ := accepted
+  obtain ⟨symbolsAt, defaultAt, appsAt, _, shapesAt, columnsAt, _, cardinalitiesAt, _⟩ :=
     Gate.owned_view_tables witness
   unfold ground.prepare at prepared
   obtain ⟨atoms, atomRun, named⟩ := returnedBind prepared
   obtain ⟨nameIndex, indexRun, collected⟩ := returnedBind named
-  obtain ⟨members, memberRun, walked⟩ := returnedBind collected
+  obtain ⟨members, memberRun, single⟩ := returnedBind collected
+  obtain ⟨singletons, singletonRun, walked⟩ := returnedBind single
   obtain ⟨states, stateRun, cached⟩ := returnedBind walked
   obtain ⟨_, _, returned⟩ := returnedBind cached
   obtain rfl := (Result.ok_injective returned).symm
@@ -395,7 +485,7 @@ theorem prepared_model {input : machine.Input} {tape : source.SourceTape}
     intro p s t knownAt sourceAt
     exact cached_states rootStates applications width stateRun knownAt sourceAt
   let model := TreeAutomataNative.model nm machine checked.valid
-  refine ⟨fun state term => state.val = (model.run term).val, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
+  refine ⟨fun state term => state.val = (model.run term).val, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
   · intro term raw state typed ran σ
     have read := GroundMember.source_state_at ran
     obtain ⟨value, meaning, evaluated⟩ := cache read typed
@@ -470,5 +560,18 @@ theorem prepared_model {input : machine.Input} {tape : source.SourceTape}
     have inside : (model.run term).val < owned.shapes.len.val := width.symm ▸ (model.run term).isLt
     let state := Usize.ofNatCore (model.run term).val (inside.trans owned.shapes.len.hmax)
     exact ⟨state, inside, rfl⟩
+  · intro state left right ran leftAt rightAt
+    have bitAt := singleton_state_read ran
+    change singletons.val[state.val]? = some true at bitAt
+    rw [singleton_states_exact singletonRun, List.getElem?_map] at bitAt
+    cases found : owned.witnesses.deref.val[state.val]? with
+    | none => simp [found] at bitAt
+    | some row =>
+      have one : row.grade = .One := by
+        cases grade : row.grade <;> simp_all [singletonWitness]
+      have nativeGrade : TreeCardinalityNative.gradeAt certificate.cardinalities.val state.val = .One := by
+        rw [cardinalitiesAt]
+        simp [TreeCardinalityNative.gradeAt, found, one]
+      exact same_singleton_fiber grades nativeGrade leftAt rightAt
 
 end RwLogVerified.GroundAutomaton

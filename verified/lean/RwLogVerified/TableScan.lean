@@ -370,6 +370,8 @@ structure SortStatesAt (scope : ground.Scope) (spell : Nat → RwLog.Sym)
     ground.sort_column scope.automaton code = .ok (some column) → stateAt state term →
     ground.column_member scope.automaton column state = .ok (some false) →
     RwLog.Term.app (RwLog.Term.sym (spell code.val)) term ∉ M
+  singleton : ∀ {state left right}, ground.singleton_state scope.automaton state = .ok true →
+    stateAt state left → stateAt state right → left = right
 
 def SortReductionAt (scope : ground.Scope) (spell : Nat → RwLog.Sym) (M : RwLog.Interp) : Prop :=
   ∃ stateAt, SortStatesAt scope spell M stateAt
