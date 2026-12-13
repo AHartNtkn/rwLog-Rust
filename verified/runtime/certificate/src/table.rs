@@ -1,8 +1,11 @@
-//! Closure certificates for tabled demands over checked ground term handles.
+//! Derivation and closure certificates for tabled demands.
 
+use crate::family_spans::{SpanWork, SpanWorkStep};
 use crate::ground::{self, Scope, Seed};
-use crate::machine::Input;
+use crate::machine::{Input, Row as SpanRow};
 use crate::source::Instruction;
+use rwlog_graph::lowering::{stack_pop, stack_push, Stack};
+use rwlog_term::Node;
 
 pub type Pair = (usize, usize);
 
@@ -104,16 +107,131 @@ pub enum Reason {
     Both(usize, usize),
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum RowValue {
+    Ground(Pair),
+    Span(usize),
+}
+
+impl RowValue {
+    pub fn ground(self) -> Option<Pair> {
+        match self {
+            Self::Ground(pair) => Some(pair),
+            Self::Span(_) => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum CompareSpanStep {
+    Pending,
+    Equal,
+    Different,
+}
+
+pub(crate) struct CompareSpan {
+    pending: Stack<Pair>,
+    matched: Vec<Option<usize>>,
+    first: SpanRow,
+    second: SpanRow,
+    guard: usize,
+}
+
+impl CompareSpan {
+    fn new(first: SpanRow, second: SpanRow) -> Option<Self> {
+        if first.width != second.width || first.visible_width != second.visible_width {
+            return None;
+        }
+        let Some(length) = first.end_guard.checked_sub(first.first_guard) else {
+            return None;
+        };
+        let Some(other_length) = second.end_guard.checked_sub(second.first_guard) else {
+            return None;
+        };
+        if length != other_length {
+            return None;
+        }
+        let mut pending = Stack {
+            slots: Vec::new(),
+            used: 0,
+        };
+        stack_push(&mut pending, (first.right, second.right));
+        stack_push(&mut pending, (first.left, second.left));
+        Some(Self {
+            pending,
+            matched: Vec::new(),
+            first,
+            second,
+            guard: 0,
+        })
+    }
+
+    fn step(&mut self, expected: &TableArena, advertised: &TableArena) -> CompareSpanStep {
+        let Some((left, right)) = stack_pop(&mut self.pending) else {
+            if self.guard >= self.first.end_guard - self.first.first_guard {
+                if self.second.end_guard > advertised.guards.len() {
+                    return CompareSpanStep::Different;
+                }
+                return CompareSpanStep::Equal;
+            }
+            let first = self.first.first_guard + self.guard;
+            let second = self.second.first_guard + self.guard;
+            let (Some(&a), Some(&b)) = (expected.guards.get(first), advertised.guards.get(second))
+            else {
+                return CompareSpanStep::Different;
+            };
+            stack_push(&mut self.pending, (a, b));
+            self.guard += 1;
+            return CompareSpanStep::Pending;
+        };
+        let (Some(&a), Some(&b)) = (expected.nodes.get(left), advertised.nodes.get(right)) else {
+            return CompareSpanStep::Different;
+        };
+        if self.matched.len() <= left {
+            self.matched.push(None);
+            stack_push(&mut self.pending, (left, right));
+            return CompareSpanStep::Pending;
+        }
+        if let Some(previous) = self.matched[left] {
+            return if previous == right {
+                CompareSpanStep::Pending
+            } else {
+                CompareSpanStep::Different
+            };
+        }
+        self.matched[left] = Some(right);
+        match (a, b) {
+            (Node::Sym(a), Node::Sym(b)) | (Node::Var(a), Node::Var(b)) if a == b => {
+                CompareSpanStep::Pending
+            }
+            (Node::App(f, a), Node::App(g, b))
+                if f < left && a < left && g < right && b < right =>
+            {
+                stack_push(&mut self.pending, (a, b));
+                stack_push(&mut self.pending, (f, g));
+                CompareSpanStep::Pending
+            }
+            _ => CompareSpanStep::Different,
+        }
+    }
+}
+
+pub struct TableArena {
+    pub nodes: Vec<Node>,
+    pub guards: Vec<usize>,
+    pub spans: Vec<SpanRow>,
+}
+
 #[derive(Clone, Copy)]
 pub struct Fact {
     pub demand: DemandKey,
-    pub pair: Pair,
+    pub value: RowValue,
     pub reason: Reason,
 }
 
 #[derive(Clone, Copy)]
 pub struct Row {
-    pub pair: Pair,
+    pub value: RowValue,
     pub fact: usize,
 }
 
@@ -126,12 +244,23 @@ pub struct TableClaim {
     pub facts: Vec<Fact>,
     /// Sorted by instruction and endpoint restrictions. Absent demands are outside the closed graph.
     pub demands: Vec<DemandRows>,
+    pub arena: Option<TableArena>,
 }
 
-#[derive(Clone, Copy)]
 pub(crate) enum CheckState {
     Initial,
     Fact(usize),
+    Seed {
+        index: usize,
+        span: usize,
+        work: SpanWork,
+        scratch: TableArena,
+    },
+    CompareSeed {
+        index: usize,
+        comparison: CompareSpan,
+        scratch: TableArena,
+    },
     Row(usize, usize),
     RowsDone,
     Closure(usize),
@@ -246,17 +375,20 @@ fn earlier(facts: &[Fact], index: usize, premise: usize) -> Option<Fact> {
 fn derived(scope: Scope<'_>, facts: &[Fact], index: usize, fact: Fact) -> bool {
     let input = scope.input;
     let demand = fact.demand;
-    if !demand.accepts(fact.pair) {
+    if !accepts_value(demand, fact.value) {
         return false;
     }
     let Some(&instruction) = input.instructions.get(demand.instruction) else {
         return false;
     };
     match fact.reason {
-        Reason::Leaf => match restricted_seed(scope, demand) {
-            Seed::Pair(a, b) => equal(fact.pair, (a, b)),
-            _ => false,
-        },
+        Reason::Leaf => {
+            if let Seed::Pair(a, b) = restricted_seed(scope, demand) {
+                value_equal(fact.value, RowValue::Ground((a, b)))
+            } else {
+                false
+            }
+        }
         Reason::One(premise) => {
             let Some(premise) = earlier(facts, index, premise) else {
                 return false;
@@ -265,15 +397,19 @@ fn derived(scope: Scope<'_>, facts: &[Fact], index: usize, fact: Fact) -> bool {
                 Instruction::Or { left, right } => {
                     (key_equal(premise.demand, demand.at(left))
                         || key_equal(premise.demand, demand.at(right)))
-                        && equal(premise.pair, fact.pair)
+                        && value_equal(premise.value, fact.value)
                 }
-                Instruction::Conv { body } => {
-                    key_equal(premise.demand, demand.converse_at(body))
-                        && equal((premise.pair.1, premise.pair.0), fact.pair)
-                }
+                Instruction::Conv { body } => match premise.value {
+                    RowValue::Ground(previous) => {
+                        key_equal(premise.demand, demand.converse_at(body))
+                            && value_equal(RowValue::Ground((previous.1, previous.0)), fact.value)
+                    }
+                    RowValue::Span(_) => false,
+                },
                 Instruction::Call { definition } => match input.bodies.get(definition) {
                     Some(&body) => {
-                        key_equal(premise.demand, demand.at(body)) && equal(premise.pair, fact.pair)
+                        key_equal(premise.demand, demand.at(body))
+                            && value_equal(premise.value, fact.value)
                     }
                     None => false,
                 },
@@ -287,18 +423,25 @@ fn derived(scope: Scope<'_>, facts: &[Fact], index: usize, fact: Fact) -> bool {
             let Some(right) = earlier(facts, index, right_id) else {
                 return false;
             };
+            let (Some(first), Some(second), Some(pair)) = (
+                left.value.ground(),
+                right.value.ground(),
+                fact.value.ground(),
+            ) else {
+                return false;
+            };
             match instruction {
                 Instruction::And { left: a, right: b } => {
                     key_equal(left.demand, demand.at(a))
                         && key_equal(right.demand, demand.at(b))
-                        && equal(left.pair, fact.pair)
-                        && equal(right.pair, fact.pair)
+                        && equal(first, pair)
+                        && equal(second, pair)
                 }
                 Instruction::Seq { left: a, right: b } => {
                     left.demand.instruction == a
                         && right.demand.instruction == b
-                        && left.pair.1 == right.pair.0
-                        && equal((left.pair.0, right.pair.1), fact.pair)
+                        && first.1 == second.0
+                        && equal((first.0, second.1), pair)
                 }
                 _ => false,
             }
@@ -310,12 +453,36 @@ fn less(left: Pair, right: Pair) -> bool {
     left.0 < right.0 || (left.0 == right.0 && left.1 < right.1)
 }
 
-fn lower_bound(rows: &[Row], pair: Pair) -> usize {
+fn value_less(left: RowValue, right: RowValue) -> bool {
+    match (left, right) {
+        (RowValue::Ground(a), RowValue::Ground(b)) => less(a, b),
+        (RowValue::Ground(_), RowValue::Span(_)) => true,
+        (RowValue::Span(a), RowValue::Span(b)) => a < b,
+        (RowValue::Span(_), RowValue::Ground(_)) => false,
+    }
+}
+
+fn value_equal(left: RowValue, right: RowValue) -> bool {
+    match (left, right) {
+        (RowValue::Ground(a), RowValue::Ground(b)) => equal(a, b),
+        (RowValue::Span(a), RowValue::Span(b)) => a == b,
+        _ => false,
+    }
+}
+
+fn accepts_value(demand: DemandKey, value: RowValue) -> bool {
+    match value {
+        RowValue::Ground(pair) => demand.accepts(pair),
+        RowValue::Span(_) => demand.left.is_none() && demand.right.is_none(),
+    }
+}
+
+fn lower_bound(rows: &[Row], value: RowValue) -> usize {
     let mut first = 0;
     let mut end = rows.len();
     while first < end {
         let middle = first + (end - first) / 2;
-        if less(rows[middle].pair, pair) {
+        if value_less(rows[middle].value, value) {
             first = middle + 1;
         } else {
             end = middle;
@@ -324,11 +491,19 @@ fn lower_bound(rows: &[Row], pair: Pair) -> usize {
     first
 }
 
-pub(crate) fn contains(rows: &[Row], pair: Pair) -> bool {
-    match rows.get(lower_bound(rows, pair)) {
-        Some(row) => equal(row.pair, pair),
+fn contains_value(rows: &[Row], value: RowValue) -> bool {
+    match rows.get(lower_bound(rows, value)) {
+        Some(row) => value_equal(row.value, value),
         None => false,
     }
+}
+
+pub(crate) fn contains(rows: &[Row], pair: Pair) -> bool {
+    contains_value(rows, RowValue::Ground(pair))
+}
+
+pub(crate) fn first_span(rows: &[Row]) -> usize {
+    lower_bound(rows, RowValue::Span(0))
 }
 
 fn find_demand(demands: &[DemandRows], demand: DemandKey) -> Option<usize> {
@@ -395,6 +570,15 @@ fn begin_closure(scope: Scope<'_>, snapshot: &TableClaim, demand: usize) -> Chec
         Instruction::Span { .. } => match restricted_seed(scope, key) {
             Seed::Pair(a, b) if contains(&entry.rows, (a, b)) => CheckState::Closure(demand + 1),
             Seed::Empty => CheckState::Closure(demand + 1),
+            Seed::Unsupported if entry.demand.left.is_none() && entry.demand.right.is_none() => {
+                match entry.rows.get(0) {
+                    Some(Row {
+                        value: RowValue::Span(_),
+                        ..
+                    }) => CheckState::Closure(demand + 1),
+                    _ => CheckState::Rejected,
+                }
+            }
             _ => CheckState::Rejected,
         },
         Instruction::Conv { body } => begin_copy(snapshot, demand, key.converse_at(body), true),
@@ -482,14 +666,14 @@ fn check_row(scope: Scope<'_>, snapshot: &TableClaim, demand: usize, index: usiz
     let Some(fact) = snapshot.facts.get(row.fact) else {
         return CheckState::Rejected;
     };
-    if !key_equal(fact.demand, entry.demand) || !equal(row.pair, fact.pair) {
+    if !key_equal(fact.demand, entry.demand) || !value_equal(row.value, fact.value) {
         return CheckState::Rejected;
     }
-    if !entry.demand.accepts(row.pair) {
+    if !accepts_value(entry.demand, row.value) {
         return CheckState::Rejected;
     }
     if index > 0 {
-        if !less(entry.rows[index - 1].pair, row.pair) {
+        if !value_less(entry.rows[index - 1].value, row.value) {
             return CheckState::Rejected;
         }
     }
@@ -516,13 +700,15 @@ fn check_copy(
             None => CheckState::Closure(demand + 1),
         };
     };
-    let (left, right) = input.pair;
-    let pair = if converse {
-        (right, left)
+    let value = if converse {
+        match input.value {
+            RowValue::Ground((left, right)) => RowValue::Ground((right, left)),
+            RowValue::Span(_) => return CheckState::Rejected,
+        }
     } else {
-        (left, right)
+        input.value
     };
-    if !contains(&snapshot.demands[demand].rows, pair) {
+    if !contains_value(&snapshot.demands[demand].rows, value) {
         return CheckState::Rejected;
     }
     CheckState::Copy {
@@ -544,8 +730,15 @@ fn check_meet(
     let Some(input) = snapshot.demands[first].rows.get(row) else {
         return CheckState::Closure(demand + 1);
     };
-    if contains(&snapshot.demands[second].rows, input.pair) {
-        if !contains(&snapshot.demands[demand].rows, input.pair) {
+    let Some(pair) = input.value.ground() else {
+        return CheckState::Rejected;
+    };
+    let peers = &snapshot.demands[second].rows;
+    if first_span(peers) != peers.len() {
+        return CheckState::Rejected;
+    }
+    if contains(peers, pair) {
+        if !contains(&snapshot.demands[demand].rows, pair) {
             return CheckState::Rejected;
         }
     }
@@ -569,11 +762,14 @@ fn check_join(
     let Some(&input) = snapshot.demands[outer].rows.get(row) else {
         return CheckState::Closure(demand + 1);
     };
+    let Some(outer_pair) = input.value.ground() else {
+        return CheckState::Rejected;
+    };
     let (source, position) = match bucket {
         None => {
             let key = snapshot.demands[demand]
                 .demand
-                .sequence_follow(inner, input.pair, reverse);
+                .sequence_follow(inner, outer_pair, reverse);
             let Some(source) = find_demand(&snapshot.demands, key) else {
                 return CheckState::Rejected;
             };
@@ -582,7 +778,10 @@ fn check_join(
         Some(location) => location,
     };
     if let Some(candidate) = snapshot.demands[source].rows.get(position) {
-        let pair = sequence_pair(input.pair, candidate.pair, reverse);
+        let Some(inner_pair) = candidate.value.ground() else {
+            return CheckState::Rejected;
+        };
+        let pair = sequence_pair(outer_pair, inner_pair, reverse);
         if !contains(&snapshot.demands[demand].rows, pair) {
             return CheckState::Rejected;
         }
@@ -613,9 +812,76 @@ pub(crate) fn check_step(scope: Scope<'_>, snapshot: &TableClaim, state: CheckSt
             Some(&fact) if derived(scope, &snapshot.facts, index, fact) => {
                 CheckState::Fact(index + 1)
             }
+            Some(&Fact {
+                demand,
+                value: RowValue::Span(span),
+                reason: Reason::Leaf,
+            }) if demand.left.is_none() && demand.right.is_none() => {
+                match SpanWork::source(scope.input, demand.instruction, 0) {
+                    Some(work) => CheckState::Seed {
+                        index,
+                        span,
+                        work,
+                        scratch: TableArena {
+                            nodes: Vec::new(),
+                            guards: Vec::new(),
+                            spans: Vec::new(),
+                        },
+                    },
+                    None => CheckState::Rejected,
+                }
+            }
             Some(_) => CheckState::Rejected,
             None => CheckState::Row(0, 0),
         },
+        CheckState::Seed {
+            index,
+            span,
+            work,
+            mut scratch,
+        } => {
+            let Some(arena) = &snapshot.arena else {
+                return CheckState::Rejected;
+            };
+            let Some(&expected) = arena.spans.get(span) else {
+                return CheckState::Rejected;
+            };
+            match work.step(scope.input, &mut scratch.nodes, &mut scratch.guards) {
+                SpanWorkStep::Pending(work) => CheckState::Seed {
+                    index,
+                    span,
+                    work,
+                    scratch,
+                },
+                SpanWorkStep::Ready(row) => match CompareSpan::new(row, expected) {
+                    Some(comparison) => CheckState::CompareSeed {
+                        index,
+                        comparison,
+                        scratch,
+                    },
+                    None => CheckState::Rejected,
+                },
+                _ => CheckState::Rejected,
+            }
+        }
+        CheckState::CompareSeed {
+            index,
+            mut comparison,
+            scratch,
+        } => {
+            let Some(arena) = &snapshot.arena else {
+                return CheckState::Rejected;
+            };
+            match comparison.step(&scratch, arena) {
+                CompareSpanStep::Pending => CheckState::CompareSeed {
+                    index,
+                    comparison,
+                    scratch,
+                },
+                CompareSpanStep::Equal => CheckState::Fact(index + 1),
+                CompareSpanStep::Different => CheckState::Rejected,
+            }
+        }
         CheckState::Row(demand, row) => check_row(scope, snapshot, demand, row),
         CheckState::RowsDone => CheckState::Closure(0),
         CheckState::Closure(demand) => begin_closure(scope, snapshot, demand),
@@ -649,7 +915,7 @@ pub(crate) fn row_at(snapshot: &TableClaim, demand: usize, index: usize) -> Opti
         return None;
     };
     match rows.get(index) {
-        Some(entry) => Some(entry.pair),
+        Some(entry) => entry.value.ground(),
         None => None,
     }
 }

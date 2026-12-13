@@ -560,7 +560,8 @@ pub(crate) fn contains(
 pub(crate) fn contains_generated(
     scope: Scope<'_>,
     nodes: &[Node],
-    arena: &crate::family_spans::SpanArena,
+    patterns: &[Node],
+    guards: &[usize],
     row: crate::machine::Row,
     left: Port,
     right: Port,
@@ -568,7 +569,7 @@ pub(crate) fn contains_generated(
 ) -> Option<bool> {
     let mut bindings = Vec::new();
     bindings.push(Binding::empty());
-    let pattern = PatternArena::Generated(&arena.nodes);
+    let pattern = PatternArena::Generated(patterns);
     match match_ports(
         scope.input,
         nodes,
@@ -583,7 +584,7 @@ pub(crate) fn contains_generated(
             scope.automaton,
             nodes,
             pattern,
-            &arena.guards,
+            guards,
             Window {
                 first: row.first_guard,
                 end: row.end_guard,

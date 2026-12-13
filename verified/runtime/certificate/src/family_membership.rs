@@ -7,7 +7,7 @@ use crate::recurrence::{self, Arena, Membership, RecurrenceClaim};
 use crate::source::{APPLICATION, SYMBOL};
 use crate::source_index;
 use crate::span_match;
-use crate::table;
+use crate::table::{self, RowValue};
 use rwlog_graph::lowering::{stack_pop, stack_push, Stack};
 use rwlog_term::{read, Head, Node, View};
 
@@ -215,6 +215,60 @@ fn ground_table(
     Some(table::contains(rows, (left, right)))
 }
 
+fn table_member(
+    scope: Scope<'_>,
+    claim: &FamilyClaim,
+    nodes: &[Node],
+    demand: Demand,
+    address: usize,
+    cache: &mut Vec<Resolution>,
+    fuel: &mut usize,
+) -> Option<bool> {
+    match ground_table(scope.input, claim, nodes, demand, address, cache, fuel) {
+        Some(true) => return Some(true),
+        Some(false) => (),
+        None => return None,
+    }
+    let Some(snapshot) = &claim.table else {
+        return Some(false);
+    };
+    let Some(rows) = table::rows(snapshot, address) else {
+        return Some(false);
+    };
+    let mut at = table::first_span(rows);
+    let mut unknown = false;
+    loop {
+        let Some(entry) = rows.get(at) else {
+            return if unknown { None } else { Some(false) };
+        };
+        let Some(remaining) = fuel.checked_sub(1) else {
+            return None;
+        };
+        *fuel = remaining;
+        let (RowValue::Span(id), Some(arena)) = (entry.value, &snapshot.arena) else {
+            return None;
+        };
+        let Some(&row) = arena.spans.get(id) else {
+            return None;
+        };
+        match span_match::contains_generated(
+            scope,
+            nodes,
+            &arena.nodes,
+            &arena.guards,
+            row,
+            demand.left,
+            demand.right,
+            fuel,
+        ) {
+            Some(true) => return Some(true),
+            Some(false) => (),
+            None => unknown = true,
+        }
+        at += 1;
+    }
+}
+
 fn nested(parent: Demand, child: FamilyId, left: Port, right: Port) -> Option<Demand> {
     if child.0 < parent.family.0 {
         Some(Demand {
@@ -260,7 +314,7 @@ fn step(
             Step::Value(atoms_equal(found_left, a) && atoms_equal(found_right, b))
         }
         FamilyNode::Table(address) => {
-            let Some(value) = ground_table(input, claim, nodes, demand, address, cache, fuel)
+            let Some(value) = table_member(scope, claim, nodes, demand, address, cache, fuel)
             else {
                 return None;
             };
@@ -305,9 +359,16 @@ fn step(
             let Some(row) = arena.row(demand.family) else {
                 return None;
             };
-            let Some(value) =
-                span_match::contains_generated(scope, nodes, arena, row, left, right, fuel)
-            else {
+            let Some(value) = span_match::contains_generated(
+                scope,
+                nodes,
+                &arena.nodes,
+                &arena.guards,
+                row,
+                left,
+                right,
+                fuel,
+            ) else {
                 return None;
             };
             Step::Value(value)

@@ -44,8 +44,12 @@ remaining backend capabilities are tracked below.
 - [x] Compile span-valued circuit entries in a resumable shared DAG arena.
   Use the protected binding kernel for composition and intersection, and
   verify the generated endpoints and residual guards against the source.
+- [x] Keep ground pairs and scoped DAG spans in the same resumable table
+  checker. Verify symbolic sources and recursive delivery through calls
+  and unions, including borrowed span readout and guarded membership.
 - [ ] Extend incremental tabling to recursive symbolic families with
-  constructor-indexed and endpoint-restricted demands.
+  constructor-indexed and endpoint-restricted demands. Check symbolic
+  converse, meet, and composition when deriving rows and closing demands.
 - [x] Resume demand discovery, indexed delivery and table export across
   public advances. Resume fact, row, and closure checks over each late offer
   on the bound source before it can affect publication or completion.

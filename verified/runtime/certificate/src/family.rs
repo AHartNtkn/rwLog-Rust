@@ -300,7 +300,6 @@ fn entry_valid(scope: Scope<'_>, claim: &FamilyClaim, index: usize, entry: Claim
     }
 }
 
-#[derive(Clone, Copy)]
 pub(crate) enum CheckState {
     Table,
     TableProgress(table::CheckState),

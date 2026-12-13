@@ -51,7 +51,7 @@ def pairs (tape : source.SourceTape) (M : Interp) (spell : Nat → Sym) (decode 
     | .Recurrence claim zero => recurrenceAt (decode zero.val) (spell claim.successor.val)
     | .Table demand =>
       match snapshot with
-      | some rows => TableCertificate.unbound_pairs decode rows demand
+      | some rows => TableCertificate.unbound_pairs spell M decode rows demand
       | none => ∅
     | .Union left right =>
       if left.val < index ∧ right.val < index then
@@ -539,7 +539,8 @@ private theorem empty_accepted {tape : source.SourceTape} {M : Interp}
       | some rows =>
         have empty : rows.val = [] := by
           simpa [selected, core.slice.Slice.is_empty] using checked
-        simp [node, TableCertificate.unbound_pairs, TableCertificate.pairs, selected, TableCertificate.decodedRows, TableScan.Has, empty]
+        simp [node, TableCertificate.unbound_pairs, TableCertificate.pairs, selected,
+          TableCertificate.relationRows, TableScan.HasValue, empty]
   | Alias child | Converse child =>
     by_cases earlier : child < index
     · simp only [family.node_empty, node, earlier, ite_true, read_vec, bind_ok] at checked
@@ -937,6 +938,20 @@ theorem table_source {scope : ground.Scope} {claim : family.FamilyClaim} {id dem
       | none => simp [stored] at checked
       | some rows => exact ⟨snapshot, rows, rfl,
           (TableScan.rows_eval _ _).trans (congrArg Result.ok stored)⟩
+    · simp at checked
+
+theorem table_address {scope : ground.Scope} {claim : family.FamilyClaim} {id demand : Usize}
+    {entry : family.ClaimEntry} (accepted : CheckedPrefix scope claim .Accepted)
+    (found : claim.entries.val[id.val]? = some entry) (node : entry.node = .Table demand) :
+    demand = entry.instruction := by
+  have checked := (entry_receipts (checked_source_entry accepted found)).1
+  simp only [family.source_valid, node, read_vec, bind_ok] at checked
+  cases held : claim.table with
+  | none => simp [held] at checked
+  | some snapshot =>
+    simp only [held] at checked
+    split at checked
+    · assumption
     · simp at checked
 
 theorem span_source {scope : ground.Scope} {claim : family.FamilyClaim} {id address : Usize}

@@ -654,7 +654,7 @@ theorem read_table_pair {state : query.Query} {exact : query.PublishedFamily}
     (bound : id.val < state.protected.reference.input.instructions.val.length)
     (entryAt : claim.entries.val[id.val]? = some entry) (node : entry.node = .Table demand)
     (tableAt : claim.table = some snapshot) (found : TableScan.selected snapshot (TableScan.unbound demand) = some rows)
-    (read : rows.val[index.val]? = some row) : state.ground_pair id index = .ok (some row.pair) := by
+    (read : rows.val[index.val]? = some row) : state.ground_pair id index = row.value.ground := by
   simp [query.Query.ground_pair, exact_family_at published stored bound, family.ground_pair,
     TableScan.read_vec, entryAt, node, tableAt, TableScan.row_at found read]
 

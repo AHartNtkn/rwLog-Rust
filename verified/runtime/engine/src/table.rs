@@ -1,12 +1,15 @@
-//! Resumable delta propagation over keyed ground-term demands.
+//! Resumable delta propagation over keyed relational demands.
 
+use rwlog_certificate::family_spans::{SpanWork, SpanWorkStep};
 use rwlog_certificate::ground::{Scope, Seed};
+use rwlog_certificate::machine::{Input, Row as SpanRow};
 use rwlog_certificate::source::Instruction;
 use rwlog_certificate::table::{
-    restricted_seed, sequence_pair, sequence_reverse, DemandKey, DemandRows, Fact, Pair, Reason,
-    Row, TableClaim,
+    restricted_seed, sequence_pair, sequence_reverse, DemandKey, DemandRows, Fact, Reason, Row,
+    RowValue, TableArena, TableClaim,
 };
-use std::collections::{btree_map::Entry, BTreeMap, VecDeque};
+use rwlog_term::Node;
+use std::collections::{btree_map::Entry, BTreeMap, HashMap, VecDeque};
 use std::ops::Bound::{Excluded, Unbounded};
 
 // Small queries normally reach exact closure before a preview pays for itself.
@@ -14,7 +17,7 @@ const FIRST_PREVIEW_FACTS: usize = 128;
 
 #[derive(Default)]
 struct Demand {
-    facts: BTreeMap<Pair, usize>,
+    facts: BTreeMap<RowValue, usize>,
     order: Vec<usize>,
     consumers: Vec<Consumer>,
 }
@@ -46,6 +49,18 @@ enum Route {
 
 enum Work {
     Open(DemandKey),
+    Span {
+        demand: DemandKey,
+        work: SpanWork,
+        reason: Reason,
+    },
+    InternSpan {
+        demand: DemandKey,
+        row: SpanRow,
+        reason: Reason,
+        next_guard: usize,
+        guard_prefix: usize,
+    },
     Deliver {
         fact: usize,
         next: usize,
@@ -88,10 +103,84 @@ pub(crate) enum Progress {
     Blocked(Option<TableExport>),
 }
 
+#[derive(Eq, Hash, PartialEq)]
+struct SpanIdentity {
+    left: usize,
+    right: usize,
+    guards: usize,
+    width: usize,
+    visible_width: usize,
+}
+
+struct SpanStore {
+    arena: TableArena,
+    by_span: HashMap<SpanIdentity, usize>,
+    by_guard_prefix: HashMap<(usize, usize), usize>,
+    by_term: HashMap<Node, usize>,
+    shapes: Vec<usize>,
+}
+
+impl SpanStore {
+    fn new() -> Self {
+        Self {
+            arena: TableArena {
+                nodes: Vec::new(),
+                guards: Vec::new(),
+                spans: Vec::new(),
+            },
+            by_span: HashMap::new(),
+            by_guard_prefix: HashMap::new(),
+            by_term: HashMap::new(),
+            shapes: Vec::new(),
+        }
+    }
+
+    fn step(&mut self, input: &Input, work: SpanWork) -> SpanWorkStep {
+        let result = work.step(input, &mut self.arena.nodes, &mut self.arena.guards);
+        self.index_new_node();
+        result
+    }
+
+    fn index_new_node(&mut self) {
+        if let Some(&node) = self.arena.nodes.get(self.shapes.len()) {
+            let descriptor = match node {
+                Node::App(a, b) => Node::App(self.shapes[a], self.shapes[b]),
+                childless => childless,
+            };
+            let next = self.by_term.len();
+            let identity = *self.by_term.entry(descriptor).or_insert(next);
+            self.shapes.push(identity);
+        }
+    }
+
+    fn extend_guard_prefix(&mut self, prefix: usize, index: usize) -> Option<usize> {
+        let shape = self.shapes[*self.arena.guards.get(index)?];
+        let next = self.by_guard_prefix.len().checked_add(1)?;
+        Some(*self.by_guard_prefix.entry((prefix, shape)).or_insert(next))
+    }
+
+    fn store(&mut self, row: SpanRow, guards: usize) -> RowValue {
+        let identity = SpanIdentity {
+            left: self.shapes[row.left],
+            right: self.shapes[row.right],
+            guards,
+            width: row.width,
+            visible_width: row.visible_width,
+        };
+        let next = self.arena.spans.len();
+        let stored = *self.by_span.entry(identity).or_insert_with(|| {
+            self.arena.spans.push(row);
+            next
+        });
+        RowValue::Span(stored)
+    }
+}
+
 pub(crate) struct Saturation {
     closed: BTreeMap<DemandKey, Demand>,
     facts: Vec<Fact>,
     current: Option<Request>,
+    spans: SpanStore,
 }
 
 impl Saturation {
@@ -100,6 +189,7 @@ impl Saturation {
             closed: BTreeMap::new(),
             facts: Vec::new(),
             current: None,
+            spans: SpanStore::new(),
         }
     }
 
@@ -139,7 +229,7 @@ impl Saturation {
         let mut request = self.current.take()?;
         if let Some(preview) = &mut request.preview {
             let rows = &request.opened.get(&preview.root)?.facts;
-            let progress = match preview.tick(&self.facts, rows) {
+            let progress = match preview.tick(&self.facts, rows, &self.spans.arena) {
                 Some(snapshot) => {
                     request.offered_facts = preview.fact_end;
                     request.preview = None;
@@ -193,9 +283,14 @@ impl Saturation {
             root,
             first_new_fact: request.offered_facts,
             fact_end,
-            last_pair: None,
+            last_value: None,
             facts: Vec::with_capacity(fact_end),
             rows: Vec::with_capacity(new_rows),
+            arena: TableArena {
+                nodes: Vec::new(),
+                guards: Vec::new(),
+                spans: Vec::new(),
+            },
         })
     }
 
@@ -217,6 +312,7 @@ impl Saturation {
             current: Some((root, table.facts.into_iter(), Vec::new())),
             finished: Vec::new(),
             first_new_fact: request.offered_facts,
+            arena: Some(std::mem::replace(&mut self.spans, SpanStore::new()).arena),
         })
     }
 
@@ -224,11 +320,11 @@ impl Saturation {
         &mut self,
         request: &mut Request,
         demand: DemandKey,
-        pair: Pair,
+        value: RowValue,
         reason: Reason,
     ) -> Option<()> {
         let table = request.opened.get_mut(&demand)?;
-        let Entry::Vacant(slot) = table.facts.entry(pair) else {
+        let Entry::Vacant(slot) = table.facts.entry(value) else {
             return Some(());
         };
         let fact = self.facts.len();
@@ -236,7 +332,7 @@ impl Saturation {
         table.order.push(fact);
         self.facts.push(Fact {
             demand,
-            pair,
+            value,
             reason,
         });
         let end = table.consumers.len();
@@ -279,9 +375,21 @@ impl Saturation {
             Instruction::Zero => (),
             Instruction::Span { .. } => match restricted_seed(scope, key) {
                 Seed::Pair(left, right) => {
-                    self.insert(request, key, (left, right), Reason::Leaf)?
+                    self.insert(request, key, RowValue::Ground((left, right)), Reason::Leaf)?
                 }
                 Seed::Empty => (),
+                Seed::Unsupported if key.left.is_none() && key.right.is_none() => {
+                    let work = SpanWork::source(
+                        scope.input,
+                        key.instruction,
+                        self.spans.arena.guards.len(),
+                    )?;
+                    request.work.push_front(Work::Span {
+                        demand: key,
+                        work,
+                        reason: Reason::Leaf,
+                    });
+                }
                 Seed::Unsupported => request.blocked = true,
             },
             Instruction::Call { definition } => {
@@ -344,6 +452,55 @@ impl Saturation {
     fn service(&mut self, request: &mut Request, scope: Scope<'_>, work: Work) -> Option<()> {
         match work {
             Work::Open(key) => self.open(request, scope, key),
+            Work::Span {
+                demand,
+                work,
+                reason,
+            } => {
+                let result = self.spans.step(scope.input, work);
+                match result {
+                    // Readback writes a contiguous guard window in the shared arena.
+                    SpanWorkStep::Pending(work) => request.work.push_front(Work::Span {
+                        demand,
+                        work,
+                        reason,
+                    }),
+                    SpanWorkStep::Ready(row) => request.work.push_back(Work::InternSpan {
+                        demand,
+                        row,
+                        reason,
+                        next_guard: row.first_guard,
+                        guard_prefix: 0,
+                    }),
+                    SpanWorkStep::Empty => (),
+                    SpanWorkStep::Unavailable | SpanWorkStep::DiscardReadback => {
+                        request.blocked = true
+                    }
+                }
+                Some(())
+            }
+            Work::InternSpan {
+                demand,
+                row,
+                reason,
+                next_guard,
+                guard_prefix,
+            } => {
+                if next_guard == row.end_guard {
+                    let value = self.spans.store(row, guard_prefix);
+                    self.insert(request, demand, value, reason)
+                } else {
+                    let guard_prefix = self.spans.extend_guard_prefix(guard_prefix, next_guard)?;
+                    request.work.push_back(Work::InternSpan {
+                        demand,
+                        row,
+                        reason,
+                        next_guard: next_guard + 1,
+                        guard_prefix,
+                    });
+                    Some(())
+                }
+            }
             Work::Deliver { fact, next, end } => {
                 let source = self.facts.get(fact)?.demand;
                 let consumer = *request.opened.get(&source)?.consumers.get(next)?;
@@ -381,29 +538,43 @@ impl Saturation {
         let demand = consumer.demand;
         match consumer.route {
             Route::Copy { converse } => {
-                let (left, right) = fact.pair;
-                let pair = if converse {
-                    (right, left)
+                let value = if converse {
+                    let Some((left, right)) = fact.value.ground() else {
+                        request.blocked = true;
+                        return Some(());
+                    };
+                    RowValue::Ground((right, left))
                 } else {
-                    (left, right)
+                    fact.value
                 };
-                self.insert(request, demand, pair, Reason::One(id))
+                self.insert(request, demand, value, Reason::One(id))
             }
             Route::Meet {
                 opposite,
                 from_right,
             } => {
-                if let Some(&other) = self.read_table(request, opposite)?.facts.get(&fact.pair) {
-                    // Deliver the match from its newer premise.
-                    if other <= id {
-                        let (left, right) = if from_right { (other, id) } else { (id, other) };
-                        self.insert(request, demand, fact.pair, Reason::Both(left, right))?;
-                    }
+                if fact.value.ground().is_none() {
+                    request.blocked = true;
+                    return Some(());
+                }
+                let peers = self.read_table(request, opposite)?;
+                if let Some(other) = peers
+                    .facts
+                    .get(&fact.value)
+                    .copied()
+                    .filter(|&other| other <= id)
+                {
+                    let (left, right) = if from_right { (other, id) } else { (id, other) };
+                    self.insert(request, demand, fact.value, Reason::Both(left, right))?;
                 }
                 Some(())
             }
             Route::SequenceOuter { inner, reverse } => {
-                let source = demand.sequence_follow(inner, fact.pair, reverse);
+                let Some(pair) = fact.value.ground() else {
+                    request.blocked = true;
+                    return Some(());
+                };
+                let source = demand.sequence_follow(inner, pair, reverse);
                 self.subscribe(
                     request,
                     source,
@@ -421,13 +592,26 @@ impl Saturation {
                 outer_fact,
                 reverse,
             } => {
-                let pair = sequence_pair(self.facts.get(outer_fact)?.pair, fact.pair, reverse);
+                let Some(first) = self.facts.get(outer_fact)?.value.ground() else {
+                    request.blocked = true;
+                    return Some(());
+                };
+                let Some(second) = fact.value.ground() else {
+                    request.blocked = true;
+                    return Some(());
+                };
                 let (left, right) = if reverse {
                     (id, outer_fact)
                 } else {
                     (outer_fact, id)
                 };
-                self.insert(request, demand, pair, Reason::Both(left, right))
+                let pair = sequence_pair(first, second, reverse);
+                self.insert(
+                    request,
+                    demand,
+                    RowValue::Ground(pair),
+                    Reason::Both(left, right),
+                )
             }
         }
     }
@@ -439,6 +623,7 @@ impl Saturation {
             current: None,
             finished: Vec::new(),
             first_new_fact: 0,
+            arena: Some(self.spans.arena),
         }
     }
 }
@@ -448,26 +633,44 @@ struct Preview {
     root: DemandKey,
     first_new_fact: usize,
     fact_end: usize,
-    last_pair: Option<Pair>,
+    last_value: Option<RowValue>,
     facts: Vec<Fact>,
     rows: Vec<Row>,
+    arena: TableArena,
 }
 
 impl Preview {
-    fn tick(&mut self, facts: &[Fact], rows: &BTreeMap<Pair, usize>) -> Option<TableClaim> {
+    fn tick(
+        &mut self,
+        facts: &[Fact],
+        rows: &BTreeMap<RowValue, usize>,
+        arena: &TableArena,
+    ) -> Option<TableClaim> {
         if self.facts.len() < self.fact_end {
             self.facts.push(facts[self.facts.len()]);
             return None;
         }
-        let next = match self.last_pair {
-            Some(pair) => rows.range((Excluded(pair), Unbounded)).next(),
+        if let Some(&node) = arena.nodes.get(self.arena.nodes.len()) {
+            self.arena.nodes.push(node);
+            return None;
+        }
+        if let Some(&guard) = arena.guards.get(self.arena.guards.len()) {
+            self.arena.guards.push(guard);
+            return None;
+        }
+        if let Some(&span) = arena.spans.get(self.arena.spans.len()) {
+            self.arena.spans.push(span);
+            return None;
+        }
+        let next = match self.last_value {
+            Some(value) => rows.range((Excluded(value), Unbounded)).next(),
             None => rows.first_key_value(),
         };
         match next {
-            Some((&pair, &fact)) => {
-                self.last_pair = Some(pair);
+            Some((&value, &fact)) => {
+                self.last_value = Some(value);
                 if fact >= self.first_new_fact {
-                    self.rows.push(Row { pair, fact });
+                    self.rows.push(Row { value, fact });
                 }
                 None
             }
@@ -477,12 +680,17 @@ impl Preview {
                     demand: self.root,
                     rows: std::mem::take(&mut self.rows),
                 }],
+                arena: Some(TableArena {
+                    nodes: std::mem::take(&mut self.arena.nodes),
+                    guards: std::mem::take(&mut self.arena.guards),
+                    spans: std::mem::take(&mut self.arena.spans),
+                }),
             }),
         }
     }
 }
 
-type OrderedRows = std::collections::btree_map::IntoIter<Pair, usize>;
+type OrderedRows = std::collections::btree_map::IntoIter<RowValue, usize>;
 
 pub(crate) struct TableExport {
     demands: std::collections::btree_map::IntoIter<DemandKey, Demand>,
@@ -490,14 +698,15 @@ pub(crate) struct TableExport {
     current: Option<(DemandKey, OrderedRows, Vec<Row>)>,
     finished: Vec<DemandRows>,
     first_new_fact: usize,
+    arena: Option<TableArena>,
 }
 
 impl TableExport {
     pub(crate) fn tick(&mut self) -> Option<TableClaim> {
         if let Some((demand, source, rows)) = &mut self.current {
-            if let Some((pair, fact)) = source.next() {
+            if let Some((value, fact)) = source.next() {
                 if fact >= self.first_new_fact {
-                    rows.push(Row { pair, fact });
+                    rows.push(Row { value, fact });
                 }
             } else {
                 self.finished.push(DemandRows {
@@ -516,6 +725,7 @@ impl TableExport {
             None => Some(TableClaim {
                 facts: std::mem::take(&mut self.facts),
                 demands: std::mem::take(&mut self.finished),
+                arena: self.arena.take(),
             }),
         }
     }

@@ -15,7 +15,8 @@ def Plan (claim : family.FamilyClaim) (sizes : Slice Cardinality) (count : U128)
     family.FamilyNode → Prop
   | .Pair _ _ => count.val = 1
   | .Table demand => ∃ snapshot rows, claim.table = some snapshot ∧
-      table.rows snapshot demand = .ok (some rows) ∧ rows.val.length = count.val
+      table.rows snapshot demand = .ok (some rows) ∧
+      table.first_span rows = .ok rows.len ∧ rows.val.length = count.val
   | .Alias child | .Converse child => FiniteAt sizes child count
   | .Meet left right => left = right ∧ FiniteAt sizes left count
   | .Union left right =>
@@ -160,29 +161,11 @@ theorem positive_of_ok {claim : family.FamilyClaim} {sizes : Slice Cardinality}
     rfl
   case Span _ | Recurrence _ _ => cases Result.ok_injective ran
   case Table demand =>
-    simp only [family_cardinality.size_at] at ran
-    cases stored : claim.table with
-    | none =>
-      rw [stored] at ran
-      cases Result.ok_injective ran
-    | some snapshot =>
-      rw [stored] at ran
-      obtain ⟨selected, queried, counted⟩ := returnedBind ran
-      cases selected with
-      | none => cases Result.ok_injective counted
-      | some rows =>
-        obtain ⟨physical, widened, returned⟩ := returnedBind counted
-        have same := Cardinality.Finite.inj (Result.ok_injective returned)
-        have fit : rows.len.val ≤ UScalar.max .U128 := by
-          have maxWide : Usize.max ≤ U128.max := by
-            rcases Usize.bounds_eq with bound | bound <;>
-              simp [bound, U32.max_eq, U64.max_eq, U128.max_eq]
-          rw [show UScalar.max .U128 = U128.max by simp [U128.max, U128.numBits]]
-          exact (by scalar_tac : rows.len.val ≤ Usize.max).trans maxWide
-        have exactWidth := UScalar.cast_inBounds_spec .U128 rows.len fit
-        rw [widened, WP.spec_ok] at exactWidth
-        refine ⟨snapshot, rows, stored, queried, ?_⟩
-        rw [← same, exactWidth, Slice.len_val]
+    rcases FamilyCardinality.table_size_of_ok ran with impossible |
+      ⟨snapshot, rows, actual, stored, queried, cutAt, length, same⟩
+    · cases impossible
+    · obtain rfl := Cardinality.Finite.inj same
+      exact ⟨snapshot, rows, stored, queried, cutAt, length⟩
   case Alias child | Converse child =>
     simp only [family_cardinality.size_at, TableScan.read_slice, bind_ok] at ran
     cases read : sizes.val[child.val]? with

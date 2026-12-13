@@ -38,7 +38,7 @@ theorem At.guard {tape : source.SourceTape} {address : Usize} {raw : RawSpan} {w
   refine ⟨handle, ?_, typed⟩
   rwa [exactView.guards, List.getElem?_slice _ _ _ _ ⟨exactView.typed.window.2.1, before⟩]
 
-private theorem get_window (values : Slice Usize) (window : source.Window)
+theorem get_window (values : Slice Usize) (window : source.Window)
     (ordered : window.first.val ≤ window.end.val) (bounded : window.end.val ≤ values.val.length) :
     ∃ selected, core.slice.Slice.get (core.slice.index.SliceIndexRangeUsizeSlice Usize)
       values ⟨window.first, window.end⟩ = .ok (some selected) ∧
@@ -134,7 +134,11 @@ theorem read_arena_of_view {input : machine.Input} {claim : family.FamilyClaim}
     next => simp at read
     next snapshot =>
       obtain ⟨result, _, returned⟩ := SourceCertificate.returnedBind read
-      cases result <;> simp at returned
+      cases result with
+      | none => simp at returned
+      | some rows =>
+        simp only at returned
+        split at returned <;> cases Result.ok_injective returned
   all_goals
     simp only [family_view.read, stored] at read
     obtain ⟨result, called, returned⟩ := SourceCertificate.returnedBind read

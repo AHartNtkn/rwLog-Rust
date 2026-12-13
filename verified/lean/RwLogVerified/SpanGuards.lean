@@ -968,9 +968,9 @@ private theorem guards_loop_exact {pattern tape scope nodes spell key S σ env s
         obtain ⟨rfl, _, rfl⟩ := Prod.mk.inj (Result.ok_injective rest).symm
         exact ⟨Nat.le_refl _, trivial⟩
 
-/-- A returned Boolean is exact for every assignment extending the bindings. -/
-theorem window_exact {pattern tape scope nodes spell key S σ env handles}
-    {bindings after : Vec Binding} {fuel remaining : Usize} {out : Bool}
+/-- A guard window respects its budget even if it cannot reach a decision. -/
+theorem window_observation {pattern tape scope nodes spell key S σ env handles}
+    {bindings after : Vec Binding} {fuel remaining : Usize} {result : Option Bool}
     {guards : List Pat} {window : source.Window}
     (known : GroundCertificate.ScopeAt tape scope spell key S)
     (automaton : GroundAutomaton.AutomatonAt tape scope.automaton spell S)
@@ -978,8 +978,9 @@ theorem window_exact {pattern tape scope nodes spell key S σ env handles}
     (bound : SpanBindings.At bindings env)
     (realizes : Realizes scope nodes spell key env σ)
     (ran : span_match.bound_guards scope.input scope.automaton nodes pattern handles window bindings fuel =
-      .ok (some out, after, remaining)) :
-    remaining.val ≤ fuel.val ∧ (out = true ↔ ∀ c ∈ guards, c.bind σ ∈ S.interp) := by
+      .ok (result, after, remaining)) :
+    remaining.val ≤ fuel.val ∧
+      ∀ out, result = some out → (out = true ↔ ∀ c ∈ guards, c.bind σ ∈ S.interp) := by
   obtain ⟨stateAt, model⟩ := automaton
   have width := typed.count
   have ordered : window.first.val ≤ window.end.val := by omega
@@ -988,6 +989,8 @@ theorem window_exact {pattern tape scope nodes spell key S σ env handles}
   rw [ite_eq_right (show ¬ handles.len < window.end from by exact Nat.not_lt_of_ge typed.bound)] at ran
   obtain ⟨used, exactAt⟩ := guards_loop_exact known model realizes bound typed (Nat.le_refl _) ran
   refine ⟨used, ?_⟩
+  intro out decided
+  subst result
   constructor
   · intro yes c member
     obtain ⟨j, stored⟩ := List.mem_iff_getElem?.mp member
@@ -1004,6 +1007,21 @@ theorem window_exact {pattern tape scope nodes spell key S σ env handles}
       apply fails
       intro pat read
       exact permitted pat (List.mem_of_getElem? read)
+
+/-- A returned Boolean is exact for every assignment extending the bindings. -/
+theorem window_exact {pattern tape scope nodes spell key S σ env handles}
+    {bindings after : Vec Binding} {fuel remaining : Usize} {out : Bool}
+    {guards : List Pat} {window : source.Window}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (automaton : GroundAutomaton.AutomatonAt tape scope.automaton spell S)
+    (typed : WindowAt pattern tape spell handles window guards)
+    (bound : SpanBindings.At bindings env)
+    (realizes : Realizes scope nodes spell key env σ)
+    (ran : span_match.bound_guards scope.input scope.automaton nodes pattern handles window bindings fuel =
+      .ok (some out, after, remaining)) :
+    remaining.val ≤ fuel.val ∧ (out = true ↔ ∀ c ∈ guards, c.bind σ ∈ S.interp) := by
+  obtain ⟨budget, decided⟩ := window_observation known automaton typed bound realizes ran
+  exact ⟨budget, decided out rfl⟩
 
 theorem guards_exact {tape scope nodes spell key S σ env}
     {bindings after : Vec Binding} {fuel remaining : Usize} {out : Bool}

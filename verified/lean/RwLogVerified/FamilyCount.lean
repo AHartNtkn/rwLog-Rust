@@ -1,5 +1,5 @@
 import RwLogVerified.FamilyCardinality
-import RwLogVerified.FamilyMembership
+import RwLogVerified.FamilyGate
 
 /-! Resumable cardinality and emptiness observations on the public family view. -/
 namespace RwLogVerified.FamilyCount

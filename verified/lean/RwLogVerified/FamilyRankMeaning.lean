@@ -16,9 +16,10 @@ def RankAt (key : Nat → GTerm) (snapshot : Option table.TableClaim)
     | .Empty | .Span _ | .Recurrence _ _ => False
     | .Pair left right => rank = 0 ∧ point = (key left.val, key right.val)
     | .Table address =>
-      ∃ table rows row, snapshot = some table ∧
+      ∃ table rows row pair, snapshot = some table ∧
         TableScan.selected table (TableScan.unbound address) = some rows ∧
-        rows.val[rank]? = some row ∧ TableCertificate.decode key row.pair = point
+        rows.val[rank]? = some row ∧ row.value = .Ground pair ∧
+        TableCertificate.decode key pair = point
     | .Alias child =>
       if child.val < index then RankAt key snapshot entries count child.val rank point else False
     | .Converse child =>
@@ -183,35 +184,41 @@ private theorem singleton_rank (value : GTerm × GTerm) :
   injective first second := first.1.trans second.1.symm
 
 private theorem table_rank {key : Nat → GTerm} {rows : Slice table.Row}
-    (distinct : Function.Injective key) (sorted : TableScan.Sorted rows.val) :
+    (distinct : Function.Injective key) (sorted : TableScan.Sorted rows.val)
+    (ground : TableScan.AllGround rows.val) :
     Enumerates (TableCertificate.decodedRows key rows) rows.val.length (fun rank point =>
-      ∃ row, rows.val[rank]? = some row ∧ TableCertificate.decode key row.pair = point) := by
+      ∃ row pair, rows.val[rank]? = some row ∧ row.value = .Ground pair ∧
+        TableCertificate.decode key pair = point) := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rintro _ _ ⟨row, stored, _⟩
+  · rintro _ _ ⟨row, pair, stored, _, _⟩
     exact (List.getElem?_eq_some_iff.mp stored).choose
-  · rintro _ _ ⟨row, stored, exactPair⟩
-    exact ⟨row.pair, ⟨row, List.mem_of_getElem? stored, rfl⟩, exactPair⟩
+  · rintro _ _ ⟨row, pair, stored, shape, exactPair⟩
+    exact ⟨pair, ⟨row, List.mem_of_getElem? stored, shape⟩, exactPair⟩
   · intro rank inside
-    let row := rows.val[rank]
-    exact ⟨TableCertificate.decode key row.pair, row, List.getElem?_eq_getElem inside, rfl⟩
-  · rintro _ ⟨_, ⟨row, retained, rfl⟩, exactPair⟩
+    have stored : rows.val[rank]? = some rows.val[rank] := List.getElem?_eq_getElem inside
+    obtain ⟨pair, shape⟩ := ground _ (List.mem_of_getElem? stored)
+    exact ⟨TableCertificate.decode key pair, _, pair, stored, shape, rfl⟩
+  · rintro _ ⟨pair, ⟨row, retained, shape⟩, exactPair⟩
     obtain ⟨rank, _, found⟩ := List.getElem_of_mem retained
-    exact ⟨rank, row, List.getElem?_eq_some_iff.mpr ⟨_, found⟩, exactPair⟩
-  · rintro _ _ _ ⟨a, first, left⟩ ⟨b, second, right⟩
+    exact ⟨rank, row, pair, List.getElem?_eq_some_iff.mpr ⟨_, found⟩, shape, exactPair⟩
+  · rintro _ _ _ ⟨a, p, first, shapeA, left⟩ ⟨b, q, second, shapeB, right⟩
     obtain rfl := Option.some.inj (first.symm.trans second)
+    obtain rfl := table.RowValue.Ground.inj (shapeA.symm.trans shapeB)
     exact left.symm.trans right
-  · rintro rank other _ ⟨a, first, left⟩ ⟨b, second, right⟩
+  · rintro rank other _ ⟨a, p, first, shapeA, left⟩ ⟨b, q, second, shapeB, right⟩
     obtain ⟨lo, hi⟩ := Prod.mk.inj (left.trans right.symm)
-    have same : a.pair = b.pair :=
+    have same : p = q :=
       Prod.ext (UScalar.eq_of_val_eq (distinct lo)) (UScalar.eq_of_val_eq (distinct hi))
+    have sameValue : a.value = b.value :=
+      shapeA.trans ((congrArg table.RowValue.Ground same).trans shapeB.symm)
     rcases lt_trichotomy rank other with earlier | equal | later
     · have ordered := TableScan.ordered sorted earlier first second
-      rw [same] at ordered
-      exact (TableScan.before_irrefl _ ordered).elim
+      rw [sameValue] at ordered
+      exact (TableScan.value_before_irrefl _ ordered).elim
     · exact equal
     · have ordered := TableScan.ordered sorted later second first
-      rw [same] at ordered
-      exact (TableScan.before_irrefl _ ordered).elim
+      rw [sameValue] at ordered
+      exact (TableScan.value_before_irrefl _ ordered).elim
 
 /-- Only finite native cache entries supply a rank bound. -/
 def counts (sizes : List family_cardinality.Cardinality) (index : Nat) : Option Nat :=
@@ -302,14 +309,15 @@ theorem cached_enumerates {scope : ground.Scope} {tape : source.SourceTape} {M :
       rw [RankAt]
       simp [found, cached, plan, node]
     case Table address =>
-      obtain ⟨snapshot, rows, kept, queried, length⟩ := plan
+      obtain ⟨snapshot, rows, kept, queried, cutAt, length⟩ := plan
       have selected : TableScan.selected snapshot (TableScan.unbound address) = some rows := by
         rw [TableScan.rows_eval] at queried
         exact Result.ok_injective queried
-      have sorted := ((circuit.tables snapshot kept).rows _ _ selected).1
+      have sorted := (circuit.tables snapshot kept).sorted _ _ selected
+      have grounded := TableScan.all_ground_of_first_span sorted cutAt (Slice.len_val rows)
       simp only [kept, TableCertificate.unbound_pairs, TableCertificate.pairs, selected]
-      rw [← length]
-      apply (table_rank circuit.injective sorted).guard
+      rw [TableCertificate.relationRows_ground grounded, ← length]
+      apply (table_rank circuit.injective sorted grounded).guard
       intro rank point
       rw [RankAt]
       simp [found, cached, node, selected, length]

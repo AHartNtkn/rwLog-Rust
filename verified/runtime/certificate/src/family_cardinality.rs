@@ -92,7 +92,8 @@ fn size_at(claim: &FamilyClaim, sizes: &[Cardinality], node: FamilyNode) -> Card
                 return Unknown;
             };
             match table::rows(snapshot, demand) {
-                Some(rows) => Finite(rows.len() as u128),
+                Some(rows) if table::first_span(rows) == rows.len() => Finite(rows.len() as u128),
+                Some(_) => Unknown,
                 None => Unknown,
             }
         }

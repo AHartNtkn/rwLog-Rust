@@ -75,11 +75,13 @@ theorem rows_empty (rows : GroundRows) : rows.is_empty = .ok (rows.rows.val.isEm
 
 /-- A row is read by index from the retained table, with no intermediate copy. -/
 theorem rows_get (rows : GroundRows) (index : Usize) :
-    rows.get index = .ok (rows.rows.val[index.val]?.map table.Row.pair) := by
+    rows.get index = (match rows.rows.val[index.val]? with
+      | none => .ok none
+      | some row => row.value.ground) := by
   simp only [GroundRows.get, TableScan.read_slice, bind_ok]
   cases rows.rows.val[index.val]? <;> rfl
 
-/-- Indexed enumeration exposes all and only the pairs in a finite view. -/
+/-- Indexed reads expose exactly the ground portion of a table. -/
 theorem rows_enumerate (rows : GroundRows) (decode : Nat → GTerm) (point : GTerm × GTerm) :
     (∃ (index : Usize) (pair : Usize × Usize),
       rows.get index = .ok (some pair) ∧ TableCertificate.decode decode pair = point) ↔
@@ -87,19 +89,46 @@ theorem rows_enumerate (rows : GroundRows) (decode : Nat → GTerm) (point : GTe
   constructor
   · rintro ⟨index, pair, read, same⟩
     rw [rows_get] at read
-    obtain ⟨row, found, pairAt⟩ := Option.map_eq_some_iff.mp (Result.ok_injective read)
-    exact ⟨pair, ⟨row, List.mem_of_getElem? found, pairAt⟩, same⟩
+    cases found : rows.rows.val[index.val]? with
+    | none => simp [found] at read
+    | some row =>
+      cases value : row.value with
+      | Span _ => simp [found, value, table.RowValue.ground] at read
+      | Ground retained =>
+        obtain rfl : retained = pair := by simpa [found, value, table.RowValue.ground] using read
+        exact ⟨_, ⟨row, List.mem_of_getElem? found, value⟩, same⟩
   · rintro ⟨pair, ⟨row, member, pairAt⟩, same⟩
     obtain ⟨index, found⟩ := List.mem_iff_getElem?.mp member
     have inside := (List.getElem?_eq_some_iff.mp found).choose
     let cursor := Usize.ofNatCore index (inside.trans rows.rows.len.hmax)
-    exact ⟨cursor, pair, by rw [rows_get]; simp [cursor, found, pairAt], same⟩
+    exact ⟨cursor, pair, by rw [rows_get]; simp [cursor, found, pairAt, table.RowValue.ground], same⟩
+
+/-- A checked table span borrows both endpoints and its exact residual guard window. -/
+theorem rows_span {rows : GroundRows} {index id : Usize} {entry : table.Row}
+    {arena : table.TableArena} {row : machine.Row} {spell : Nat → Sym} {span : Span}
+    (stored : rows.rows.val[index.val]? = some entry) (value : entry.value = .Span id)
+    (arenaAt : rows.arena = some arena) (rowAt : arena.spans.val[id.val]? = some row)
+    (typed : DirectReference.RowSpanAt arena.nodes.deref spell arena.guards.val row span) :
+    ∃ view, rows.span index = .ok (some view) ∧ view.left = row.left ∧ view.right = row.right ∧
+      view.nodes = some arena.nodes.deref ∧
+      view.guards.val = arena.guards.val.slice row.first_guard.val row.end_guard.val := by
+  have ordered : row.first_guard.val ≤ row.end_guard.val := by
+    have length := typed.guardCount
+    omega
+  have bounded : row.end_guard.val ≤ arena.guards.deref.val.length := by
+    simpa only [Runtime.Term.deref_list] using typed.guardBound
+  obtain ⟨guardView, read, selected⟩ := FamilySpanView.get_window arena.guards.deref
+    ⟨row.first_guard, row.end_guard⟩ ordered bounded
+  refine ⟨⟨row.left, row.right, guardView, some arena.nodes.deref⟩, ?_, rfl, rfl, rfl, ?_⟩
+  · simp only [GroundRows.span, TableScan.read_slice, Runtime.Term.deref_list, stored, bind_ok,
+      value, arenaAt, rowAt, read]
+  · simpa only [Runtime.Term.deref_list] using selected
 
 private theorem table_view {input : machine.Input} {claim : family.FamilyClaim}
     {snapshot : table.TableClaim} {demand id : Usize} {rows : Slice table.Row}
     (stored : claim.table = some snapshot) (read : table.rows snapshot demand = .ok (some rows)) :
-    family_view.read input claim id (.Table demand) = .ok (some (.Table ⟨rows⟩)) := by
-  simp [family_view.read, stored, read]
+    family_view.read input claim id (.Table demand) = .ok (some (.Table ⟨rows, snapshot.arena⟩)) := by
+  cases arena : snapshot.arena <;> simp [family_view.read, stored, read, arena]
 
 private theorem materialize_table {scope : ground.Scope} {state : query.Query}
     {id localId demand work : Usize} {claim : family.FamilyClaim} {entry : family.ClaimEntry}
@@ -108,7 +137,7 @@ private theorem materialize_table {scope : ground.Scope} {state : query.Query}
     (found : claim.entries.val[localId.val]? = some entry) (node : entry.node = .Table demand)
     (stored : claim.table = some snapshot) (verified : TableScan.DerivationsAt scope snapshot)
     (read : table.rows snapshot demand = .ok (some rows)) :
-    state.materialize id work = .ok (some (.Table ⟨rows⟩)) ∧ TableScan.Sorted rows.val := by
+    state.materialize id work = .ok (some (.Table ⟨rows, snapshot.arena⟩)) ∧ TableScan.Sorted rows.val := by
   refine ⟨?_, ?_⟩
   · rw [materialize_selected available selected found, node]
     exact table_view stored read
@@ -126,7 +155,7 @@ theorem public_table {started after : query.Query} {credits : Nat}
     (found : claim.entries.val[id.val]? = some entry) (node : entry.node = .Table demand)
     (available : work ≠ 0#usize) :
     ∃ snapshot rows, claim.table = some snapshot ∧ table.rows snapshot demand = .ok (some rows) ∧
-      after.materialize id work = .ok (some (.Table ⟨rows⟩)) ∧ TableScan.Sorted rows.val := by
+      after.materialize id work = .ok (some (.Table ⟨rows, snapshot.arena⟩)) ∧ TableScan.Sorted rows.val := by
   obtain ⟨_, verified, _, _⟩ := trace.protected_service noFamily unpublished noAdmission emptyPartial
   have checked := verified claim stored
   obtain ⟨snapshot, rows, held, read⟩ := FamilyCertificate.table_source checked found node
@@ -140,10 +169,10 @@ theorem public_partial_table {state : query.Query} {id work : Usize} {slot : Nat
     (encoded : id.val = (slot + 1) * state.protected.reference.input.instructions.val.length)
     (checked : PartialAdmission.PartialAt (FamilyGate.scopeOf state) claim)
     (available : work ≠ 0#usize) :
-    ∃ rows : Slice table.Row, state.materialize id work = .ok (some (.Table ⟨rows⟩)) ∧
-      TableScan.Sorted rows.val := by
+    ∃ rows : GroundRows, state.materialize id work = .ok (some (.Table rows)) ∧
+      TableScan.Sorted rows.rows.val := by
   obtain ⟨snapshot, held, verified, rows, read, _⟩ := checked.table
-  refine ⟨rows, materialize_table available (FamilyGate.partial_family_at stored positive encoded)
+  refine ⟨⟨rows, snapshot.arena⟩, materialize_table available (FamilyGate.partial_family_at stored positive encoded)
     (entry := PartialAdmission.rootEntry (FamilyGate.scopeOf state).input.root)
     ?_ rfl held verified ((TableScan.rows_eval _ _).trans (congrArg Result.ok read))⟩
   simp [checked.entries]

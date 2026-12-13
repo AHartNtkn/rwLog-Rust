@@ -4,7 +4,7 @@ use crate::family::{FamilyClaim, FamilyId, FamilyNode};
 use crate::family_spans::SpanArena;
 use crate::machine::Input;
 use crate::source::Instruction;
-use crate::table::{self, Pair, Row};
+use crate::table::{self, Pair, Row, RowValue, TableArena};
 use rwlog_term::Node;
 
 /// A symbolic span expressed in handles into a borrowed term arena.
@@ -22,9 +22,10 @@ pub struct SymbolicSpan<'a> {
 #[derive(Clone, Copy)]
 pub struct GroundRows<'a> {
     rows: &'a [Row],
+    arena: Option<&'a TableArena>,
 }
 
-impl GroundRows<'_> {
+impl<'a> GroundRows<'a> {
     pub fn len(&self) -> usize {
         self.rows.len()
     }
@@ -35,9 +36,29 @@ impl GroundRows<'_> {
 
     pub fn get(&self, index: usize) -> Option<Pair> {
         match self.rows.get(index) {
-            Some(row) => Some(row.pair),
+            Some(row) => row.value.ground(),
             None => None,
         }
+    }
+    pub fn span(&self, index: usize) -> Option<SymbolicSpan<'a>> {
+        let Some(entry) = self.rows.get(index) else {
+            return None;
+        };
+        let (RowValue::Span(id), Some(arena)) = (entry.value, self.arena) else {
+            return None;
+        };
+        let Some(row) = arena.spans.get(id) else {
+            return None;
+        };
+        let Some(guards) = arena.guards.get(row.first_guard..row.end_guard) else {
+            return None;
+        };
+        Some(SymbolicSpan {
+            left: row.left,
+            right: row.right,
+            guards,
+            nodes: Some(&arena.nodes),
+        })
     }
 }
 
@@ -82,7 +103,13 @@ pub(crate) fn read<'a>(
             let Some(rows) = table::rows(snapshot, demand) else {
                 return None;
             };
-            FamilyView::Table(GroundRows { rows })
+            FamilyView::Table(GroundRows {
+                rows,
+                arena: match &snapshot.arena {
+                    Some(arena) => Some(arena),
+                    None => None,
+                },
+            })
         }
         FamilyNode::Pair { .. } => FamilyView::Circuit(node),
         other => {

@@ -94,6 +94,7 @@ extract certificate rwlog_certificate RwlogCertificate \
   --start-from rwlog_certificate::family_view::GroundRows::len \
   --start-from rwlog_certificate::family_view::GroundRows::is_empty \
   --start-from rwlog_certificate::family_view::GroundRows::get \
+  --start-from rwlog_certificate::family_view::GroundRows::span \
   --start-from rwlog_certificate::family_cardinality::FamilyCount::advance \
   --start-from rwlog_certificate::family_cardinality::FamilyCount::pair_at \
   --start-from rwlog_certificate::family_cardinality::Cardinality::is_empty \

@@ -129,16 +129,17 @@ private theorem coordinate_tick {claim : family.FamilyClaim} {sizes : Slice Card
       rw [leaf_coordinate fits leaf returned]
       exact ⟨balance, limited, (pick_decode axis key _).symm.trans same⟩
     case Table demand =>
-      obtain ⟨snapshot, rows, row, held, actual, location, rfl⟩ := model
+      obtain ⟨snapshot, rows, row, pair, held, actual, location, shape, rfl⟩ := model
       have inside := (List.getElem?_eq_some_iff.mp location).choose
       have fits : rank.val ≤ Usize.max := by
         have lengthAt : rows.val.length = rows.len.val := rfl
         rw [lengthAt] at inside
         scalar_tac
       have leaf (index : Usize) (value : index.val = rank.val) :
-          family.ground_pair claim id index = .ok (some row.pair) := by
+          family.ground_pair claim id index = .ok (some pair) := by
         have read : rows.val[index.val]? = some row := by simpa only [value] using location
-        simp [family.ground_pair, TableScan.read_vec, found, node, held, TableScan.row_at actual read]
+        simp [family.ground_pair, TableScan.read_vec, found, node, held, TableScan.row_at actual read,
+          shape, table.RowValue.ground]
       rw [leaf_coordinate fits leaf returned]
       exact ⟨balance, limited, (pick_decode axis key _).symm.trans same⟩
     case Alias child =>
@@ -267,7 +268,10 @@ private theorem ground_pair_total (claim : family.FamilyClaim) (id index : Usize
         | none => simp
         | some rows =>
           simp only [TableScan.read_slice, bind_ok]
-          cases rows.val[index.val]? <;> simp [WP.spec_ok]
+          cases storedRow : rows.val[index.val]? with
+          | none => simp [WP.spec_ok]
+          | some row =>
+            cases shape : row.value <;> simp [table.RowValue.ground, shape, WP.spec_ok]
 
 private theorem finite_size_total (sizes : Slice Cardinality) (id : Usize) :
     family_rank.finite_size sizes id ⦃ _ => True ⦄ := by

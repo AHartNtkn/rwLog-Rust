@@ -549,15 +549,23 @@ structure family.ClaimEntry where
   empty_from : Option family.FamilyId
   empty : Bool
 
+/-- [rwlog_certificate::table::RowValue]
+    Source: 'certificate/src/table.rs', lines 111:0-114:1
+    Visibility: public -/
+@[discriminant isize]
+inductive table.RowValue where
+| Ground : (Std.Usize × Std.Usize) → table.RowValue
+| Span : Std.Usize → table.RowValue
+
 /-- [rwlog_certificate::table::Row]
-    Source: 'certificate/src/table.rs', lines 115:0-118:1
+    Source: 'certificate/src/table.rs', lines 233:0-236:1
     Visibility: public -/
 structure table.Row where
-  pair : (Std.Usize × Std.Usize)
+  value : table.RowValue
   fact : Std.Usize
 
 /-- [rwlog_certificate::table::DemandKey]
-    Source: 'certificate/src/table.rs', lines 10:0-14:1
+    Source: 'certificate/src/table.rs', lines 13:0-17:1
     Visibility: public -/
 structure table.DemandKey where
   instruction : Std.Usize
@@ -565,14 +573,14 @@ structure table.DemandKey where
   right : Option Std.Usize
 
 /-- [rwlog_certificate::table::DemandRows]
-    Source: 'certificate/src/table.rs', lines 120:0-123:1
+    Source: 'certificate/src/table.rs', lines 238:0-241:1
     Visibility: public -/
 structure table.DemandRows where
   demand : table.DemandKey
   rows : alloc.vec.Vec table.Row
 
 /-- [rwlog_certificate::table::Reason]
-    Source: 'certificate/src/table.rs', lines 101:0-105:1
+    Source: 'certificate/src/table.rs', lines 104:0-108:1
     Visibility: public -/
 @[discriminant isize]
 inductive table.Reason where
@@ -581,19 +589,12 @@ inductive table.Reason where
 | Both : Std.Usize → Std.Usize → table.Reason
 
 /-- [rwlog_certificate::table::Fact]
-    Source: 'certificate/src/table.rs', lines 108:0-112:1
+    Source: 'certificate/src/table.rs', lines 226:0-230:1
     Visibility: public -/
 structure table.Fact where
   demand : table.DemandKey
-  pair : (Std.Usize × Std.Usize)
+  value : table.RowValue
   reason : table.Reason
-
-/-- [rwlog_certificate::table::TableClaim]
-    Source: 'certificate/src/table.rs', lines 125:0-129:1
-    Visibility: public -/
-structure table.TableClaim where
-  facts : alloc.vec.Vec table.Fact
-  demands : alloc.vec.Vec table.DemandRows
 
 /-- [rwlog_certificate::machine::Row]
     Source: 'certificate/src/machine.rs', lines 22:0-29:1
@@ -605,6 +606,22 @@ structure machine.Row where
   visible_width : Std.Usize
   first_guard : Std.Usize
   end_guard : Std.Usize
+
+/-- [rwlog_certificate::table::TableArena]
+    Source: 'certificate/src/table.rs', lines 219:0-223:1
+    Visibility: public -/
+structure table.TableArena where
+  nodes : alloc.vec.Vec rwlog_term.view.Node
+  guards : alloc.vec.Vec Std.Usize
+  spans : alloc.vec.Vec machine.Row
+
+/-- [rwlog_certificate::table::TableClaim]
+    Source: 'certificate/src/table.rs', lines 243:0-248:1
+    Visibility: public -/
+structure table.TableClaim where
+  facts : alloc.vec.Vec table.Fact
+  demands : alloc.vec.Vec table.DemandRows
+  arena : Option table.TableArena
 
 /-- [rwlog_certificate::family_spans::SpanArena]
     Source: 'certificate/src/family_spans.rs', lines 10:0-14:1 -/
@@ -682,192 +699,14 @@ inductive ground.Seed where
 | Empty : ground.Seed
 | Pair : Std.Usize → Std.Usize → ground.Seed
 
-/-- [rwlog_certificate::table::CheckState]
-    Source: 'certificate/src/table.rs', lines 132:0-161:1 -/
-@[discriminant isize]
-inductive table.CheckState where
-| Initial : table.CheckState
-| Fact : Std.Usize → table.CheckState
-| Row : Std.Usize → Std.Usize → table.CheckState
-| RowsDone : table.CheckState
-| Closure : Std.Usize → table.CheckState
-| Copy :
-  Std.Usize →
-  Std.Usize →
-  Std.Usize →
-  Option Std.Usize →
-  Bool →
-  table.CheckState
-| Meet :
-  Std.Usize →
-  Std.Usize →
-  Std.Usize →
-  Std.Usize →
-  table.CheckState
-| Join :
-  Std.Usize →
-  Std.Usize →
-  Std.Usize →
-  Bool →
-  Std.Usize →
-  Option (Std.Usize × Std.Usize) →
-  table.CheckState
-| Accepted : table.CheckState
-| Rejected : table.CheckState
-
-/-- [rwlog_certificate::family::CheckState]
-    Source: 'certificate/src/family.rs', lines 304:0-310:1 -/
-@[discriminant isize]
-inductive family.CheckState where
-| Table : family.CheckState
-| TableProgress : table.CheckState → family.CheckState
-| Entries : Std.Usize → family.CheckState
-| Accepted : family.CheckState
-| Rejected : family.CheckState
-
-/-- [rwlog_certificate::family_cardinality::Cardinality]
-    Source: 'certificate/src/family_cardinality.rs', lines 8:0-12:1
-    Visibility: public -/
-@[discriminant isize]
-inductive family_cardinality.Cardinality where
-| Finite : Std.U128 → family_cardinality.Cardinality
-| Infinite : family_cardinality.Cardinality
-| Unknown : family_cardinality.Cardinality
-
-/-- [rwlog_certificate::family_cardinality::FamilyCount]
-    Source: 'certificate/src/family_cardinality.rs', lines 162:0-166:1
-    Visibility: public -/
-structure family_cardinality.FamilyCount where
-  claim : family.FamilyClaim
-  root : family.FamilyId
-  sizes : alloc.vec.Vec family_cardinality.Cardinality
-
-/-- [rwlog_certificate::family_rank::Coordinate]
-    Source: 'certificate/src/family_rank.rs', lines 37:0-41:1 -/
-@[discriminant isize]
-inductive family_rank.Coordinate where
-| Term : Std.Usize → family_rank.Coordinate
-| Pending : family_rank.Coordinate
-| Unsupported : family_rank.Coordinate
-
-/-- [rwlog_certificate::family_rank::Axis]
-    Source: 'certificate/src/family_rank.rs', lines 16:0-19:1 -/
-@[discriminant isize]
-inductive family_rank.Axis where
-| Left : family_rank.Axis
-| Right : family_rank.Axis
-
-/-- [rwlog_certificate::family_rank::RankRead]
-    Source: 'certificate/src/family_rank.rs', lines 8:0-13:1
-    Visibility: public -/
-@[discriminant isize]
-inductive family_rank.RankRead where
-| Pair : (Std.Usize × Std.Usize) → family_rank.RankRead
-| End : family_rank.RankRead
-| Pending : family_rank.RankRead
-| Unsupported : family_rank.RankRead
-
-/-- [rwlog_certificate::family_membership::Port]
-    Source: 'certificate/src/family_membership.rs', lines 15:0-18:1 -/
-@[discriminant isize]
-inductive family_membership.Port where
-| Term : Std.Usize → family_membership.Port
-| Key : Std.Usize → family_membership.Port
-
-/-- [rwlog_certificate::family_membership::Demand]
-    Source: 'certificate/src/family_membership.rs', lines 21:0-25:1 -/
-structure family_membership.Demand where
-  family : family.FamilyId
-  left : family_membership.Port
-  right : family_membership.Port
-
-/-- [rwlog_certificate::family_membership::Branch]
-    Source: 'certificate/src/family_membership.rs', lines 28:0-31:1 -/
-structure family_membership.Branch where
-  other : family_membership.Demand
-  decisive : Bool
-
-/-- [rwlog_certificate::recurrence::Membership]
-    Source: 'certificate/src/recurrence.rs', lines 91:0-96:1
-    Visibility: public -/
-@[discriminant isize]
-inductive recurrence.Membership where
-| Member : recurrence.Membership
-| Outside : recurrence.Membership
-| Malformed : recurrence.Membership
-| Limit : recurrence.Membership
-
-/-- [rwlog_certificate::recurrence::Arena]
-    Source: 'certificate/src/recurrence.rs', lines 107:0-110:1 -/
-@[discriminant isize]
-inductive recurrence.Arena where
-| External : Slice rwlog_term.view.Node → recurrence.Arena
-| Source : Slice (Std.U8 × Std.Usize × Std.Usize) → recurrence.Arena
-
-/-- [rwlog_certificate::family_membership::Resolution]
-    Source: 'certificate/src/family_membership.rs', lines 120:0-124:1 -/
-@[discriminant isize]
-inductive family_membership.Resolution where
-| Invalid : family_membership.Resolution
-| Absent : family_membership.Resolution
-| Interned : Std.Usize → family_membership.Resolution
-
-/-- [rwlog_certificate::family_membership::Step]
-    Source: 'certificate/src/family_membership.rs', lines 230:0-234:1 -/
-@[discriminant isize]
-inductive family_membership.Step where
-| Descend : family_membership.Demand → family_membership.Step
-| Test :
-  family_membership.Demand →
-  family_membership.Branch →
-  family_membership.Step
-| Value : Bool → family_membership.Step
-
-/-- [rwlog_certificate::span_match::GuardPort]
-    Source: 'certificate/src/span_match.rs', lines 221:0-224:1 -/
-@[discriminant isize]
-inductive span_match.GuardPort where
-| Pattern : Std.Usize → span_match.GuardPort
-| Bound : family_membership.Port → span_match.GuardPort
-
-/-- [rwlog_certificate::span_match::PatternArena]
-    Source: 'certificate/src/span_match.rs', lines 118:0-121:1 -/
-@[discriminant isize]
-inductive span_match.PatternArena where
-| Source : Slice (Std.U8 × Std.Usize × Std.Usize) → span_match.PatternArena
-| Generated : Slice rwlog_term.view.Node → span_match.PatternArena
-
-/-- [rwlog_certificate::span_match::StateTask]
-    Source: 'certificate/src/span_match.rs', lines 327:0-330:1 -/
-@[discriminant isize]
-inductive span_match.StateTask where
-| Argument : span_match.GuardPort → span_match.StateTask
-| Apply : Std.Usize → span_match.StateTask
-
-/-- [rwlog_certificate::span_match::Binding]
-    Source: 'certificate/src/span_match.rs', lines 44:0-48:1 -/
-structure span_match.Binding where
-  even : Std.Usize
-  odd : Std.Usize
-  value : Option family_membership.Port
-
-/-- [rwlog_certificate::span_match::Comparison]
-    Source: 'certificate/src/span_match.rs', lines 111:0-115:1 -/
-@[discriminant isize]
-inductive span_match.Comparison where
-| Equal : span_match.Comparison
-| Different : span_match.Comparison
-| Children :
-  (Std.Usize × Std.Usize) →
-  (Std.Usize × Std.Usize) →
-  span_match.Comparison
-
-/-- [rwlog_certificate::span_match::Task]
-    Source: 'certificate/src/span_match.rs', lines 106:0-109:1 -/
-@[discriminant isize]
-inductive span_match.Task where
-| Match : Std.Usize → family_membership.Port → span_match.Task
-| Equal : family_membership.Port → family_membership.Port → span_match.Task
+/-- [rwlog_certificate::table::CompareSpan]
+    Source: 'certificate/src/table.rs', lines 132:0-138:1 -/
+structure table.CompareSpan where
+  pending : rwlog_graph.lowering.Stack (Std.Usize × Std.Usize)
+  matched : alloc.vec.Vec (Option Std.Usize)
+  first : machine.Row
+  second : machine.Row
+  guard : Std.Usize
 
 /-- [rwlog_certificate::readback::Root]
     Source: 'certificate/src/readback.rs', lines 187:0-193:1 -/
@@ -960,11 +799,73 @@ inductive family_spans.Job where
   family_spans.Job
 | Read : readback.Readback → family_spans.Job
 
-/-- [rwlog_certificate::family_spans::SpanCompiler]
-    Source: 'certificate/src/family_spans.rs', lines 43:0-46:1 -/
-structure family_spans.SpanCompiler where
-  arena : family_spans.SpanArena
-  job : Option family_spans.Job
+/-- [rwlog_certificate::family_spans::SpanWork]
+    Source: 'certificate/src/family_spans.rs', lines 44:0-46:1
+    Visibility: public -/
+structure family_spans.SpanWork where
+  job : family_spans.Job
+
+/-- [rwlog_certificate::table::CheckState]
+    Source: 'certificate/src/table.rs', lines 250:0-290:1 -/
+@[discriminant isize]
+inductive table.CheckState where
+| Initial : table.CheckState
+| Fact : Std.Usize → table.CheckState
+| Seed :
+  Std.Usize →
+  Std.Usize →
+  family_spans.SpanWork →
+  table.TableArena →
+  table.CheckState
+| CompareSeed :
+  Std.Usize →
+  table.CompareSpan →
+  table.TableArena →
+  table.CheckState
+| Row : Std.Usize → Std.Usize → table.CheckState
+| RowsDone : table.CheckState
+| Closure : Std.Usize → table.CheckState
+| Copy :
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  Option Std.Usize →
+  Bool →
+  table.CheckState
+| Meet :
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  table.CheckState
+| Join :
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  Bool →
+  Std.Usize →
+  Option (Std.Usize × Std.Usize) →
+  table.CheckState
+| Accepted : table.CheckState
+| Rejected : table.CheckState
+
+/-- [rwlog_certificate::family::CheckState]
+    Source: 'certificate/src/family.rs', lines 303:0-309:1 -/
+@[discriminant isize]
+inductive family.CheckState where
+| Table : family.CheckState
+| TableProgress : table.CheckState → family.CheckState
+| Entries : Std.Usize → family.CheckState
+| Accepted : family.CheckState
+| Rejected : family.CheckState
+
+/-- [rwlog_certificate::table::CompareSpanStep]
+    Source: 'certificate/src/table.rs', lines 126:0-130:1 -/
+@[discriminant isize]
+inductive table.CompareSpanStep where
+| Pending : table.CompareSpanStep
+| Equal : table.CompareSpanStep
+| Different : table.CompareSpanStep
 
 /-- [rwlog_certificate::readback::ReadStep]
     Source: 'certificate/src/readback.rs', lines 208:0-212:1 -/
@@ -982,6 +883,167 @@ inductive readback.TermStep where
 | Ready : Std.Usize → readback.TermStep
 | Malformed : readback.TermStep
 
+/-- [rwlog_certificate::family_spans::SpanWorkStep]
+    Source: 'certificate/src/family_spans.rs', lines 48:0-54:1
+    Visibility: public -/
+@[discriminant isize]
+inductive family_spans.SpanWorkStep where
+| Pending : family_spans.SpanWork → family_spans.SpanWorkStep
+| Ready : machine.Row → family_spans.SpanWorkStep
+| Empty : family_spans.SpanWorkStep
+| Unavailable : family_spans.SpanWorkStep
+| DiscardReadback : family_spans.SpanWorkStep
+
+/-- [rwlog_certificate::family_cardinality::Cardinality]
+    Source: 'certificate/src/family_cardinality.rs', lines 8:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive family_cardinality.Cardinality where
+| Finite : Std.U128 → family_cardinality.Cardinality
+| Infinite : family_cardinality.Cardinality
+| Unknown : family_cardinality.Cardinality
+
+/-- [rwlog_certificate::family_cardinality::FamilyCount]
+    Source: 'certificate/src/family_cardinality.rs', lines 163:0-167:1
+    Visibility: public -/
+structure family_cardinality.FamilyCount where
+  claim : family.FamilyClaim
+  root : family.FamilyId
+  sizes : alloc.vec.Vec family_cardinality.Cardinality
+
+/-- [rwlog_certificate::family_rank::Coordinate]
+    Source: 'certificate/src/family_rank.rs', lines 37:0-41:1 -/
+@[discriminant isize]
+inductive family_rank.Coordinate where
+| Term : Std.Usize → family_rank.Coordinate
+| Pending : family_rank.Coordinate
+| Unsupported : family_rank.Coordinate
+
+/-- [rwlog_certificate::family_rank::Axis]
+    Source: 'certificate/src/family_rank.rs', lines 16:0-19:1 -/
+@[discriminant isize]
+inductive family_rank.Axis where
+| Left : family_rank.Axis
+| Right : family_rank.Axis
+
+/-- [rwlog_certificate::family_rank::RankRead]
+    Source: 'certificate/src/family_rank.rs', lines 8:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive family_rank.RankRead where
+| Pair : (Std.Usize × Std.Usize) → family_rank.RankRead
+| End : family_rank.RankRead
+| Pending : family_rank.RankRead
+| Unsupported : family_rank.RankRead
+
+/-- [rwlog_certificate::family_membership::Port]
+    Source: 'certificate/src/family_membership.rs', lines 15:0-18:1 -/
+@[discriminant isize]
+inductive family_membership.Port where
+| Term : Std.Usize → family_membership.Port
+| Key : Std.Usize → family_membership.Port
+
+/-- [rwlog_certificate::family_membership::Demand]
+    Source: 'certificate/src/family_membership.rs', lines 21:0-25:1 -/
+structure family_membership.Demand where
+  family : family.FamilyId
+  left : family_membership.Port
+  right : family_membership.Port
+
+/-- [rwlog_certificate::family_membership::Branch]
+    Source: 'certificate/src/family_membership.rs', lines 28:0-31:1 -/
+structure family_membership.Branch where
+  other : family_membership.Demand
+  decisive : Bool
+
+/-- [rwlog_certificate::recurrence::Membership]
+    Source: 'certificate/src/recurrence.rs', lines 91:0-96:1
+    Visibility: public -/
+@[discriminant isize]
+inductive recurrence.Membership where
+| Member : recurrence.Membership
+| Outside : recurrence.Membership
+| Malformed : recurrence.Membership
+| Limit : recurrence.Membership
+
+/-- [rwlog_certificate::recurrence::Arena]
+    Source: 'certificate/src/recurrence.rs', lines 107:0-110:1 -/
+@[discriminant isize]
+inductive recurrence.Arena where
+| External : Slice rwlog_term.view.Node → recurrence.Arena
+| Source : Slice (Std.U8 × Std.Usize × Std.Usize) → recurrence.Arena
+
+/-- [rwlog_certificate::family_membership::Resolution]
+    Source: 'certificate/src/family_membership.rs', lines 120:0-124:1 -/
+@[discriminant isize]
+inductive family_membership.Resolution where
+| Invalid : family_membership.Resolution
+| Absent : family_membership.Resolution
+| Interned : Std.Usize → family_membership.Resolution
+
+/-- [rwlog_certificate::span_match::GuardPort]
+    Source: 'certificate/src/span_match.rs', lines 221:0-224:1 -/
+@[discriminant isize]
+inductive span_match.GuardPort where
+| Pattern : Std.Usize → span_match.GuardPort
+| Bound : family_membership.Port → span_match.GuardPort
+
+/-- [rwlog_certificate::span_match::PatternArena]
+    Source: 'certificate/src/span_match.rs', lines 118:0-121:1 -/
+@[discriminant isize]
+inductive span_match.PatternArena where
+| Source : Slice (Std.U8 × Std.Usize × Std.Usize) → span_match.PatternArena
+| Generated : Slice rwlog_term.view.Node → span_match.PatternArena
+
+/-- [rwlog_certificate::span_match::StateTask]
+    Source: 'certificate/src/span_match.rs', lines 327:0-330:1 -/
+@[discriminant isize]
+inductive span_match.StateTask where
+| Argument : span_match.GuardPort → span_match.StateTask
+| Apply : Std.Usize → span_match.StateTask
+
+/-- [rwlog_certificate::span_match::Binding]
+    Source: 'certificate/src/span_match.rs', lines 44:0-48:1 -/
+structure span_match.Binding where
+  even : Std.Usize
+  odd : Std.Usize
+  value : Option family_membership.Port
+
+/-- [rwlog_certificate::span_match::Comparison]
+    Source: 'certificate/src/span_match.rs', lines 111:0-115:1 -/
+@[discriminant isize]
+inductive span_match.Comparison where
+| Equal : span_match.Comparison
+| Different : span_match.Comparison
+| Children :
+  (Std.Usize × Std.Usize) →
+  (Std.Usize × Std.Usize) →
+  span_match.Comparison
+
+/-- [rwlog_certificate::span_match::Task]
+    Source: 'certificate/src/span_match.rs', lines 106:0-109:1 -/
+@[discriminant isize]
+inductive span_match.Task where
+| Match : Std.Usize → family_membership.Port → span_match.Task
+| Equal : family_membership.Port → family_membership.Port → span_match.Task
+
+/-- [rwlog_certificate::family_membership::Step]
+    Source: 'certificate/src/family_membership.rs', lines 284:0-288:1 -/
+@[discriminant isize]
+inductive family_membership.Step where
+| Descend : family_membership.Demand → family_membership.Step
+| Test :
+  family_membership.Demand →
+  family_membership.Branch →
+  family_membership.Step
+| Value : Bool → family_membership.Step
+
+/-- [rwlog_certificate::family_spans::SpanCompiler]
+    Source: 'certificate/src/family_spans.rs', lines 160:0-163:1 -/
+structure family_spans.SpanCompiler where
+  arena : family_spans.SpanArena
+  job : Option family_spans.SpanWork
+
 /-- [rwlog_certificate::family_view::SymbolicSpan]
     Source: 'certificate/src/family_view.rs', lines 13:0-19:1
     Visibility: public -/
@@ -992,13 +1054,14 @@ structure family_view.SymbolicSpan where
   nodes : Option (Slice rwlog_term.view.Node)
 
 /-- [rwlog_certificate::family_view::GroundRows]
-    Source: 'certificate/src/family_view.rs', lines 23:0-25:1
+    Source: 'certificate/src/family_view.rs', lines 23:0-26:1
     Visibility: public -/
 structure family_view.GroundRows where
   rows : Slice table.Row
+  arena : Option table.TableArena
 
 /-- [rwlog_certificate::family_view::FamilyView]
-    Source: 'certificate/src/family_view.rs', lines 46:0-50:1
+    Source: 'certificate/src/family_view.rs', lines 67:0-71:1
     Visibility: public -/
 @[discriminant isize]
 inductive family_view.FamilyView where

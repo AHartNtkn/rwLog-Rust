@@ -1,6 +1,7 @@
 import RwLogVerified.DirectTerm.Model
 import RwLogVerified.SourceCertificate
 import RwLogVerified.TableLookup
+import RwLogVerified.ScopedSpans
 
 /-! Sorted table lookup and coverage checks used by the finite closure checker. -/
 namespace RwLogVerified.TableScan
@@ -25,13 +26,35 @@ theorem before_trans {a b c : Pair} (ab : Before a b) (bc : Before b c) : Before
 
 theorem before_irrefl (key : Pair) : ¬ Before key key := by simp [Before]
 
-def Sorted (rows : List table.Row) : Prop := rows.Pairwise (fun a b => Before a.pair b.pair)
+def ValueBefore : table.RowValue → table.RowValue → Prop
+  | .Ground a, .Ground b => Before a b
+  | .Ground _, .Span _ => True
+  | .Span _, .Ground _ => False
+  | .Span a, .Span b => a.val < b.val
 
-def Has (rows : List table.Row) (pair : Pair) : Prop := ∃ row ∈ rows, row.pair = pair
+instance (a b : table.RowValue) : Decidable (ValueBefore a b) := by
+  cases a <;> cases b <;> unfold ValueBefore <;> infer_instance
+
+theorem value_before_trans {a b c : table.RowValue} (ab : ValueBefore a b) (bc : ValueBefore b c) :
+    ValueBefore a c := by
+  cases a <;> cases b <;> cases c <;> simp only [ValueBefore] at ab bc ⊢
+  all_goals first | exact before_trans ab bc | exact Nat.lt_trans ab bc
+
+theorem value_before_irrefl (key : table.RowValue) : ¬ ValueBefore key key := by
+  cases key <;> simp [ValueBefore, before_irrefl]
+
+def Sorted (rows : List table.Row) : Prop := rows.Pairwise (fun a b => ValueBefore a.value b.value)
+
+def HasValue (rows : List table.Row) (value : table.RowValue) : Prop := ∃ row ∈ rows, row.value = value
+
+def Has (rows : List table.Row) (pair : Pair) : Prop := HasValue rows (.Ground pair)
+
+def AllGround (rows : List table.Row) : Prop :=
+  ∀ row ∈ rows, ∃ pair, row.value = .Ground pair
 
 theorem ordered {rows : List table.Row} (sorted : Sorted rows) {first second : Nat} {a b : table.Row}
     (earlier : first < second) (left : rows[first]? = some a) (right : rows[second]? = some b) :
-    Before a.pair b.pair := by
+    ValueBefore a.value b.value := by
   obtain ⟨aBound, aAt⟩ := List.getElem?_eq_some_iff.mp left
   obtain ⟨bBound, bAt⟩ := List.getElem?_eq_some_iff.mp right
   rw [← aAt, ← bAt]
@@ -56,6 +79,20 @@ theorem equal_eval (a b : Pair) : table.equal a b = .ok (decide (a = b)) := by
   obtain ⟨u, v⟩ := b
   by_cases same : x = u <;> simp [table.equal, same]
 
+theorem value_less_eval (a b : table.RowValue) : table.value_less a b = .ok (decide (ValueBefore a b)) := by
+  cases a <;> cases b <;> simp [table.value_less, ValueBefore, less_eval]
+
+instance : DecidableEq table.RowValue := by
+  intro a b
+  cases a <;> cases b <;> rename_i lhs rhs
+  · exact decidable_of_iff (lhs = rhs) (by simp)
+  · exact isFalse (by simp)
+  · exact isFalse (by simp)
+  · exact decidable_of_iff (lhs = rhs) (by simp)
+
+theorem value_equal_eval (a b : table.RowValue) : table.value_equal a b = .ok (decide (a = b)) := by
+  cases a <;> cases b <;> simp [table.value_equal, equal_eval]
+
 theorem read_slice {α : Type} (values : Slice α) (i : Usize) :
     core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice α) values i = .ok values.val[i.val]? := rfl
 
@@ -70,13 +107,13 @@ theorem row_read {α : Type} {values : Slice α} {i : Usize} {row : α}
   · simp_all
   · simp_all
 
-private def LeftOf (rows : List table.Row) (pair : Pair) (index : Nat) : Prop :=
-  ∀ {i row}, i < index → rows[i]? = some row → Before row.pair pair
+private def LeftOf (rows : List table.Row) (pair : table.RowValue) (index : Nat) : Prop :=
+  ∀ {i row}, i < index → rows[i]? = some row → ValueBefore row.value pair
 
-private def RightOf (rows : List table.Row) (pair : Pair) (index : Nat) : Prop :=
-  ∀ {i row}, index ≤ i → rows[i]? = some row → ¬ Before row.pair pair
+private def RightOf (rows : List table.Row) (pair : table.RowValue) (index : Nat) : Prop :=
+  ∀ {i row}, index ≤ i → rows[i]? = some row → ¬ ValueBefore row.value pair
 
-private theorem lower_bound_loop_spec (rows : Slice table.Row) (pair : Pair) (sorted : Sorted rows.val)
+private theorem lower_bound_loop_spec (rows : Slice table.Row) (pair : table.RowValue) (sorted : Sorted rows.val)
     {first stop : Usize} (orderedRange : first.val ≤ stop.val) (inside : stop.val ≤ rows.val.length)
     (before : LeftOf rows.val pair first.val) (after : RightOf rows.val pair stop.val) :
     table.lower_bound_loop rows pair first stop ⦃ result =>
@@ -99,8 +136,8 @@ private theorem lower_bound_loop_spec (rows : Slice table.Row) (pair : Pair) (so
       have midIn : mid.val < rows.val.length := by omega
       step with Slice.index_usize_spec rows mid midIn as ⟨row, atMid⟩
       have read : rows.val[mid.val]? = some row := by simp [atMid]
-      rw [less_eval, bind_ok]
-      by_cases goesLeft : Before row.pair pair
+      rw [value_less_eval, bind_ok]
+      by_cases goesLeft : ValueBefore row.value pair
       · simp only [goesLeft, decide_true, ite_true]
         step with Usize.add_spec (x := mid) (y := 1#usize) (by scalar_tac) as ⟨next, nextAt⟩
         refine ⟨by omega, bounded, ?_, after, by omega⟩
@@ -110,7 +147,7 @@ private theorem lower_bound_loop_spec (rows : Slice table.Row) (pair : Pair) (so
           rw [read] at stored
           cases Option.some.inj stored
           exact goesLeft
-        · exact before_trans (ordered sorted (by omega) stored read) goesLeft
+        · exact value_before_trans (ordered sorted (by omega) stored read) goesLeft
       · simp only [goesLeft, decide_false, Bool.false_eq_true, ite_false]
         have suffix : RightOf rows.val pair mid.val := by
           intro i value later stored smaller
@@ -119,7 +156,7 @@ private theorem lower_bound_loop_spec (rows : Slice table.Row) (pair : Pair) (so
             rw [read] at stored
             cases Option.some.inj stored
             exact goesLeft smaller
-          · exact goesLeft (before_trans (ordered sorted (by omega) read stored) smaller)
+          · exact goesLeft (value_before_trans (ordered sorted (by omega) read stored) smaller)
         refine (WP.spec_ok _).mpr ?_
         dsimp only
         exact ⟨by omega, by omega, before, suffix, by omega⟩
@@ -128,7 +165,7 @@ private theorem lower_bound_loop_spec (rows : Slice table.Row) (pair : Pair) (so
       exact (WP.spec_ok _).mpr ⟨by omega, before, equal.symm ▸ after⟩
   · exact ⟨orderedRange, inside, before, after⟩
 
-theorem lower_bound_spec (rows : Slice table.Row) (pair : Pair) (sorted : Sorted rows.val) :
+theorem lower_bound_spec (rows : Slice table.Row) (pair : table.RowValue) (sorted : Sorted rows.val) :
     table.lower_bound rows pair ⦃ result =>
       result.val ≤ rows.val.length ∧ LeftOf rows.val pair result.val ∧ RightOf rows.val pair result.val ⦄ := by
   exact lower_bound_loop_spec rows pair sorted (Nat.zero_le _) le_rfl
@@ -138,16 +175,43 @@ theorem lower_bound_spec (rows : Slice table.Row) (pair : Pair) (sorted : Sorted
       change rows.val.length ≤ _ at later
       omega)
 
-theorem contains_spec (rows : Slice table.Row) (pair : Pair) (sorted : Sorted rows.val) :
-    table.contains rows pair ⦃ result => result = true ↔ Has rows.val pair ⦄ := by
-  unfold table.contains
+theorem first_span_at {rows : Slice table.Row} {first : Usize} (sorted : Sorted rows.val)
+    (returned : table.first_span rows = .ok first) :
+    first.val ≤ rows.val.length ∧ ∀ i row, rows.val[i]? = some row →
+      (i < first.val ↔ ∃ pair, row.value = .Ground pair) := by
+  have located := lower_bound_spec rows (.Span 0#usize) sorted
+  unfold table.first_span at returned
+  rw [returned, WP.spec_ok] at located
+  refine ⟨located.1, ?_⟩
+  intro i row read
+  constructor
+  · intro before
+    have earlier := located.2.1 before read
+    cases value : row.value with
+    | Ground pair => exact ⟨pair, rfl⟩
+    | Span span => simp [value, ValueBefore] at earlier
+  · rintro ⟨pair, isGround⟩
+    by_contra later
+    exact located.2.2 (Nat.le_of_not_gt later) read (by simp [isGround, ValueBefore])
+
+theorem all_ground_of_first_span {rows : Slice table.Row} {first : Usize}
+    (sorted : Sorted rows.val) (returned : table.first_span rows = .ok first)
+    (finish : first.val = rows.val.length) : AllGround rows.val := by
+  intro row member
+  obtain ⟨i, read⟩ := List.mem_iff_getElem?.mp member
+  exact ((first_span_at sorted returned).2 i row read).mp
+    (finish ▸ (List.getElem?_eq_some_iff.mp read).1)
+
+theorem contains_value_spec (rows : Slice table.Row) (pair : table.RowValue) (sorted : Sorted rows.val) :
+    table.contains_value rows pair ⦃ result => result = true ↔ HasValue rows.val pair ⦄ := by
+  unfold table.contains_value
   step with lower_bound_spec rows pair sorted as ⟨index, fits, earlier, later⟩
   rw [read_slice, bind_ok]
   have sameIndex {found : Nat} {row : table.Row} (read : rows.val[found]? = some row)
-      (key : row.pair = pair) : found = index.val := by
+      (key : row.value = pair) : found = index.val := by
     by_contra different
     rcases lt_or_gt_of_ne different with before | after
-    · exact before_irrefl pair (key ▸ earlier before read)
+    · exact value_before_irrefl pair (key ▸ earlier before read)
     · have bound := (List.getElem?_eq_some_iff.mp read).choose
       have inside : index.val < rows.val.length := by omega
       have atIndex : rows.val[index.val]? = some rows.val[index.val] := List.getElem?_eq_getElem inside
@@ -160,8 +224,8 @@ theorem contains_spec (rows : Slice table.Row) (pair : Pair) (sorted : Sorted ro
     rw [sameIndex stored key, read] at stored
     cases stored
   | some row =>
-    change table.equal row.pair pair ⦃ result => result = true ↔ Has rows.val pair ⦄
-    rw [equal_eval]
+    change table.value_equal row.value pair ⦃ result => result = true ↔ HasValue rows.val pair ⦄
+    rw [value_equal_eval]
     refine (WP.spec_ok _).mpr ⟨?_, ?_⟩
     · intro member
       exact ⟨row, List.mem_of_getElem? read, of_decide_eq_true member⟩
@@ -170,12 +234,20 @@ theorem contains_spec (rows : Slice table.Row) (pair : Pair) (sorted : Sorted ro
       rw [sameIndex stored key, read] at stored
       exact decide_eq_true (Option.some.inj stored ▸ key)
 
-theorem contains_at {rows : Slice table.Row} {pair : Pair} {answer : Bool}
-    (sorted : Sorted rows.val) (returned : table.contains rows pair = .ok answer) :
-    answer = true ↔ Has rows.val pair := by
-  have decided := contains_spec rows pair sorted
+theorem contains_value_at {rows : Slice table.Row} {pair : table.RowValue} {answer : Bool}
+    (sorted : Sorted rows.val) (returned : table.contains_value rows pair = .ok answer) :
+    answer = true ↔ HasValue rows.val pair := by
+  have decided := contains_value_spec rows pair sorted
   rw [returned, WP.spec_ok] at decided
   exact decided
+
+theorem contains_spec (rows : Slice table.Row) (pair : Pair) (sorted : Sorted rows.val) :
+    table.contains rows pair ⦃ result => result = true ↔ Has rows.val pair ⦄ :=
+  contains_value_spec rows (.Ground pair) sorted
+
+theorem contains_at {rows : Slice table.Row} {pair : Pair} {answer : Bool}
+    (sorted : Sorted rows.val) (returned : table.contains rows pair = .ok answer) :
+    answer = true ↔ Has rows.val pair := contains_value_at sorted returned
 
 abbrev selected := TableLookup.selected
 abbrev unbound := TableLookup.unbound
@@ -187,11 +259,15 @@ theorem rows_eval (snapshot : table.TableClaim) (demand : Usize) :
 theorem row_at {snapshot : table.TableClaim} {demand index : Usize}
     {rows : Slice table.Row} {row : table.Row}
     (found : selected snapshot (unbound demand) = some rows) (read : rows.val[index.val]? = some row) :
-    table.row_at snapshot demand index = .ok (some row.pair) := by
+    table.row_at snapshot demand index = row.value.ground := by
   simp [table.row_at, rows_eval, found, read_slice, read]
 
 def RowProof (facts : List table.Fact) (demand : table.DemandKey) (row : table.Row) : Prop :=
-  ∃ fact, facts[row.fact.val]? = some fact ∧ fact.demand = demand ∧ fact.pair = row.pair
+  ∃ fact, facts[row.fact.val]? = some fact ∧ fact.demand = demand ∧ fact.value = row.value
+
+def MatchesValue (demand : table.DemandKey) : table.RowValue → Prop
+  | .Ground pair => table.DemandKey.accepts demand pair = .ok true
+  | .Span _ => demand.left = none ∧ demand.right = none
 
 def sequenceStart (demand : table.DemandKey) (instruction : Usize) (reverse : Bool) : table.DemandKey :=
   if reverse then ⟨instruction, none, demand.right⟩ else ⟨instruction, demand.left, none⟩
@@ -219,29 +295,47 @@ def Coverage (scope : ground.Scope) (snapshot : table.TableClaim)
     (demand : table.DemandKey) (output : Slice table.Row) : source.Instruction → Prop
   | .Zero => True
   | .Span _ _ _ => ∃ seed, table.restricted_seed scope demand = .ok seed ∧ match seed with
-    | .Unsupported => False
+    | .Unsupported => ∃ span, HasValue output.val (.Span span)
     | .Empty => True
     | .Pair a b => Has output.val (a, b)
   | .Conv body => ∃ child, selected snapshot ⟨body, demand.right, demand.left⟩ = some child ∧
-      ∀ pair, Has child.val pair → Has output.val (pair.2, pair.1)
+      AllGround child.val ∧ ∀ pair, Has child.val pair → Has output.val (pair.2, pair.1)
   | .Call definition => ∃ body child, scope.input.bodies.val[definition.val]? = some body ∧
       selected snapshot ⟨body, demand.left, demand.right⟩ = some child ∧
-      ∀ pair, Has child.val pair → Has output.val pair
+      ∀ value, HasValue child.val value → HasValue output.val value
   | .Or left right => ∃ a b, selected snapshot ⟨left, demand.left, demand.right⟩ = some a ∧
       selected snapshot ⟨right, demand.left, demand.right⟩ = some b ∧
-      ∀ pair, Has a.val pair ∨ Has b.val pair → Has output.val pair
+      ∀ value, HasValue a.val value ∨ HasValue b.val value → HasValue output.val value
   | .And left right => ∃ a b, selected snapshot ⟨left, demand.left, demand.right⟩ = some a ∧
       selected snapshot ⟨right, demand.left, demand.right⟩ = some b ∧
+      (a.val = [] ∨ b.val = [] ∨ AllGround a.val ∧ AllGround b.val) ∧
       ∀ pair, Has a.val pair → Has b.val pair → Has output.val pair
   | .Seq left right => ∃ (reverse : Bool) (a : Slice table.Row),
       selected snapshot (sequenceStart demand (if reverse then right else left) reverse) = some a ∧
+      AllGround a.val ∧
       ∀ x, Has a.val x → ∃ b,
         selected snapshot (sequenceFollow demand (if reverse then left else right) x reverse) = some b ∧
+        AllGround b.val ∧
         ∀ y, Has b.val y → Has output.val (sequencePair x y reverse)
 
-def CheckedFacts (scope : ground.Scope) (facts : alloc.vec.Vec table.Fact) : Prop :=
+def CheckedSeed (scope : ground.Scope) (arena : Option table.TableArena) (fact : table.Fact) : Prop :=
+  fact.reason = .Leaf ∧ fact.demand.left = none ∧ fact.demand.right = none ∧
+  ∃ stored index row, arena = some stored ∧ fact.value = .Span index ∧
+    stored.spans.val[index.val]? = some row ∧
+    (∃ lhs rhs window, scope.input.instructions.val[fact.demand.instruction.val]? = some (.Span lhs rhs window)) ∧
+    ∀ {tape spell expr} (M : RwLog.Interp),
+      DirectReference.LeafInputAt spell tape scope.input →
+      SourceCertificate.ExprAt tape fact.demand.instruction expr →
+      ScopedSpans.RowAt spell M stored.nodes stored.guards row
+        (RwLog.denoteAt M (fun _ => ∅) (SourceCertificate.sourceRel expr))
+
+def FactEvidence (scope : ground.Scope) (arena : Option table.TableArena)
+    (facts : alloc.vec.Vec table.Fact) (i : Usize) (fact : table.Fact) : Prop :=
+  table.derived scope facts.deref i fact = .ok true ∨ CheckedSeed scope arena fact
+
+def CheckedFacts (scope : ground.Scope) (arena : Option table.TableArena) (facts : alloc.vec.Vec table.Fact) : Prop :=
   ∀ (i : Usize) fact, facts.val[i.val]? = some fact →
-    table.derived scope facts.deref i fact = .ok true
+    FactEvidence scope arena facts i fact
 
 def eraseFacts (snapshot : table.TableClaim) : table.TableClaim :=
   { snapshot with facts := alloc.vec.Vec.new table.Fact }
@@ -249,28 +343,31 @@ def eraseFacts (snapshot : table.TableClaim) : table.TableClaim :=
 @[simp] theorem selected_eraseFacts (snapshot : table.TableClaim) (demand : table.DemandKey) :
     selected (eraseFacts snapshot) demand = selected snapshot demand := by rfl
 
+@[simp] theorem arena_eraseFacts (snapshot : table.TableClaim) :
+    (eraseFacts snapshot).arena = snapshot.arena := rfl
+
 /-- Retained rows have checked derivations. The fact vector is a proof witness
 and does not have to remain in the admitted table. -/
 structure DerivationsAt (scope : ground.Scope) (snapshot : table.TableClaim) : Prop where
-  provenance : ∃ facts : alloc.vec.Vec table.Fact, CheckedFacts scope facts ∧
+  provenance : ∃ facts : alloc.vec.Vec table.Fact, CheckedFacts scope snapshot.arena facts ∧
     ∀ demand body, selected snapshot demand = some body →
       ∀ row ∈ body.val, RowProof facts.val demand row
   ordered : TableLookup.Sorted snapshot.demands.val
   sorted : ∀ demand body, selected snapshot demand = some body → Sorted body.val
   matching : ∀ demand body, selected snapshot demand = some body →
-    ∀ row ∈ body.val, table.DemandKey.accepts demand row.pair = .ok true
+    ∀ row ∈ body.val, MatchesValue demand row.value
 
 theorem DerivationsAt.rows {scope : ground.Scope} {snapshot : table.TableClaim}
     (checked : DerivationsAt scope snapshot) (demand : table.DemandKey) (body : Slice table.Row)
     (found : selected snapshot demand = some body) :
-    Sorted body.val ∧ ∃ facts : alloc.vec.Vec table.Fact, CheckedFacts scope facts ∧
+    Sorted body.val ∧ ∃ facts : alloc.vec.Vec table.Fact, CheckedFacts scope snapshot.arena facts ∧
       ∀ row ∈ body.val, RowProof facts.val demand row := by
   obtain ⟨facts, valid, checkedRows⟩ := checked.provenance
   exact ⟨checked.sorted demand body found, facts, valid, checkedRows demand body found⟩
 
 theorem DerivationsAt.eraseFacts {scope : ground.Scope} {snapshot : table.TableClaim}
     (checked : DerivationsAt scope snapshot) : DerivationsAt scope (eraseFacts snapshot) := by
-  exact ⟨by simpa only [selected_eraseFacts] using checked.provenance, checked.ordered,
+  exact ⟨by simpa only [selected_eraseFacts, arena_eraseFacts] using checked.provenance, checked.ordered,
     by simpa only [selected_eraseFacts] using checked.sorted,
     by simpa only [selected_eraseFacts] using checked.matching⟩
 
@@ -302,7 +399,7 @@ structure RowsAt (snapshot : table.TableClaim) : Prop where
   rows : ∀ (position : Nat) entry, snapshot.demands.val[position]? = some entry →
     Sorted entry.rows.val ∧ ∀ row ∈ entry.rows.val,
       RowProof snapshot.facts.val entry.demand row ∧
-        table.DemandKey.accepts entry.demand row.pair = .ok true
+        MatchesValue entry.demand row.value
 
 theorem RowsAt.lookup {snapshot : table.TableClaim} (checked : RowsAt snapshot)
     {demand : table.DemandKey} {rows : Slice table.Row} (found : selected snapshot demand = some rows) :
@@ -315,7 +412,7 @@ theorem RowsAt.lookup {snapshot : table.TableClaim} (checked : RowsAt snapshot)
 
 theorem RowsAt.matching {snapshot : table.TableClaim} (checked : RowsAt snapshot)
     {demand : table.DemandKey} {rows : Slice table.Row} (found : selected snapshot demand = some rows) :
-    ∀ row ∈ rows.val, table.DemandKey.accepts demand row.pair = .ok true := by
+    ∀ row ∈ rows.val, MatchesValue demand row.value := by
   obtain ⟨position, entry, stored, key, slice⟩ := TableLookup.selected_entry found
   have same : entry.rows.val = rows.val := by rw [← Runtime.Term.deref_list, slice]
   have evidence := checked.rows position.val entry stored

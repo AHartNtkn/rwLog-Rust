@@ -9,13 +9,13 @@ open Aeneas Aeneas.Std Result RwLog rwlog_certificate
 open DirectReference (PublicContract publishedPairs)
 open RwLog.Optimized
 
-/-- Ground pairs represented by the partial table claims retained for publication. -/
-def partialPairs (decode : Nat → GTerm) (state : query.Query) : PRel :=
+/-- Pairs represented by the partial table claims retained for publication. -/
+def partialPairs (spell : Nat → Sym) (M : Interp) (decode : Nat → GTerm) (state : query.Query) : PRel :=
   {point | ∃ claim ∈ state.partial.val, ∃ snapshot, claim.table = some snapshot ∧
-    point ∈ TableCertificate.unbound_pairs decode snapshot (scopeOf state).input.root}
+    point ∈ TableCertificate.unbound_pairs spell M decode snapshot (scopeOf state).input.root}
 
 def observedPairs (tape : source.SourceTape) (spell : Nat → Sym) (decode : Nat → GTerm) (M : Interp) (state : query.Query) : PRel :=
-  (publishedPairs spell state.protected M ∪ partialPairs decode state) ∪
+  (publishedPairs spell state.protected M ∪ partialPairs spell M decode state) ∪
     match state.exact, state.family with
     | some exact, some claim =>
       if exact.index < exact.end then FamilyCertificate.pairs tape M spell decode claim.table claim.entries.val exact.root.val
@@ -32,7 +32,7 @@ private theorem compose_contract (tape : source.SourceTape) (P : Program) (root 
     (old : PublicContract P root Gate.PublicRun (fun state => publishedPairs spell state P.sorts.interp)
       (fun state => state.status = .Complete) started.protected)
     (lower : ∀ snapshot, TableScan.DerivationsAt (scopeOf started) snapshot →
-      TableCertificate.unbound_pairs decode snapshot (scopeOf started).input.root ⊆ P.pairs root)
+      TableCertificate.unbound_pairs spell P.sorts.interp decode snapshot (scopeOf started).input.root ⊆ P.pairs root)
     (exactness : ∀ claim, FamilyCertificate.CheckedPrefix (scopeOf started) claim .Accepted →
       ∃ final, final + 1 = claim.entries.val.length ∧
         FamilyCertificate.pairs tape P.sorts.interp spell decode claim.table claim.entries.val final = P.pairs root ∧
@@ -51,7 +51,7 @@ private theorem compose_contract (tape : source.SourceTape) (P : Program) (root 
     obtain ⟨_, trace⟩ := protected_run actual
     exact old.sound trace
   have partial_sound {after credits} (actual : Run started credits after) :
-      partialPairs decode after ⊆ P.pairs root := by
+      partialPairs spell P.sorts.interp decode after ⊆ P.pairs root := by
     obtain ⟨sameScope, _, _, _⟩ := actual.protected_service noFamily unpublished noAdmission emptyPartial
     rintro point ⟨claim, stored, snapshot, tableAt, member⟩
     obtain ⟨checked, tableAt', valid⟩ :=
@@ -231,7 +231,7 @@ theorem checked_family_contract {Reader : Type} {view : source.NameBytes Reader}
   · intro _ _ trace
     exact trace.public_slots rfl rfl rfl rfl checked.empty rfl
   · intro snapshot verified
-    change TableCertificate.unbound_pairs decode snapshot scope.input.root ⊆ _
+    change TableCertificate.unbound_pairs spell _ decode snapshot scope.input.root ⊆ _
     have rootAt : scope.input.root = (Gate.inputTape input claims).root := checked.root
     rw [rootAt]
     exact TableCertificate.lower_pairs checked.accepted groundAt checked.bodies.symm verified

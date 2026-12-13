@@ -40,9 +40,126 @@ enum Job {
     Read(Readback),
 }
 
+/// The same scoped work item is used for circuit entries and table inferences.
+pub struct SpanWork {
+    job: Job,
+}
+
+pub enum SpanWorkStep {
+    Pending(SpanWork),
+    Ready(Row),
+    Empty,
+    Unavailable,
+    DiscardReadback,
+}
+
+impl SpanWork {
+    pub fn source(input: &Input, instruction: usize, first_guard: usize) -> Option<Self> {
+        let Some(&Instruction::Span {
+            left,
+            right,
+            guards,
+        }) = input.instructions.get(instruction)
+        else {
+            return None;
+        };
+        Some(Self {
+            job: Job::Read(Readback::new(
+                Scope::Source,
+                View {
+                    term: left,
+                    offset: 0,
+                },
+                View {
+                    term: right,
+                    offset: 0,
+                },
+                GuardRange {
+                    first: guards.first,
+                    end: guards.end,
+                    offset: 0,
+                },
+                GuardRange::empty(),
+                first_guard,
+            )),
+        })
+    }
+
+    fn fusion(operation: Binary, first: Row, second: Row) -> Option<Self> {
+        let Some(unifier) = begin_fusion(operation, first, second) else {
+            return None;
+        };
+        Some(Self {
+            job: Job::Match {
+                unifier,
+                operation,
+                first,
+                second,
+            },
+        })
+    }
+
+    /// Run one unification or readback transition, writing only new arena entries.
+    pub fn step(
+        self,
+        input: &Input,
+        nodes: &mut Vec<Node>,
+        guards: &mut Vec<usize>,
+    ) -> SpanWorkStep {
+        match self.job {
+            Job::Match {
+                mut unifier,
+                operation,
+                first,
+                second,
+            } => {
+                if !unifier.has_room() {
+                    return SpanWorkStep::Unavailable;
+                }
+                match unifier.step(nodes) {
+                    Status::Pending => SpanWorkStep::Pending(Self {
+                        job: Job::Match {
+                            unifier,
+                            operation,
+                            first,
+                            second,
+                        },
+                    }),
+                    Status::Solved => match fused_readback(
+                        operation,
+                        first,
+                        second,
+                        unifier.into_bindings(),
+                        guards.len(),
+                    ) {
+                        Some(reader) => SpanWorkStep::Pending(Self {
+                            job: Job::Read(reader),
+                        }),
+                        None => SpanWorkStep::Unavailable,
+                    },
+                    Status::NoSolution => SpanWorkStep::Empty,
+                    Status::Malformed => SpanWorkStep::Unavailable,
+                }
+            }
+            Job::Read(mut reader) => {
+                if !reader.has_room(nodes, guards) {
+                    return SpanWorkStep::DiscardReadback;
+                }
+                match reader.step(input, nodes, guards) {
+                    ReadStep::Pending => SpanWorkStep::Pending(Self {
+                        job: Job::Read(reader),
+                    }),
+                    ReadStep::Ready(row) => SpanWorkStep::Ready(row),
+                    ReadStep::Malformed => SpanWorkStep::DiscardReadback,
+                }
+            }
+        }
+    }
+}
+
 pub(crate) struct SpanCompiler {
     pub(crate) arena: SpanArena,
-    job: Option<Job>,
+    job: Option<SpanWork>,
 }
 
 impl SpanCompiler {
@@ -53,51 +170,18 @@ impl SpanCompiler {
         }
     }
 
-    fn source(&self, input: &Input, instruction: usize) -> Option<Job> {
-        let Some(&Instruction::Span {
-            left,
-            right,
-            guards,
-        }) = input.instructions.get(instruction)
-        else {
-            return None;
-        };
-        Some(Job::Read(Readback::new(
-            Scope::Source,
-            View {
-                term: left,
-                offset: 0,
-            },
-            View {
-                term: right,
-                offset: 0,
-            },
-            GuardRange {
-                first: guards.first,
-                end: guards.end,
-                offset: 0,
-            },
-            GuardRange::empty(),
-            self.arena.guards.len(),
-        )))
+    fn source(&self, input: &Input, instruction: usize) -> Option<SpanWork> {
+        SpanWork::source(input, instruction, self.arena.guards.len())
     }
 
-    fn fusion(&self, operation: Binary, left: FamilyId, right: FamilyId) -> Option<Job> {
+    fn fusion(&self, operation: Binary, left: FamilyId, right: FamilyId) -> Option<SpanWork> {
         let Some(first) = self.arena.row(left) else {
             return None;
         };
         let Some(second) = self.arena.row(right) else {
             return None;
         };
-        let Some(unifier) = begin_fusion(operation, first, second) else {
-            return None;
-        };
-        Some(Job::Match {
-            unifier,
-            operation,
-            first,
-            second,
-        })
+        SpanWork::fusion(operation, first, second)
     }
 
     /// Service one circuit position or one unification/readback transition.
@@ -136,54 +220,15 @@ impl SpanCompiler {
                     self.arena.rows.push(row);
                 }
             }
-            Some(Job::Match {
-                mut unifier,
-                operation,
-                first,
-                second,
-            }) => {
-                if !unifier.has_room() {
-                    self.arena.rows.push(None);
-                    return false;
-                }
-                match unifier.step(&self.arena.nodes) {
-                    Status::Pending => {
-                        self.job = Some(Job::Match {
-                            unifier,
-                            operation,
-                            first,
-                            second,
-                        });
-                    }
-                    Status::Solved => {
-                        match fused_readback(
-                            operation,
-                            first,
-                            second,
-                            unifier.into_bindings(),
-                            self.arena.guards.len(),
-                        ) {
-                            Some(reader) => self.job = Some(Job::Read(reader)),
-                            None => self.arena.rows.push(None),
-                        }
-                    }
-                    Status::NoSolution | Status::Malformed => self.arena.rows.push(None),
-                }
-            }
-            Some(Job::Read(mut reader)) => {
-                if !reader.has_room(&self.arena.nodes, &self.arena.guards) {
+            Some(work) => match work.step(input, &mut self.arena.nodes, &mut self.arena.guards) {
+                SpanWorkStep::Pending(next) => self.job = Some(next),
+                SpanWorkStep::Ready(row) => self.arena.rows.push(Some(row)),
+                SpanWorkStep::Empty | SpanWorkStep::Unavailable => self.arena.rows.push(None),
+                SpanWorkStep::DiscardReadback => {
                     self.arena = SpanArena::new();
                     return true;
                 }
-                match reader.step(input, &mut self.arena.nodes, &mut self.arena.guards) {
-                    ReadStep::Pending => self.job = Some(Job::Read(reader)),
-                    ReadStep::Ready(row) => self.arena.rows.push(Some(row)),
-                    ReadStep::Malformed => {
-                        self.arena = SpanArena::new();
-                        return true;
-                    }
-                }
-            }
+            },
         }
         false
     }

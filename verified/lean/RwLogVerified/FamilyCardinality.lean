@@ -37,27 +37,78 @@ private theorem decoded_injective {key : Nat → GTerm} (distinct : Function.Inj
   exact Prod.ext (UScalar.eq_of_val_eq (distinct first)) (UScalar.eq_of_val_eq (distinct second))
 
 private theorem rows_encard {key : Nat → GTerm} {rows : Slice table.Row}
-    (distinct : Function.Injective key) (sorted : TableScan.Sorted rows.val) :
+    (distinct : Function.Injective key) (sorted : TableScan.Sorted rows.val)
+    (ground : TableScan.AllGround rows.val) :
     (TableCertificate.decodedRows key rows).encard = (rows.val.length : ENat) := by
   classical
-  let decoded := rows.val.map (fun row => TableCertificate.decode key row.pair)
+  let pairOf (row : table.Row) : TableScan.Pair :=
+    match row.value with
+    | .Ground pair => pair
+    | .Span _ => (0#usize, 0#usize)
+  have exactPair {row : table.Row} {pair : TableScan.Pair} (value : row.value = .Ground pair) :
+      pairOf row = pair := by simp [pairOf, value]
+  have groundValue {row : table.Row} (member : row ∈ rows.val) :
+      row.value = .Ground (pairOf row) := by
+    obtain ⟨pair, value⟩ := ground row member
+    rwa [exactPair value]
+  let decoded := rows.val.map (fun row => TableCertificate.decode key (pairOf row))
   have distinctRows : decoded.Nodup := by
     rw [List.Nodup, List.pairwise_map]
-    apply List.Pairwise.imp (l := rows.val) _ sorted
-    intro first last ordered same
+    apply List.Pairwise.imp_of_mem (l := rows.val) _ sorted
+    intro first last firstMem lastMem ordered same
     have equal := decoded_injective distinct same
-    exact TableScan.before_irrefl first.pair (equal.symm ▸ ordered)
+    change TableScan.ValueBefore first.value last.value at ordered
+    rw [groundValue firstMem, groundValue lastMem, equal] at ordered
+    exact TableScan.value_before_irrefl _ ordered
   have exactSet : TableCertificate.decodedRows key rows = ↑decoded.toFinset := by
     ext point
     simp only [TableCertificate.decodedRows, Set.mem_ofPred_eq, Finset.mem_coe,
       List.mem_toFinset, decoded, List.mem_map]
     refine ⟨?_, ?_⟩
-    · rintro ⟨_, ⟨row, read, rfl⟩, value⟩
-      exact ⟨row, read, value⟩
+    · rintro ⟨pair, ⟨row, read, shape⟩, value⟩
+      exact ⟨row, read, by rwa [exactPair shape]⟩
     · rintro ⟨row, read, value⟩
-      exact ⟨row.pair, ⟨row, read, rfl⟩, value⟩
+      exact ⟨pairOf row, ⟨row, read, groundValue read⟩, value⟩
   rw [exactSet, Set.encard_coe_eq_coe_finsetCard, List.toFinset_card_of_nodup distinctRows]
   simp only [decoded, List.length_map]
+
+/-- A finite table size retains the physical row read and the checked cut
+immediately after its last ground row. -/
+theorem table_size_of_ok {claim : family.FamilyClaim} {sizes : Slice Cardinality}
+    {demand : Usize} {result : Cardinality}
+    (ran : family_cardinality.size_at claim sizes (.Table demand) = .ok result) :
+    result = .Unknown ∨ ∃ (snapshot : table.TableClaim) (rows : Slice table.Row) (count : U128),
+      claim.table = some snapshot ∧ table.rows snapshot demand = .ok (some rows) ∧
+      table.first_span rows = .ok rows.len ∧ rows.val.length = count.val ∧
+      result = .Finite count := by
+  simp only [family_cardinality.size_at] at ran
+  cases stored : claim.table with
+  | none =>
+    rw [stored] at ran
+    exact .inl (Result.ok_injective ran).symm
+  | some snapshot =>
+    rw [stored] at ran
+    obtain ⟨read, queried, counted⟩ := returnedBind ran
+    cases read with
+    | none => exact .inl (Result.ok_injective counted).symm
+    | some rows =>
+      obtain ⟨cut, cutAt, finish⟩ := returnedBind counted
+      by_cases allGround : cut = rows.len
+      · simp only [allGround, ite_true] at finish
+        obtain ⟨count, widened, returned⟩ := returnedBind finish
+        have maxWide : Usize.max ≤ U128.max := by
+          rcases Usize.bounds_eq with bound | bound <;>
+            simp [bound, U32.max_eq, U64.max_eq, U128.max_eq]
+        have fits : rows.len.val ≤ Usize.max := by scalar_tac
+        have wide : rows.len.val ≤ UScalar.max .U128 := by
+          rw [show UScalar.max .U128 = U128.max by simp [U128.max, U128.numBits]]
+          exact fits.trans maxWide
+        have exactCast := UScalar.cast_inBounds_spec .U128 rows.len wide
+        rw [widened, WP.spec_ok, Slice.len_val] at exactCast
+        exact .inr ⟨snapshot, rows, count, rfl, queried, allGround ▸ cutAt,
+          exactCast.symm, (Result.ok_injective returned).symm⟩
+      · simp only [allGround, ite_false] at finish
+        exact .inl (Result.ok_injective finish).symm
 
 private theorem different_of_ok {left right : Option Usize}
     (ran : family_cardinality.different left right = .ok true) :
@@ -317,32 +368,19 @@ theorem size_at_exact {scope : ground.Scope} {tape : source.SourceTape} {M : Int
     obtain rfl := (Result.ok_injective ran).symm
     exact FamilyExtentLaws.recurrence_encard _ _
   case Table demand =>
-    simp only [family_cardinality.size_at, nodeAt, TableScan.rows_eval, bind_ok] at ran
-    cases stored : claim.table with
-    | none => exact unknown_result (by simpa only [stored] using ran)
-    | some snapshot =>
-      rw [stored] at ran
-      cases selected : TableScan.selected snapshot (TableScan.unbound demand) with
-      | none => exact unknown_result (by simpa only [selected] using ran)
-      | some rows =>
-        simp only [selected] at ran
-        obtain ⟨count, widened, finished⟩ := returnedBind ran
-        obtain rfl := (Result.ok_injective finished).symm
-        have maxWide : Usize.max ≤ U128.max := by
-          rcases Usize.bounds_eq with bound | bound <;>
-            simp [bound, U32.max_eq, U64.max_eq, U128.max_eq]
-        have fits : rows.len.val ≤ Usize.max := by scalar_tac
-        have wide : rows.len.val ≤ UScalar.max .U128 := by
-          rw [show UScalar.max .U128 = U128.max by simp [U128.max, U128.numBits]]
-          exact fits.trans maxWide
-        have exactCast := UScalar.cast_inBounds_spec .U128 rows.len wide
-        rw [widened, WP.spec_ok] at exactCast
-        have tableExact := checkedTables snapshot stored
-        have sorted := (tableExact.rows _ _ selected).1
-        change (TableCertificate.unbound_pairs key snapshot demand).encard = (count.val : ENat)
-        rw [TableCertificate.unbound_pairs, TableCertificate.pairs, selected, exactCast,
-          Slice.len_val]
-        exact rows_encard distinct sorted
+    rw [nodeAt] at ran
+    rcases table_size_of_ok ran with unknown | ⟨snapshot, rows, count, stored, queried, cutAt, length, rfl⟩
+    · subst result
+      trivial
+    · rw [TableScan.rows_eval] at queried
+      have selected := Result.ok_injective queried
+      have sorted := (checkedTables snapshot stored).sorted _ _ selected
+      have grounded := TableScan.all_ground_of_first_span sorted cutAt (Slice.len_val rows)
+      simp only [stored, TableCertificate.unbound_pairs, TableCertificate.pairs, selected]
+      rw [TableCertificate.relationRows_ground grounded]
+      change (TableCertificate.decodedRows key rows).encard = (count.val : ENat)
+      rw [← length]
+      exact rows_encard distinct sorted grounded
   case Converse child =>
     simp only [family_cardinality.size_at, nodeAt, TableScan.read_slice, bind_ok] at ran
     cases read : sizes.val[child.val]? with

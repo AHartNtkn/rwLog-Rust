@@ -1,25 +1,20 @@
 import RwLogVerified.FamilyCertificate
 import RwLogVerified.FamilyViews
-import RwLogVerified.DirectReference.FusionSemantics
-import RwLogVerified.DirectReference.LeafRows
-import RwLogVerified.DirectReference.ReadHeap
+import RwLogVerified.ScopedSpans
 
 /-! The native family compiler uses the same dynamically scoped rows,
 unification and readback as the protected reference. -/
 namespace RwLogVerified.FamilySpans
 
 open Aeneas Aeneas.Std Result RwLog rwlog_certificate
-open Runtime.Term (Node View deref_list)
+open Runtime.Term (Node deref_list)
 open SourceCertificate (returnedBind)
 open DirectReference
+open ScopedSpans (Nodes Guards ReaderPlan reader_room)
 
-abbrev Rows := alloc.vec.Vec (Option machine.Row)
-abbrev Nodes := alloc.vec.Vec Node
-abbrev Guards := alloc.vec.Vec Usize
-
-private def RowAt (spell : Nat → Sym) (M : Interp) (arena : family_spans.SpanArena)
+private abbrev RowAt (spell : Nat → Sym) (M : Interp) (arena : family_spans.SpanArena)
     (row : machine.Row) (rel : PRel) : Prop :=
-  ∃ dense, RowSpanAt arena.nodes.deref spell arena.guards.val row dense ∧ dense.denAt M = rel
+  ScopedSpans.RowAt spell M arena.nodes arena.guards row rel
 
 private theorem RowAt.kept {spell M row rel} {before after : family_spans.SpanArena}
     (old : RowAt spell M before row rel) (nodes : Keeps before.nodes.deref after.nodes.deref)
@@ -27,81 +22,26 @@ private theorem RowAt.kept {spell M row rel} {before after : family_spans.SpanAr
   obtain ⟨dense, decoded, meaning⟩ := old
   exact ⟨dense, decoded.kept nodes guards, meaning⟩
 
-private def ReaderPlan (input : machine.Input) (nodes : Nodes) (guards : Guards)
-    (reader : readback.Readback) (spell : Nat → Sym) (M : Interp) (expected : PRel) : Prop :=
-  ∃ (ctx : ReadContext) (original : Span) (lhs rhs : View)
-      (firstRange secondRange : readback.GuardRange) (first second : List Pat) (rank : View → Nat),
-    ctx.base = nodes.deref ∧ ctx.spell = spell ∧
-    ReaderStart reader ctx.scope lhs rhs firstRange secondRange guards.len ∧
-    ReadOrder ctx rank ∧ ctx.Well ∧ input.terms.deref = ctx.source ∧
-    ctx.Input lhs original.l ∧ ctx.Input rhs original.r ∧
-    GuardRangeAt ctx input guards.val firstRange first ∧
-    GuardRangeAt ctx input guards.val secondRange second ∧
-    original.c = first ++ second ∧ original.denAt M = expected
-
 private def ReadingAt (input : machine.Input) (arena : family_spans.SpanArena)
     (reader : readback.Readback) (spell : Nat → Sym) (M : Interp) (expected : PRel) : Prop :=
-  ∃ start nodes guards n, Topological nodes.deref ∧
-    ReaderPlan input nodes guards start spell M expected ∧
-    ReadRun input start nodes guards n reader arena.nodes arena.guards ∧
-    ReadRunRoom input start nodes guards n
+  ScopedSpans.ReadingAt input arena.nodes arena.guards reader spell M expected
 
 private theorem reading_start {input reader spell M expected} {arena : family_spans.SpanArena}
     (topological : Topological arena.nodes.deref)
     (plan : ReaderPlan input arena.nodes arena.guards reader spell M expected) :
-    ReadingAt input arena reader spell M expected :=
-  ⟨reader, arena.nodes, arena.guards, 0, topological, plan, .root _ _ _, ReadRunRoom.zero⟩
+    ReadingAt input arena reader spell M expected := ScopedSpans.reading_start topological plan
 
 private theorem reading_step {input before after spell M expected} {arena next : family_spans.SpanArena}
     (known : ReadingAt input arena before spell M expected)
     (space : ReaderRoom before arena.nodes arena.guards)
     (executed : before.step input arena.nodes arena.guards = .ok (.Pending, after, next.nodes, next.guards)) :
-    ReadingAt input next after spell M expected := by
-  obtain ⟨start, nodes, guards, n, topology, plan, actual, room⟩ := known
-  exact ⟨start, nodes, guards, n + 1, topology, plan, actual.step executed, room.step actual space⟩
-
-private theorem reading_ready {input before after row spell M expected} {arena next : family_spans.SpanArena}
-    (known : ReadingAt input arena before spell M expected)
-    (space : ReaderRoom before arena.nodes arena.guards)
-    (executed : before.step input arena.nodes arena.guards = .ok (.Ready row, after, next.nodes, next.guards)) :
-    Topological next.nodes.deref ∧ RowAt spell M next row expected := by
-  obtain ⟨start, nodes, guards, _, topology, plan, actual, room⟩ := known
-  obtain ⟨ctx, original, lhs, rhs, firstRange, secondRange, first, second, rank,
-    sameNodes, sameSpell, initialized, order, well, source, left, right, firstAt, secondAt, joined, meaning⟩ := plan
-  obtain ⟨dense, decoded, bound, _, topological, _⟩ :=
-    read_span_ready ctx input start nodes guards lhs rhs firstRange secondRange original first second rank
-      order well source initialized (sameNodes ▸ Keeps.refl _) topology left right firstAt secondAt joined
-      actual room space executed
-  exact ⟨topological, dense, sameSpell ▸ decoded, (span_scope_denotation bound M).trans meaning⟩
+    ReadingAt input next after spell M expected := ScopedSpans.reading_step known space executed
 
 private theorem source_plan {input tape spell M pc expr reader} {compiler : family_spans.SpanCompiler}
     (atInput : LeafInputAt spell tape input) (typed : SourceCertificate.ExprAt tape pc expr)
-    (created : compiler.source input pc = .ok (some (.Read reader))) :
+    (created : compiler.source input pc = .ok (some ⟨.Read reader⟩)) :
     ReaderPlan input compiler.arena.nodes compiler.arena.guards reader spell M
-      (denoteAt M (fun _ => ∅) (SourceCertificate.sourceRel expr)) := by
-  cases typed with
-  | @span _ raw left right window record shape =>
-    have instruction : input.instructions.val[pc.val]? = some (.Span left right window) := by
-      rw [atInput.instructions]
-      exact record
-    simp only [family_spans.SpanCompiler.source, TableScan.read_vec, bind_ok, instruction,
-      readback.GuardRange.empty] at created
-    obtain ⟨actual, built, reported⟩ := returnedBind created
-    obtain rfl := family_spans.Job.Read.inj (Option.some.inj (Result.ok_injective reported))
-    let ctx := leafReadContext spell tape compiler.arena.nodes.deref
-    let original := SourceCertificate.sourceSpan raw
-    obtain ⟨lhs, rhs⟩ := leaf_ports_at spell tape compiler.arena.nodes.deref raw left right window false shape
-    have initialized := readback_new_spec .Source ⟨left, 0#usize⟩ ⟨right, 0#usize⟩
-      ⟨window.first, window.end, 0#usize⟩ ⟨0#usize, 0#usize, 0#usize⟩ compiler.arena.guards.len
-    rw [built, WP.spec_ok] at initialized
-    have firstAt : GuardRangeAt ctx input compiler.arena.guards.val
-        ⟨window.first, window.end, 0#usize⟩ (raw.c.val.map SourceCertificate.rawPattern) :=
-      source_guard_range ctx input compiler.arena.guards.val tape raw left right window shape
-        rfl rfl rfl atInput.guards
-    refine ⟨ctx, original, _, _, _, _, _, [], _, rfl, rfl, initialized, .source rfl, atInput.spells,
-      atInput.terms, lhs, rhs, firstAt, ⟨by simp, by simp⟩, by simp [original, SourceCertificate.sourceSpan], rfl⟩
-  | zero record | or record _ _ _ _ | and record _ _ _ _ | seq record _ _ _ _ | conv record _ _ | call record _ _ =>
-    simp [family_spans.SpanCompiler.source, TableScan.read_vec, atInput.instructions, record] at created
+      (denoteAt M (fun _ => ∅) (SourceCertificate.sourceRel expr)) := ScopedSpans.source_plan atInput typed created
 
 private theorem fusion_plan {input operation first second spell M a b width job reader} {symbols : Slice String}
     {arena : family_spans.SpanArena}
@@ -168,7 +108,8 @@ private def AtCurrent (ctx : Context) (arena : family_spans.SpanArena) (holds : 
   ∀ {entry expr}, ctx.claim.entries.val[arena.rows.val.length]? = some entry →
     SourceCertificate.ExprAt ctx.tape entry.instruction expr → holds (ctx.pairs arena.rows.val.length)
 
-private def JobAt (ctx : Context) (arena : family_spans.SpanArena) : family_spans.Job → Prop
+private def JobAt (ctx : Context) (arena : family_spans.SpanArena) (work : family_spans.SpanWork) : Prop :=
+  match work.job with
   | .Read reader => AtCurrent ctx arena (ReadingAt ctx.scope.input arena reader ctx.spell ctx.model)
   | .Match job operation first second => AtCurrent ctx arena (MatchingAt ctx arena operation first second job)
 
@@ -214,7 +155,7 @@ private theorem Context.leaf (ctx : Context) : LeafInputAt ctx.spell ctx.tape ct
 private theorem start_source {ctx : Context} {entry : family.ClaimEntry} {expr reader} {compiler : family_spans.SpanCompiler}
     (stored : ctx.claim.entries.val[compiler.arena.rows.val.length]? = some entry)
     (typed : SourceCertificate.ExprAt ctx.tape entry.instruction expr)
-    (created : compiler.source ctx.scope.input entry.instruction = .ok (some (.Read reader)))
+    (created : compiler.source ctx.scope.input entry.instruction = .ok (some ⟨.Read reader⟩))
     (topology : Topological compiler.arena.nodes.deref) :
     ReadingAt ctx.scope.input compiler.arena reader ctx.spell ctx.model
       (ctx.pairs compiler.arena.rows.val.length) := by
@@ -231,7 +172,8 @@ private theorem start_source {ctx : Context} {entry : family.ClaimEntry} {expr r
     cases typed with
     | span record shape => exact plan
     | zero record | or record _ _ _ _ | and record _ _ _ _ | seq record _ _ _ _ | conv record _ _ | call record _ _ =>
-      simp [family_spans.SpanCompiler.source, TableScan.read_vec, ctx.leaf.instructions, record] at created
+      simp [family_spans.SpanCompiler.source, family_spans.SpanWork.source, TableScan.read_vec,
+        ctx.leaf.instructions, record] at created
   exact reading_start topology exactPlan
 
 private theorem row_value {arena : family_spans.SpanArena} {id : Usize} {row : machine.Row}
@@ -316,32 +258,6 @@ private theorem converse_row {ctx : Context} {id : Usize} {entry : family.ClaimE
   simp only [Span.swap, Span.denAt, PRel.inv, Set.mem_ofPred_eq]
   constructor <;> rintro ⟨σ, a, b, guards⟩ <;> exact ⟨σ, b, a, guards⟩
 
-private theorem reader_room {reader : readback.Readback} {nodes : Nodes} {guards : Guards}
-    (checked : reader.has_room nodes.deref guards.deref = .ok true) : ReaderRoom reader nodes guards := by
-  simp only [readback.Readback.has_room, lift, bind_ok] at checked
-  split at checked
-  · rename_i stack
-    split at checked
-    · rename_i names
-      split at checked
-      · rename_i memo
-        split at checked
-        · rename_i values
-          split at checked
-          · rename_i nodeRoom
-            have last : guards.deref.len < core.num.Usize.MAX := of_decide_eq_true (Result.ok_injective checked)
-            have first := (Runtime.Term.checked_add_has_room reader.reifier.stack.len 3#usize).mp stack
-            have cap : core.num.Usize.MAX.val = Usize.max := by scalar_tac
-            have nodesBound : nodes.deref.val.length < Usize.max := by scalar_tac
-            have guardsBound : guards.deref.val.length < Usize.max := by scalar_tac
-            exact ⟨⟨by scalar_tac, by scalar_tac, by simpa only [deref_list] using nodesBound,
-              by scalar_tac, by scalar_tac⟩, by simpa only [deref_list] using guardsBound⟩
-          · cases Result.ok_injective checked
-        · cases Result.ok_injective checked
-      · cases Result.ok_injective checked
-    · cases Result.ok_injective checked
-  · cases Result.ok_injective checked
-
 private theorem empty_arena_at (ctx : Context) :
     CompilerAt ctx ⟨⟨alloc.vec.Vec.new Node, alloc.vec.Vec.new Usize,
       alloc.vec.Vec.new (Option machine.Row)⟩, none⟩ := by
@@ -388,51 +304,6 @@ private theorem discard_arena {ctx : Context} {done : Bool} {after : family_span
   obtain ⟨_, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
   exact empty_arena_at ctx
 
-private theorem resume_read {ctx : Context} {before : family_spans.SpanCompiler}
-    {reader : readback.Readback} {done : Bool} {after : family_spans.SpanCompiler}
-    (rows : RowsAt ctx before.arena) (topology : Topological before.arena.nodes.deref)
-    (ready : AtCurrent ctx before.arena (ReadingAt ctx.scope.input before.arena reader ctx.spell ctx.model))
-    (ran : (do
-      let enough ← reader.has_room before.arena.nodes.deref before.arena.guards.deref
-      if enough then
-        let (event, next, nodes, guards) ← reader.step ctx.scope.input before.arena.nodes before.arena.guards
-        match event with
-        | .Pending => ok (false, ({arena := {before.arena with nodes, guards}, job := some (.Read next)} :
-            family_spans.SpanCompiler))
-        | .Ready row => do
-          let stored ← before.arena.rows.push (some row)
-          ok (false, (⟨⟨nodes, guards, stored⟩, none⟩ : family_spans.SpanCompiler))
-        | .Malformed => do
-          let empty ← family_spans.SpanArena.new
-          ok (true, (⟨empty, none⟩ : family_spans.SpanCompiler))
-      else do
-        let empty ← family_spans.SpanArena.new
-        ok (true, (⟨empty, none⟩ : family_spans.SpanCompiler))) = .ok (done, after)) : CompilerAt ctx after := by
-  obtain ⟨enough, checked, execution⟩ := returnedBind ran
-  cases enough with
-  | false => exact discard_arena execution
-  | true =>
-    obtain ⟨⟨event, next, nodes, guards⟩, executed, continuation⟩ := returnedBind execution
-    have space := reader_room checked
-    obtain ⟨⟨extra, extension⟩, guardPrefix⟩ := reader_appends _ _ _ _ _ _ _ _ executed
-    have kept : Keeps before.arena.nodes.deref nodes.deref := by
-      intro index node present
-      simp only [deref_list] at present ⊢
-      rw [extension, List.getElem?_append_left (List.getElem?_eq_some_iff.mp present).1]
-      exact present
-    have topo := reader_appends_topological topology executed
-    cases event with
-    | Pending =>
-      obtain ⟨_, rfl⟩ := Prod.mk.inj (Result.ok_injective continuation)
-      exact ⟨rows_kept (after := ⟨nodes, guards, before.arena.rows⟩) rows kept guardPrefix.to_prefix rfl, topo,
-        fun stored typed => reading_step (ready stored typed) space executed⟩
-    | Ready row =>
-      refine store_row rows kept guardPrefix.to_prefix topo ?_ continuation
-      intro value seen entry expr stored typed
-      obtain rfl := Option.some.inj seen
-      exact (reading_ready (ready stored typed) space (next := ⟨nodes, guards, before.arena.rows⟩) executed).2
-    | Malformed => exact discard_arena continuation
-
 private theorem match_result {ctx : Context} {arena : family_spans.SpanArena}
     {operation first second unifier next expected status}
     (known : MatchingAt ctx arena operation first second unifier expected)
@@ -451,65 +322,102 @@ private theorem match_result {ctx : Context} {arena : family_spans.SpanArena}
   exact meaning ▸ fusion_plan (symbols := ctx.tape.symbols) widthAt left right supported loaded
     (solvedAt ▸ decision) ranked built
 
-private theorem resume_match {ctx : Context} {before : family_spans.SpanCompiler}
-    {unifier : rwlog_term.direct.Unifier} {operation first second}
-    {done : Bool} {after : family_spans.SpanCompiler}
+private theorem resume_job {ctx : Context} {before : family_spans.SpanCompiler}
+    {work : family_spans.SpanWork} {done : Bool} {after : family_spans.SpanCompiler}
     (rows : RowsAt ctx before.arena) (topology : Topological before.arena.nodes.deref)
-    (ready : AtCurrent ctx before.arena (MatchingAt ctx before.arena operation first second unifier))
+    (ready : JobAt ctx before.arena work)
     (ran : (do
-      let room ← unifier.has_room
-      if room then
-        let (status, next) ← unifier.step before.arena.nodes.deref
-        match status with
-        | .Solved => do
-          let bank ← next.into_bindings
-          let opened ← machine.fused_readback operation first second bank before.arena.guards.len
-          match opened with
-          | none =>
-            let stored ← before.arena.rows.push none
-            ok (false, ({arena := {before.arena with rows := stored}, job := none} : family_spans.SpanCompiler))
-          | some reader => ok (false, {before with job := some (.Read reader)})
-        | .NoSolution => do
-          let stored ← before.arena.rows.push none
-          ok (false, ({arena := {before.arena with rows := stored}, job := none} : family_spans.SpanCompiler))
-        | .Pending => ok (false, {before with job := some (.Match next operation first second)})
-        | .Malformed => do
-          let stored ← before.arena.rows.push none
-          ok (false, ({arena := {before.arena with rows := stored}, job := none} : family_spans.SpanCompiler))
-      else do
+      let (event, nodes, guards) ← work.step ctx.scope.input before.arena.nodes before.arena.guards
+      match event with
+      | .Pending next => ok (false, ({arena := {before.arena with nodes, guards}, job := some next} :
+          family_spans.SpanCompiler))
+      | .Ready row => do
+        let stored ← before.arena.rows.push (some row)
+        ok (false, (⟨⟨nodes, guards, stored⟩, none⟩ : family_spans.SpanCompiler))
+      | .Empty | .Unavailable => do
         let stored ← before.arena.rows.push none
-        ok (false, ({arena := {before.arena with rows := stored}, job := none} : family_spans.SpanCompiler))) = .ok (done, after)) :
-    CompilerAt ctx after := by
-  obtain ⟨room, checked, service⟩ := returnedBind ran
-  cases room with
-  | false => exact store_none rows topology service
-  | true =>
-    obtain ⟨⟨status, next⟩, unified, continued⟩ := returnedBind service
-    have space := Runtime.Term.match_has_room checked
-    cases status with
-    | NoSolution | Malformed => exact store_none rows topology continued
-    | Pending =>
-      obtain ⟨_, rfl⟩ := Prod.mk.inj (Result.ok_injective continued)
-      exact ⟨rows, topology, fun stored typed => (match_result (ready stored typed) space unified).1 rfl⟩
-    | Solved =>
-      obtain ⟨bank, moved, reading⟩ := returnedBind continued
-      rw [Runtime.Term.bindings_exact] at moved
-      obtain rfl := Result.ok_injective moved
-      obtain ⟨opened, built, installed⟩ := returnedBind reading
-      cases opened with
-      | none => exact store_none rows topology installed
-      | some reader =>
-        obtain ⟨_, rfl⟩ := Prod.mk.inj (Result.ok_injective installed)
-        exact ⟨rows, topology, fun stored typed => reading_start topology
-          ((match_result (ready stored typed) space unified).2 rfl reader built)⟩
+        ok (false, (⟨⟨nodes, guards, stored⟩, none⟩ : family_spans.SpanCompiler))
+      | .DiscardReadback => do
+        let empty ← family_spans.SpanArena.new
+        ok (true, (⟨empty, none⟩ : family_spans.SpanCompiler))) = .ok (done, after)) : CompilerAt ctx after := by
+  obtain ⟨⟨event, nodes, guards⟩, executed, continuation⟩ := returnedBind ran
+  rcases work with ⟨job⟩
+  cases job with
+  | Read reader =>
+    change AtCurrent ctx before.arena (ReadingAt ctx.scope.input before.arena reader ctx.spell ctx.model) at ready
+    unfold family_spans.SpanWork.step at executed
+    obtain ⟨enough, checked, result⟩ := returnedBind executed
+    cases enough with
+    | false =>
+      obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective result)
+      exact discard_arena continuation
+    | true =>
+      obtain ⟨⟨status, next, foundNodes, foundGuards⟩, physical, returned⟩ := returnedBind result
+      have space := reader_room checked
+      obtain ⟨⟨extra, extension⟩, guardPrefix⟩ := reader_appends _ _ _ _ _ _ _ _ physical
+      have kept : Keeps before.arena.nodes.deref foundNodes.deref := by
+        intro index node present
+        simp only [deref_list] at present ⊢
+        rw [extension, List.getElem?_append_left (List.getElem?_eq_some_iff.mp present).1]
+        exact present
+      have topo := reader_appends_topological topology physical
+      cases status with
+      | Pending =>
+        obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
+        obtain ⟨_, rfl⟩ := Prod.mk.inj (Result.ok_injective continuation)
+        exact ⟨rows_kept (after := ⟨nodes, guards, before.arena.rows⟩) rows kept guardPrefix.to_prefix rfl, topo,
+          fun stored typed => reading_step (ready stored typed) space physical⟩
+      | Ready row =>
+        obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
+        refine store_row rows kept guardPrefix.to_prefix topo ?_ continuation
+        intro value seen entry expr stored typed
+        obtain rfl := Option.some.inj seen
+        exact (ScopedSpans.reading_ready (ready stored typed) space physical).2
+      | Malformed =>
+        obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
+        exact discard_arena continuation
+  | Match unifier operation first second =>
+    change AtCurrent ctx before.arena (MatchingAt ctx before.arena operation first second unifier) at ready
+    unfold family_spans.SpanWork.step at executed
+    obtain ⟨room, checked, result⟩ := returnedBind executed
+    cases room with
+    | false =>
+      obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective result)
+      exact store_none rows topology continuation
+    | true =>
+      obtain ⟨⟨status, next⟩, unified, returned⟩ := returnedBind result
+      have space := Runtime.Term.match_has_room checked
+      cases status with
+      | NoSolution | Malformed =>
+        all_goals
+          obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
+          exact store_none rows topology continuation
+      | Pending =>
+        obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
+        obtain ⟨_, rfl⟩ := Prod.mk.inj (Result.ok_injective continuation)
+        exact ⟨rows, topology, fun stored typed => (match_result (ready stored typed) space unified).1 rfl⟩
+      | Solved =>
+        obtain ⟨bank, moved, reading⟩ := returnedBind returned
+        rw [Runtime.Term.bindings_exact] at moved
+        obtain rfl := Result.ok_injective moved
+        obtain ⟨opened, built, installed⟩ := returnedBind reading
+        cases opened with
+        | none =>
+          obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective installed)
+          exact store_none rows topology continuation
+        | some reader =>
+          obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective installed)
+          obtain ⟨_, rfl⟩ := Prod.mk.inj (Result.ok_injective continuation)
+          exact ⟨rows, topology, fun stored typed => reading_start topology
+            ((match_result (ready stored typed) space unified).2 rfl reader built)⟩
 
 private theorem fusion_started {before : family_spans.SpanCompiler} {operation left right job}
     (ran : before.fusion operation left right = .ok (some job)) :
     ∃ first second unifier, before.arena.row left = .ok (some first) ∧
       before.arena.row right = .ok (some second) ∧
       machine.begin_fusion operation first second = .ok (some unifier) ∧
-      job = .Match unifier operation first second := by
-  unfold family_spans.SpanCompiler.fusion at ran
+      job = ⟨.Match unifier operation first second⟩ := by
+  unfold family_spans.SpanCompiler.fusion family_spans.SpanWork.fusion at ran
   obtain ⟨left, lhs, rest⟩ := returnedBind ran
   cases left with
   | none => cases Result.ok_injective rest
@@ -526,7 +434,7 @@ private theorem fusion_started {before : family_spans.SpanCompiler} {operation l
           (Option.some.inj (Result.ok_injective rest)).symm⟩
 
 private theorem schedule_result {ctx : Context} {before after : family_spans.SpanCompiler}
-    {pending : Option family_spans.Job} {row : Option machine.Row} {done : Bool}
+    {pending : Option family_spans.SpanWork} {row : Option machine.Row} {done : Bool}
     (rows : RowsAt ctx before.arena) (topology : Topological before.arena.nodes.deref)
     (jobKnown : ∀ job, pending = some job → JobAt ctx before.arena job)
     (rowKnown : ∀ value, row = some value →
@@ -557,9 +465,7 @@ private theorem compiler_step {ctx : Context} {before after : family_spans.SpanC
     | some job =>
       have receipt : JobAt ctx before.arena job := by simpa only [jobAt] using stage
       simp only [core.option.Option.take, jobAt] at ran
-      cases job with
-      | Read reader => exact resume_read rows topology receipt (by with_unfolding_all exact ran)
-      | Match unifier operation first second => exact resume_match rows topology receipt (by with_unfolding_all exact ran)
+      exact resume_job rows topology receipt (by with_unfolding_all exact ran)
     | none =>
       simp only [core.option.Option.take, jobAt] at ran
       obtain ⟨⟨pending, prospective⟩, prepared, installed⟩ := returnedBind ran
@@ -583,22 +489,13 @@ private theorem compiler_step {ctx : Context} {before after : family_spans.SpanC
             refine ⟨?_, by simp⟩
             intro job returned
             rw [returned] at created
-            cases job with
-            | Match unifier operation first second =>
-              unfold family_spans.SpanCompiler.source at created
-              obtain ⟨instruction, _, built⟩ := returnedBind created
-              cases instruction with
-              | none => cases Result.ok_injective built
-              | some instruction =>
-                cases instruction <;>
-                  first | cases Result.ok_injective built |
-                    (obtain ⟨_, _, remaining⟩ := returnedBind built
-                     obtain ⟨_, _, lastResult⟩ := returnedBind remaining
-                     cases Result.ok_injective lastResult)
-            | Read reader =>
-              intro other expr stored typed
-              obtain rfl := Option.some.inj (found.symm.trans stored)
-              exact start_source found typed created topology
+            have opened : family_spans.SpanWork.source ctx.scope.input entry.instruction
+                before.arena.guards.len = .ok (some job) := by
+              simpa only [family_spans.SpanCompiler.source] using created
+            obtain ⟨reader, rfl⟩ := ScopedSpans.source_opened opened
+            intro other expr stored typed
+            obtain rfl := Option.some.inj (found.symm.trans stored)
+            exact start_source found typed created topology
         | Meet left right | Join left right _ =>
           all_goals
             simp only [node] at prepared

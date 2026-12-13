@@ -178,6 +178,9 @@ import RwLogVerified.SourceCertificate
 /-- info: 'RwLogVerified.FamilyViews.rows_enumerate' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyViews.rows_enumerate
 
+/-- info: 'RwLogVerified.FamilyViews.rows_span' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyViews.rows_span
+
 /-- info: 'RwLogVerified.FamilyRankMeaning.cached_enumerates' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyRankMeaning.cached_enumerates
 

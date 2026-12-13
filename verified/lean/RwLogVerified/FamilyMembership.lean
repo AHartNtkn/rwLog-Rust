@@ -6,6 +6,7 @@ import RwLogVerified.PartialAdmission
 import RwLogVerified.GroundAutomaton
 import RwLogVerified.SpanEndpoints
 import RwLogVerified.SpanGuards
+import RwLogVerified.SpanObservation
 
 /-! Ground membership over the native, shared family circuit. -/
 
@@ -21,15 +22,14 @@ abbrev Spelling := Nat → Sym
 abbrev Readback := Usize → GTerm
 
 private def FamilyReady (tape : source.SourceTape) (scope : ground.Scope) (claim : family.FamilyClaim) : Prop :=
-  (FamilyCertificate.CheckedPrefix scope claim .Accepted ∧
-    tape.bodies.val = scope.input.bodies.val ∧ ∃ program root, SourceCertificate.SourceAt program root tape) ∨
-  PartialAdmission.PartialAt scope claim
+  (FamilyCertificate.CheckedPrefix scope claim .Accepted ∨ PartialAdmission.PartialAt scope claim) ∧
+    tape.bodies.val = scope.input.bodies.val ∧ ∃ program root, SourceCertificate.SourceAt program root tape
 
 private theorem FamilyReady.table {tape : source.SourceTape} {scope : ground.Scope} {claim : family.FamilyClaim}
     (checked : FamilyReady tape scope claim) {snapshot : table.TableClaim} (held : claim.table = some snapshot) :
     TableScan.DerivationsAt scope snapshot := by
-  rcases checked with exactAt | partialAt
-  · exact (FamilyCertificate.checked_table exactAt.1 held).toDerivationsAt
+  rcases checked.1 with exactAt | partialAt
+  · exact (FamilyCertificate.checked_table exactAt held).toDerivationsAt
   · obtain ⟨snapshotAt, actual, derivations, _, _⟩ := partialAt.table
     cases Option.some.inj (actual.symm.trans held)
     exact derivations
@@ -49,8 +49,8 @@ private theorem FamilyReady.non_table {tape : source.SourceTape} {scope : ground
     (checked : FamilyReady tape scope claim) {position : Nat} {entry : family.ClaimEntry}
     (found : claim.entries.val[position]? = some entry) (nonTable : ∀ address, entry.node ≠ .Table address) :
     FamilyCertificate.CheckedPrefix scope claim .Accepted := by
-  rcases checked with exactAt | partialAt
-  · exact exactAt.1
+  rcases checked.1 with exactAt | partialAt
+  · exact exactAt
   · obtain ⟨address, tableNode⟩ := partial_is_table partialAt found
     exact (nonTable address tableNode).elim
 
@@ -66,28 +66,27 @@ private def PortsAt (scope : ground.Scope) (nodes : Slice Node) (spell : Spellin
     (key : Nat → GTerm) (terms : Readback) (demand : Demand) : Prop :=
   PortAt scope nodes spell key terms demand.left ∧ PortAt scope nodes spell key terms demand.right
 
-private def TypedAt (tape : source.SourceTape) (scope : ground.Scope) (claim : family.FamilyClaim)
+private def TypedAt (tape : source.SourceTape) (claim : family.FamilyClaim)
     (id : Usize) : Prop :=
-  (∀ entry, claim.entries.val[id.val]? = some entry → ∃ raw, SourceCertificate.ExprAt tape entry.instruction raw) ∨
-  PartialAdmission.PartialAt scope claim
+  ∀ entry, claim.entries.val[id.val]? = some entry → ∃ raw, SourceCertificate.ExprAt tape entry.instruction raw
 
 private def DemandAt (tape : source.SourceTape) (scope : ground.Scope) (claim : family.FamilyClaim)
     (nodes : Slice Node) (spell : Spelling) (key : Nat → GTerm) (terms : Readback) (demand : Demand) : Prop :=
-  PortsAt scope nodes spell key terms demand ∧ TypedAt tape scope claim demand.family
+  PortsAt scope nodes spell key terms demand ∧ TypedAt tape claim demand.family
 
 private theorem FamilyReady.child {tape : source.SourceTape} {scope : ground.Scope} {claim : family.FamilyClaim}
     (checked : FamilyReady tape scope claim) (expressions : tape.expressions.val = scope.input.instructions.val)
     {parent child : Usize} {entry : family.ClaimEntry}
-    (found : claim.entries.val[parent.val]? = some entry) (typed : TypedAt tape scope claim parent)
-    (link : FamilyCertificate.CircuitChild child entry.node) : TypedAt tape scope claim child := by
-  rcases typed with typed | lower
-  · rcases checked with ⟨accepted, bodies, program, root, sourceAt⟩ | lower
-    · obtain ⟨raw, parentAt⟩ := typed entry found
-      obtain ⟨_, childEntry, childRaw, childAt, typedChild⟩ :=
-        FamilyCertificate.checked_child_typed sourceAt expressions bodies accepted found parentAt link
-      exact .inl fun other otherAt => ⟨childRaw, Option.some.inj (childAt.symm.trans otherAt) ▸ typedChild⟩
-    · exact .inr lower
-  · exact .inr lower
+    (found : claim.entries.val[parent.val]? = some entry) (typed : TypedAt tape claim parent)
+    (link : FamilyCertificate.CircuitChild child entry.node) : TypedAt tape claim child := by
+  obtain ⟨ready, bodies, program, root, sourceAt⟩ := checked
+  rcases ready with accepted | lower
+  · obtain ⟨raw, parentAt⟩ := typed entry found
+    obtain ⟨_, childEntry, childRaw, childAt, typedChild⟩ :=
+      FamilyCertificate.checked_child_typed sourceAt expressions bodies accepted found parentAt link
+    exact fun other otherAt => ⟨childRaw, Option.some.inj (childAt.symm.trans otherAt) ▸ typedChild⟩
+  · obtain ⟨address, tableNode⟩ := partial_is_table lower found
+    simp [tableNode, FamilyCertificate.CircuitChild] at link
 
 private def point (key : Nat → GTerm) (terms : Readback) (demand : Demand) : GTerm × GTerm :=
   (portValue key terms demand.left, portValue key terms demand.right)
@@ -437,67 +436,13 @@ private theorem span_exact {nodes : Slice Node} {spell : Spelling}
         have extended := (exactEndpoints witness).mpr ⟨by intro _ _ h; simp at h, l.symm, r.symm⟩
         exact (SpanGuards.guards_exact groundAt machineAt typed atEnv extended guarded).2.mpr holds
 
-private theorem generated_exact {nodes : Slice Node} {spell : Spelling}
-    {scope : ground.Scope} {tape : source.SourceTape} {key : Nat → GTerm} {S : Sorts}
-    {arena : family_spans.SpanArena} {row : machine.Row} {span : Span}
-    {left right : Port} {a b : GTerm} {fuel remaining : Usize} {out : Bool}
-    (groundAt : GroundCertificate.ScopeAt tape scope spell key S)
-    (machineAt : GroundAutomaton.AutomatonAt tape scope.automaton spell S)
-    (typed : DirectReference.RowSpanAt arena.nodes.deref spell arena.guards.val row span)
-    (first : FamilyKeys.PortAt scope.input nodes spell key left a)
-    (second : FamilyKeys.PortAt scope.input nodes spell key right b)
-    (ran : span_match.contains_generated scope nodes arena row left right fuel = .ok (some out, remaining)) :
-    remaining.val ≤ fuel.val ∧ (out = true ↔ (a, b) ∈ span.denAt S.interp) := by
-  unfold span_match.contains_generated at ran
-  obtain ⟨cell, empty, initialized⟩ := returnedBind ran
-  obtain ⟨bindings, pushed, matched⟩ := returnedBind initialized
-  obtain ⟨⟨answer, after, leftFuel⟩, calculated, rest⟩ := returnedBind matched
-  have initial := SpanBindings.initial empty pushed
-  have vacant : SpanEndpoints.BindingsGround scope.input nodes spell key (fun _ => none) := by
-    intro slot port absent
-    simp at absent
-  obtain ⟨leftover, matching⟩ := SpanEndpoints.match_ports_exact groundAt
-    (.generated typed.left) (.generated typed.right) first second initial vacant calculated
-  cases answer with
-  | none => simp at rest
-  | some answer =>
-    cases answer with
-    | false =>
-      obtain ⟨same, rfl⟩ := Prod.mk.inj (Result.ok_injective rest)
-      obtain rfl := Option.some.inj same
-      refine ⟨leftover, ?_⟩
-      constructor
-      · intro impossible
-        cases impossible
-      · rintro ⟨σ, l, r, _⟩
-        exact (matching σ ⟨by intro _ _ h; simp at h, l.symm, r.symm⟩).elim
-    | true =>
-      obtain ⟨⟨accepted, final, balance⟩, guarded, result⟩ := returnedBind rest
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective result)
-      obtain ⟨environment, atEnv, groundEnv, exactEndpoints⟩ := matching
-      obtain ⟨σ, valuation⟩ := SpanEndpoints.extends_exists groundEnv
-      have windowAt : SpanGuards.WindowAt (.Generated arena.nodes.deref) tape spell arena.guards.deref
-          ⟨row.first_guard, row.end_guard⟩ span.c := by
-        refine ⟨typed.guardCount, by simpa only [Runtime.Term.deref_list] using typed.guardBound, ?_⟩
-        intro i pat expected
-        obtain ⟨id, stored, term⟩ := typed.guardAt i pat expected
-        exact ⟨id, by simpa only [Runtime.Term.deref_list] using stored, .generated term⟩
-      obtain ⟨budget, correct⟩ := SpanGuards.window_exact groundAt machineAt windowAt atEnv valuation guarded
-      refine ⟨budget.trans leftover, ⟨?_, ?_⟩⟩
-      · intro trueAt
-        obtain ⟨_, l, r⟩ := (exactEndpoints σ).mp valuation
-        exact ⟨σ, l.symm, r.symm, correct.mp trueAt⟩
-      · rintro ⟨witness, l, r, holds⟩
-        have extended := (exactEndpoints witness).mpr ⟨by intro _ _ h; simp at h, l.symm, r.symm⟩
-        exact (SpanGuards.window_exact groundAt machineAt windowAt atEnv extended guarded).2.mpr holds
-
 private theorem step_exact {nodes : Slice Node} {spell : Spelling} {terms : Readback}
     {scope : ground.Scope} {tape : source.SourceTape} {key : Nat → GTerm} {S : Sorts}
     {claim : family.FamilyClaim} {demand : Demand} {fuel remaining : Usize} {out : Step}
     {cache after : alloc.vec.Vec Resolution}
     (groundAt : GroundCertificate.ScopeAt tape scope spell key S) (index : FamilyKeys.IndexAt scope.input)
     (checked : FamilyReady tape scope claim)
-    (sorts : GroundAutomaton.AutomatonAt tape scope.automaton spell S ∨ PartialAdmission.PartialAt scope claim)
+    (sorts : GroundAutomaton.AutomatonAt tape scope.automaton spell S)
     (compiled : FamilySpans.CompiledRowsAt tape S.interp spell key claim ∨ PartialAdmission.PartialAt scope claim)
     (readyDemand : DemandAt tape scope claim nodes spell key terms demand)
     (cached : FamilyKeys.CacheAt scope.input nodes spell cache.val)
@@ -511,7 +456,7 @@ private theorem step_exact {nodes : Slice Node} {spell : Spelling} {terms : Read
   | none => simp [found] at ran
   | some entry =>
     have childTyped {child : Usize} (link : FamilyCertificate.CircuitChild child entry.node) :
-        TypedAt tape scope claim child :=
+        TypedAt tape claim child :=
       checked.child groundAt.expressions found typed link
     simp only [found] at ran
     cases node : entry.node with
@@ -563,18 +508,12 @@ private theorem step_exact {nodes : Slice Node} {spell : Spelling} {terms : Read
       | some value =>
         obtain ⟨same, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
         obtain rfl := Option.some.inj same
-        have notPartial : ¬ PartialAdmission.PartialAt scope claim := by
-          intro partialAt
-          obtain ⟨other, tableNode⟩ := partial_is_table partialAt found
-          simp [node] at tableNode
-        have typedAt := typed.resolve_right notPartial
-        have machineAt := sorts.resolve_right notPartial
         have exactAt := checked.non_table found (by intro other; simp [node])
         obtain ⟨sameAddress, lhs, rhs, window, sourceRead⟩ := FamilyCertificate.span_source exactAt found node
-        obtain ⟨_, sourceTyped⟩ := typedAt entry found
+        obtain ⟨_, sourceTyped⟩ := typed entry found
         rw [← sameAddress] at sourceTyped
         obtain ⟨span, typedExpr, shape⟩ := read_span sourceTyped (groundAt.expressions.symm ▸ sourceRead)
-        obtain ⟨budget, correct⟩ := span_exact groundAt machineAt sourceRead shape ports.1 ports.2 tested
+        obtain ⟨budget, correct⟩ := span_exact groundAt sorts sourceRead shape ports.1 ports.2 tested
         refine ⟨budget, cached, trivial, ?_⟩
         simpa only [member, pairs, found, node, point, meaning, FamilyCertificate.span_pairs_exact spell typedExpr]
           using correct
@@ -599,9 +538,29 @@ private theorem step_exact {nodes : Slice Node} {spell : Spelling} {terms : Read
       | some value =>
         obtain ⟨same, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
         obtain rfl := Option.some.inj same
+        have atAddress : address = entry.instruction := by
+          rcases checked.1 with exactAt | partialAt
+          · exact FamilyCertificate.table_address exactAt found node
+          · rw [partialAt.entries] at found
+            cases val : demand.family.val with
+            | zero =>
+              have entryAt : PartialAdmission.rootEntry scope.input.root = entry := by simpa [val] using found
+              subst entry
+              exact (family.FamilyNode.Table.inj node).symm
+            | succ rest => simp_all
+        obtain ⟨expr, typedExpr⟩ := typed entry found
+        obtain ⟨program, root, sourceAt⟩ := checked.2.2
+        have rowAt {snapshot : table.TableClaim} {rows : Slice table.Row} {spanId : Usize}
+            (held : claim.table = some snapshot)
+            (selected : TableScan.selected snapshot (TableScan.unbound address) = some rows)
+            (present : TableScan.HasValue rows.val (.Span spanId)) :
+            ∃ arena row span, snapshot.arena = some arena ∧ arena.spans.val[spanId.val]? = some row ∧
+              DirectReference.RowSpanAt arena.nodes.deref spell arena.guards.val row span := by
+          exact TableCertificate.row_span sourceAt groundAt checked.2.1 (atAddress.symm ▸ typedExpr)
+            (checked.table held) selected present
         obtain ⟨newCache, _, budget, exactTable⟩ :=
-          FamilyTableMembership.table_exact index groundAt (fun _ held => checked.table held)
-            ports.1 ports.2 cached tested
+          FamilyTableMembership.table_exact index groundAt sorts (fun _ held => checked.table held)
+            (fun _ _ held selected _ present => rowAt held selected present) ports.1 ports.2 cached tested
         exact ⟨budget, newCache, trivial, by
           cases held : claim.table <;>
             simpa only [member, pairs, found, node, meaning, held, point] using exactTable value rfl⟩
@@ -653,19 +612,11 @@ private theorem step_exact {nodes : Slice Node} {spell : Spelling} {terms : Read
               | some value =>
                 obtain ⟨same, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective finished)
                 obtain rfl := Option.some.inj same
-                rcases typed with ready | partialAt
-                · obtain ⟨_, source⟩ := ready entry found
-                  obtain ⟨dense, represented, agrees⟩ := exactRows actual loaded found source
-                  have machineAt : GroundAutomaton.AutomatonAt tape scope.automaton spell S := by
-                    rcases sorts with machineAt | partialAt
-                    · exact machineAt
-                    · obtain ⟨address, tableNode⟩ := partial_is_table partialAt found
-                      simp [node] at tableNode
-                  obtain ⟨budget, truth⟩ := generated_exact groundAt machineAt represented ports.1 ports.2 matched
-                  refine ⟨budget, cached, trivial, ?_⟩
-                  exact truth.trans (Set.ext_iff.mp agrees _)
-                · obtain ⟨address, tableNode⟩ := partial_is_table partialAt found
-                  simp [node] at tableNode
+                obtain ⟨_, source⟩ := typed entry found
+                obtain ⟨dense, represented, agrees⟩ := exactRows actual loaded found source
+                obtain ⟨budget, truth⟩ := SpanObservation.generated_exact groundAt sorts represented ports.1 ports.2 matched
+                refine ⟨budget, cached, trivial, ?_⟩
+                exact truth.trans (Set.ext_iff.mp agrees _)
         · obtain ⟨address, tableNode⟩ := partial_is_table partialAt found
           simp [node] at tableNode
       | some middle =>
@@ -753,7 +704,7 @@ private theorem loop_exact {nodes : Slice Node} {spell : Spelling} {terms : Read
     {cache : alloc.vec.Vec Resolution}
     (groundAt : GroundCertificate.ScopeAt tape scope spell key S) (index : FamilyKeys.IndexAt scope.input)
     (checked : FamilyReady tape scope claim)
-    (sorts : GroundAutomaton.AutomatonAt tape scope.automaton spell S ∨ PartialAdmission.PartialAt scope claim)
+    (sorts : GroundAutomaton.AutomatonAt tape scope.automaton spell S)
     (compiled : FamilySpans.CompiledRowsAt tape S.interp spell key claim ∨ PartialAdmission.PartialAt scope claim)
     (atDemand : DemandAt tape scope claim nodes spell key terms demand)
     (frames : StackAt stack trail)
@@ -819,9 +770,9 @@ private theorem contains_ready {nodes : Slice Node} {spell : Spelling} {terms : 
     (groundAt : GroundCertificate.ScopeAt tape scope spell key S) (index : FamilyKeys.IndexAt scope.input)
     (l : PortAt scope nodes spell key terms (.Term left)) (r : PortAt scope nodes spell key terms (.Term right))
     (checked : FamilyReady tape scope claim)
-    (sorts : GroundAutomaton.AutomatonAt tape scope.automaton spell S ∨ PartialAdmission.PartialAt scope claim)
+    (sorts : GroundAutomaton.AutomatonAt tape scope.automaton spell S)
     (compiled : FamilySpans.CompiledRowsAt tape S.interp spell key claim ∨ PartialAdmission.PartialAt scope claim)
-    (typed : TypedAt tape scope claim root)
+    (typed : TypedAt tape claim root)
     (ran : family_membership.contains scope claim nodes root left right fuel = .ok (some out)) :
     out = true ↔ (terms left, terms right) ∈ pairs tape S.interp spell key claim.table claim.entries.val root.val := by
   have empty : StackAt (⟨alloc.vec.Vec.new (Option Branch), 0#usize⟩ :
@@ -846,7 +797,7 @@ theorem contains_exact {nodes : Slice Node} {spell : Spelling} {terms : Readback
       ∃ raw, SourceCertificate.ExprAt tape entry.instruction raw)
     (ran : family_membership.contains scope claim nodes root left right fuel = .ok (some out)) :
     out = true ↔ (terms left, terms right) ∈ pairs tape S.interp spell key claim.table claim.entries.val root.val :=
-  contains_ready groundAt index l r (.inl ⟨checked, bodies, program, rootExpr, sourceAt⟩) (.inl sorts) (.inl compiled) (.inl typed) ran
+  contains_ready groundAt index l r ⟨.inl checked, bodies, program, rootExpr, sourceAt⟩ sorts (.inl compiled) typed ran
 
 /-- A decision exposed by the public Rust answer view uses a circuit
 accepted on the original source even when it was offered after startup. -/
@@ -935,7 +886,12 @@ theorem public_root_contains {started after : query.Query} {credits : Nat}
 theorem public_contains_partial {state : query.Query} {nodes : Slice Node} {spell : Spelling}
     {terms : Readback} {tape : source.SourceTape} {key : Nat → GTerm} {S : Sorts}
     {id left right fuel : Usize} {out : Bool} {slot : Nat} {claim : family.FamilyClaim}
+    {program : SourceCertificate.RawProgram} {rootExpr : SourceCertificate.RawExpr}
     (groundAt : GroundCertificate.ScopeAt tape (FamilyGate.scopeOf state) spell key S)
+    (sorts : GroundAutomaton.AutomatonAt tape (FamilyGate.scopeOf state).automaton spell S)
+    (sourceAt : SourceCertificate.SourceAt program rootExpr tape)
+    (root : (FamilyGate.scopeOf state).input.root = tape.root)
+    (bodies : tape.bodies.val = (FamilyGate.scopeOf state).input.bodies.val)
     (index : FamilyKeys.IndexAt (FamilyGate.scopeOf state).input)
     (l : PortAt (FamilyGate.scopeOf state) nodes spell key terms (.Term left))
     (r : PortAt (FamilyGate.scopeOf state) nodes spell key terms (.Term right))
@@ -946,7 +902,7 @@ theorem public_contains_partial {state : query.Query} {nodes : Slice Node} {spel
     (ran : state.contains id nodes (left, right) fuel = .ok (some out)) :
     ∃ snapshot, claim.table = some snapshot ∧
       (out = true ↔ (terms left, terms right) ∈
-        TableCertificate.unbound_pairs key snapshot (FamilyGate.scopeOf state).input.root) := by
+        TableCertificate.unbound_pairs spell S.interp key snapshot (FamilyGate.scopeOf state).input.root) := by
   obtain ⟨snapshot, held, _, _, _⟩ := checked.table
   refine ⟨snapshot, held, ?_⟩
   have actual : family_membership.contains (FamilyGate.scopeOf state) claim nodes
@@ -954,7 +910,14 @@ theorem public_contains_partial {state : query.Query} {nodes : Slice Node} {spel
     simp only [query.Query.contains, FamilyGate.partial_family_at stored positive encoded, bind_ok,
       query.Query.scope, gate.Query.input, machine.Reference.impl.input] at ran
     exact ran
-  have truth := contains_ready groundAt index l r (.inr checked) (.inr checked) (.inr checked) (.inr checked) actual
+  have typed : TypedAt tape claim 0#usize := by
+    intro entry found
+    rw [checked.entries] at found
+    obtain rfl : PartialAdmission.rootEntry (FamilyGate.scopeOf state).input.root = entry := by
+      simpa using found
+    exact ⟨rootExpr, by simpa only [PartialAdmission.rootEntry, root] using sourceAt.queryAt⟩
+  have truth := contains_ready groundAt index l r ⟨.inr checked, bodies, program, rootExpr, sourceAt⟩
+    sorts (.inr checked) typed actual
   simpa [pairs, checked.entries, PartialAdmission.rootEntry, held] using truth
 
 /-- Ground handles read through the public view retain their checked DAG children. -/

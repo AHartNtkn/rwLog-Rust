@@ -5,7 +5,7 @@ namespace RwLogVerified.TableClosure
 
 open Aeneas Aeneas.Std Result rwlog_certificate
 open SourceCertificate (returnedBind)
-open TableScan (Coverage Has Pair RowsAt Sorted contains_at read_vec read_slice
+open TableScan (Coverage Has HasValue AllGround Pair RowsAt Sorted contains_at contains_value_at read_vec read_slice
   sequenceStart sequenceFollow sequencePair sequence_start_eval sequence_follow_eval sequence_pair_eval)
 open TableLookup (selected)
 
@@ -65,17 +65,31 @@ private def Local (scope : ground.Scope) (snapshot : table.TableClaim) (demand :
     scope.input.instructions.val[entry.demand.instruction.val]? = some instruction ∧
     obligation entry (Coverage scope snapshot entry.demand entry.rows.deref instruction)
 
-private def oriented (converse : Bool) (pair : Pair) : Pair :=
-  if converse then (pair.2, pair.1) else pair
+private def oriented (converse : Bool) (value : table.RowValue) : Option table.RowValue :=
+  match converse, value with
+  | false, value => some value
+  | true, .Ground pair => some (.Ground (pair.2, pair.1))
+  | true, .Span _ => none
 
 private def CopyRow (output : Slice table.Row) (converse : Bool) (row : table.Row) : Prop :=
-  Has output.val (oriented converse row.pair)
+  ∃ value, oriented converse row.value = some value ∧ HasValue output.val value
 
 private theorem copy_has {output : Slice table.Row} {input : table.DemandRows} {converse : Bool}
     (covered : ∀ row ∈ input.rows.val, CopyRow output converse row)
-    {pair : Pair} (seen : Has input.rows.val pair) : Has output.val (oriented converse pair) := by
-  obtain ⟨row, member, rfl⟩ := seen
-  exact covered row member
+    {value transformed : table.RowValue} (read : oriented converse value = some transformed)
+    (seen : HasValue input.rows.val value) : HasValue output.val transformed := by
+  obtain ⟨row, member, same⟩ := seen
+  obtain ⟨actual, atValue, found⟩ := covered row member
+  rw [same, read] at atValue
+  exact Option.some.inj atValue ▸ found
+
+private theorem copy_ground {output : Slice table.Row} {input : table.DemandRows}
+    (covered : ∀ row ∈ input.rows.val, CopyRow output true row) : AllGround input.rows.val := by
+  intro row member
+  obtain ⟨value, transformed, _⟩ := covered row member
+  cases read : row.value with
+  | Ground pair => exact ⟨pair, rfl⟩
+  | Span span => simp [oriented, read] at transformed
 
 private def CopyTail (snapshot : table.TableClaim) (output : Slice table.Row)
     (next : Option Usize) (converse : Bool) (goal : Prop) : Prop :=
@@ -91,14 +105,29 @@ private def CopyAt (snapshot : table.TableClaim) (source row : Usize) (next : Op
     ((∀ row ∈ input.rows.val, CopyRow output converse row) → CopyTail snapshot output next converse goal)
 
 private def MeetRow (output : Slice table.Row) (other : table.DemandRows) (row : table.Row) : Prop :=
-  Has other.rows.val row.pair → Has output.val row.pair
+  ∃ pair, row.value = .Ground pair ∧ AllGround other.rows.val ∧
+    (Has other.rows.val pair → Has output.val pair)
 
 private theorem meet_has {output : Slice table.Row} {first second : table.DemandRows}
     (covered : ∀ row ∈ first.rows.val, MeetRow output second row)
     {pair : Pair} (left : Has first.rows.val pair) (right : Has second.rows.val pair) :
     Has output.val pair := by
-  obtain ⟨row, member, rfl⟩ := left
-  exact covered row member right
+  obtain ⟨row, member, value⟩ := left
+  obtain ⟨other, same, _, deliver⟩ := covered row member
+  obtain rfl := table.RowValue.Ground.inj (value.symm.trans same)
+  exact deliver right
+
+private theorem meet_ground {output : Slice table.Row} {first second : table.DemandRows}
+    (covered : ∀ row ∈ first.rows.val, MeetRow output second row) :
+    first.rows.val = [] ∨ AllGround first.rows.val ∧ AllGround second.rows.val := by
+  cases entries : first.rows.val with
+  | nil => exact .inl rfl
+  | cons row rest =>
+    have firstMember : row ∈ first.rows.val := by simp [entries]
+    refine .inr ⟨?_, (covered row firstMember).choose_spec.2.1⟩
+    intro entry member
+    have back : entry ∈ first.rows.val := entries.symm ▸ member
+    exact ⟨(covered entry back).choose, (covered entry back).choose_spec.1⟩
 
 private def MeetAt (snapshot : table.TableClaim) (first second row : Usize)
     (output : Slice table.Row) (goal : Prop) : Prop :=
@@ -107,19 +136,21 @@ private def MeetAt (snapshot : table.TableClaim) (first second row : Usize)
     Checked left.rows.val row.val (MeetRow output right) ∧
     ((∀ row ∈ left.rows.val, MeetRow output right row) → goal)
 
-private def JoinPair (output : table.DemandRows) (reverse : Bool) (outer inner : table.Row) : Prop :=
-  Has output.rows.deref.val (sequencePair outer.pair inner.pair reverse)
+private def JoinPair (output : table.DemandRows) (reverse : Bool) (outer : Pair)
+    (inner : table.Row) : Prop :=
+  ∃ pair, inner.value = .Ground pair ∧ Has output.rows.deref.val (sequencePair outer pair reverse)
 
 private def JoinRow (snapshot : table.TableClaim) (output : table.DemandRows)
     (inner : Usize) (reverse : Bool) (outer : table.Row) : Prop :=
-  ∃ rows, selected snapshot (sequenceFollow output.demand inner outer.pair reverse) = some rows ∧
-    ∀ row ∈ rows.val, JoinPair output reverse outer row
+  ∃ pair rows, outer.value = .Ground pair ∧
+    selected snapshot (sequenceFollow output.demand inner pair reverse) = some rows ∧
+    ∀ row ∈ rows.val, JoinPair output reverse pair row
 
 private def BucketAt (snapshot : table.TableClaim) (output : table.DemandRows)
     (inner : Usize) (reverse : Bool) (outer : table.Row) (cursor : Usize × Usize) : Prop :=
-  ∃ entry, snapshot.demands.val[cursor.1.val]? = some entry ∧
-    entry.demand = sequenceFollow output.demand inner outer.pair reverse ∧
-    Checked entry.rows.val cursor.2.val (JoinPair output reverse outer)
+  ∃ pair entry, outer.value = .Ground pair ∧ snapshot.demands.val[cursor.1.val]? = some entry ∧
+    entry.demand = sequenceFollow output.demand inner pair reverse ∧
+    Checked entry.rows.val cursor.2.val (JoinPair output reverse pair)
 
 private def JoinAt (snapshot : table.TableClaim) (outer inner : Usize) (reverse : Bool) (row : Usize)
     (bucket : Option (Usize × Usize)) (output : table.DemandRows) (goal : Prop) : Prop :=
@@ -206,34 +237,42 @@ private theorem check_copy {scope : ground.Scope} {snapshot : table.TableClaim}
       exact ⟨done, output, instruction, stored, declared, nextInput, nextAt, Checked.empty _ _, ends⟩
   | some sourceRow =>
     rw [found] at called
-    have stepResult (test : Bool)
-        (tested : table.contains output.rows.deref (oriented converse sourceRow.pair) = .ok test)
-        (continued : (if test then do
-          let nextRow ← row + 1#usize
-          ok (.Copy demand source nextRow next converse : table.CheckState)
+    have stepResult {value : table.RowValue}
+        (transformed : oriented converse sourceRow.value = some value)
+        (continued : (do
+          let test ← table.contains_value output.rows.deref value
+          if test then do
+            let nextRow ← row + 1#usize
+            ok (.Copy demand source nextRow next converse : table.CheckState)
           else ok .Rejected) = .ok after) : At scope snapshot after := by
+      obtain ⟨test, tested, resumed⟩ := returnedBind continued
       cases test with
       | false =>
-        obtain rfl := (Result.ok_injective continued).symm
+        obtain rfl := (Result.ok_injective resumed).symm
         trivial
       | true =>
-        obtain ⟨nextRow, advanced, returned⟩ := returnedBind continued
+        obtain ⟨nextRow, advanced, returned⟩ := returnedBind resumed
         obtain rfl := (Result.ok_injective returned).symm
         have valid : CopyRow output.rows.deref converse sourceRow :=
-          (contains_at (sorted_rows rowsAt stored) tested).mp rfl
+          ⟨value, transformed, (contains_value_at (sorted_rows rowsAt stored) tested).mp rfl⟩
         exact ⟨done, output, instruction, stored, declared, input, inputAt,
           (add_one advanced).symm ▸ scan.extend found valid, finish⟩
-    have afterRead : (do
-      let test ← table.contains output.rows.deref (oriented converse sourceRow.pair)
-      if test then do
-        let nextRow ← row + 1#usize
-        ok (.Copy demand source nextRow next converse : table.CheckState)
-      else ok .Rejected) = .ok after := by
-      rcases sourceRow with ⟨⟨left, right⟩, fact⟩
-      cases converse <;>
-        simp only [oriented, Bool.false_eq_true, ite_false, ite_true, demand_index stored, bind_ok] at called ⊢ <;> exact called
-    obtain ⟨test, tested, continued⟩ := returnedBind afterRead
-    exact stepResult test tested continued
+    cases converse with
+    | false =>
+      apply stepResult (value := sourceRow.value) rfl
+      simp only [Bool.false_eq_true, ite_false, demand_index stored, bind_ok] at called
+      with_unfolding_all exact called
+    | true =>
+      cases kind : sourceRow.value with
+      | Span span =>
+        simp only [ite_true, kind] at called
+        obtain rfl := (Result.ok_injective called).symm
+        trivial
+      | Ground pair =>
+        rcases pair with ⟨left, right⟩
+        apply stepResult (value := .Ground (right, left)) (by simp [oriented, kind])
+        simp only [ite_true, kind, demand_index stored, bind_ok] at called
+        with_unfolding_all exact called
 
 private theorem check_meet {scope : ground.Scope} {snapshot : table.TableClaim}
     (rowsAt : RowsAt snapshot) {demand first second row : Usize} {after : table.CheckState}
@@ -248,31 +287,46 @@ private theorem check_meet {scope : ground.Scope} {snapshot : table.TableClaim}
     exact advance_demand done stored ⟨instruction, declared, finish (scan.all found)⟩ called
   | some sourceRow =>
     rw [found] at called
-    simp only [demand_index rightAt, demand_index stored, bind_ok] at called
-    have advanced (valid : MeetRow output.rows.deref right sourceRow)
-        (continued : (do
-          let nextRow ← row + 1#usize
-          ok (.Meet demand first second nextRow : table.CheckState)) = .ok after) :
-        At scope snapshot after := by
-      obtain ⟨nextRow, moved, returned⟩ := returnedBind continued
-      obtain rfl := (Result.ok_injective returned).symm
-      exact ⟨done, output, instruction, stored, declared, left, right, leftAt, rightAt,
-        (add_one moved).symm ▸ scan.extend found valid, finish⟩
-    obtain ⟨test, tested, continued⟩ := returnedBind called
-    cases test with
-    | false =>
-      apply advanced (continued := continued)
-      intro present
-      exact (Bool.false_ne_true ((contains_at (sorted_rows rowsAt rightAt) tested).mpr
-        (by simpa only [Runtime.Term.deref_list] using present))).elim
-    | true =>
-      obtain ⟨covered, checked, next⟩ := returnedBind continued
-      cases covered with
-      | false =>
-        obtain rfl := (Result.ok_injective next).symm
+    cases kind : sourceRow.value with
+    | Span span =>
+      simp only [kind, table.RowValue.ground, bind_ok] at called
+      obtain rfl := (Result.ok_injective called).symm
+      trivial
+    | Ground pair =>
+      simp only [kind, table.RowValue.ground, demand_index rightAt, demand_index stored, bind_ok] at called
+      obtain ⟨firstSpan, testedSpan, resumed⟩ := returnedBind called
+      by_cases atEnd : firstSpan = right.rows.len
+      · have peers := TableScan.all_ground_of_first_span (sorted_rows rowsAt rightAt) testedSpan
+          (by simp only [atEnd, alloc.vec.Vec.len_val, Runtime.Term.deref_list])
+        simp [atEnd] at resumed
+        have advanced (valid : Has right.rows.val pair → Has output.rows.deref.val pair)
+            (continued : (do
+              let nextRow ← row + 1#usize
+              ok (.Meet demand first second nextRow : table.CheckState)) = .ok after) :
+            At scope snapshot after := by
+          obtain ⟨nextRow, moved, returned⟩ := returnedBind continued
+          obtain rfl := (Result.ok_injective returned).symm
+          have evidence : MeetRow output.rows.deref right sourceRow :=
+            ⟨pair, kind, by simpa only [Runtime.Term.deref_list] using peers, valid⟩
+          exact ⟨done, output, instruction, stored, declared, left, right, leftAt, rightAt,
+            (add_one moved).symm ▸ scan.extend found evidence, finish⟩
+        obtain ⟨test, tested, continued⟩ := returnedBind resumed
+        cases test with
+        | false =>
+          apply advanced (continued := continued)
+          intro present
+          exact (Bool.false_ne_true ((contains_at (sorted_rows rowsAt rightAt) tested).mpr
+            (by simpa only [Runtime.Term.deref_list] using present))).elim
+        | true =>
+          obtain ⟨covered, checked, next⟩ := returnedBind continued
+          cases covered with
+          | false =>
+            obtain rfl := (Result.ok_injective next).symm
+            trivial
+          | true => exact advanced (fun _ => (contains_at (sorted_rows rowsAt stored) checked).mp rfl) next
+      · simp [atEnd] at resumed
+        subst after
         trivial
-      | true => exact advanced (fun _ => (contains_at (sorted_rows rowsAt stored) checked).mp rfl) next
-
 
 private theorem check_join {scope : ground.Scope} {snapshot : table.TableClaim}
     (rowsAt : RowsAt snapshot) {demand outer inner row : Usize} {reverse : Bool}
@@ -288,81 +342,103 @@ private theorem check_join {scope : ground.Scope} {snapshot : table.TableClaim}
     exact advance_demand done stored ⟨instruction, declared, finish (scan.all found)⟩ called
   | some sourceRow =>
     rw [found] at called
-    have stepBucket {source cursor : Usize} {rhs : table.DemandRows}
-        (located : snapshot.demands.val[source.val]? = some rhs)
-        (key : rhs.demand = sequenceFollow output.demand inner sourceRow.pair reverse)
-        (checked : Checked rhs.rows.val cursor.val (JoinPair output reverse sourceRow))
-        (continued : (do
-          match rhs.rows.val[cursor.val]? with
-          | none =>
-            let nextRow ← row + 1#usize
-            ok (.Join demand outer inner reverse nextRow none : table.CheckState)
-          | some candidate =>
-            let covered ← table.contains output.rows.deref (sequencePair sourceRow.pair candidate.pair reverse)
-            if covered then
-              let nextCursor ← cursor + 1#usize
-              ok (.Join demand outer inner reverse row (some (source, nextCursor)) : table.CheckState)
-            else ok .Rejected) = .ok after) : At scope snapshot after := by
-      cases read : rhs.rows.val[cursor.val]? with
-      | none =>
-        rw [read] at continued
-        obtain ⟨nextRow, moved, returned⟩ := returnedBind continued
-        obtain rfl := (Result.ok_injective returned).symm
-        have here : JoinRow snapshot output inner reverse sourceRow := by
-          refine ⟨rhs.rows.deref, stored_selected rowsAt located key, fun candidate member => ?_⟩
-          exact checked.all read candidate (by simpa only [Runtime.Term.deref_list] using member)
-        exact ⟨done, output, instruction, stored, declared, input, inputAt,
-          (add_one moved).symm ▸ scan.extend found here, trivial, finish⟩
-      | some candidate =>
-        rw [read] at continued
-        obtain ⟨covered, tested, decided⟩ := returnedBind continued
-        cases covered with
-        | false =>
-          obtain rfl := (Result.ok_injective decided).symm
-          trivial
-        | true =>
-          obtain ⟨nextCursor, moved, returned⟩ := returnedBind decided
+    cases kind : sourceRow.value with
+    | Span span =>
+      simp only [kind, table.RowValue.ground, bind_ok] at called
+      obtain rfl := (Result.ok_injective called).symm
+      trivial
+    | Ground outerPair =>
+      simp only [kind, table.RowValue.ground, bind_ok] at called
+      have stepBucket {source cursor : Usize} {rhs : table.DemandRows}
+          (located : snapshot.demands.val[source.val]? = some rhs)
+          (key : rhs.demand = sequenceFollow output.demand inner outerPair reverse)
+          (checked : Checked rhs.rows.val cursor.val (JoinPair output reverse outerPair))
+          (continued : (do
+            match rhs.rows.val[cursor.val]? with
+            | none =>
+              let nextRow ← row + 1#usize
+              ok (.Join demand outer inner reverse nextRow none : table.CheckState)
+            | some candidate =>
+              match candidate.value with
+              | .Span _ => ok .Rejected
+              | .Ground innerPair =>
+                let covered ← table.contains output.rows.deref (sequencePair outerPair innerPair reverse)
+                if covered then
+                  let nextCursor ← cursor + 1#usize
+                  ok (.Join demand outer inner reverse row (some (source, nextCursor)) : table.CheckState)
+                else ok .Rejected) = .ok after) : At scope snapshot after := by
+        cases read : rhs.rows.val[cursor.val]? with
+        | none =>
+          rw [read] at continued
+          obtain ⟨nextRow, moved, returned⟩ := returnedBind continued
           obtain rfl := (Result.ok_injective returned).symm
-          have valid : JoinPair output reverse sourceRow candidate :=
-            (contains_at (sorted_rows rowsAt stored) tested).mp rfl
-          exact ⟨done, output, instruction, stored, declared, input, inputAt, scan,
-            ⟨sourceRow, found, rhs, located, key, (add_one moved).symm ▸ checked.extend read valid⟩,
-            finish⟩
-    cases bucket with
-    | none =>
-      simp only [demand_index stored, bind_ok, sequence_follow_eval] at called
-      obtain ⟨lookup, located, continuation⟩ := returnedBind called
-      cases lookup with
+          have here : JoinRow snapshot output inner reverse sourceRow := by
+            refine ⟨outerPair, rhs.rows.deref, kind, stored_selected rowsAt located key, fun candidate member => ?_⟩
+            exact checked.all read candidate (by simpa only [Runtime.Term.deref_list] using member)
+          exact ⟨done, output, instruction, stored, declared, input, inputAt,
+            (add_one moved).symm ▸ scan.extend found here, trivial, finish⟩
+        | some candidate =>
+          simp only [read] at continued
+          cases candidateKind : candidate.value with
+          | Span span =>
+            simp only [candidateKind] at continued
+            obtain rfl := (Result.ok_injective continued).symm
+            trivial
+          | Ground innerPair =>
+            simp only [candidateKind] at continued
+            obtain ⟨covered, tested, decided⟩ := returnedBind continued
+            cases covered with
+            | false =>
+              obtain rfl := (Result.ok_injective decided).symm
+              trivial
+            | true =>
+              obtain ⟨nextCursor, moved, returned⟩ := returnedBind decided
+              obtain rfl := (Result.ok_injective returned).symm
+              have valid : JoinPair output reverse outerPair candidate :=
+                ⟨innerPair, candidateKind, (contains_at (sorted_rows rowsAt stored) tested).mp rfl⟩
+              exact ⟨done, output, instruction, stored, declared, input, inputAt, scan,
+                ⟨sourceRow, found, outerPair, rhs, kind, located, key, (add_one moved).symm ▸ checked.extend read valid⟩,
+                finish⟩
+      cases bucket with
       | none =>
-        obtain rfl := (Result.ok_injective continuation).symm
-        trivial
-      | some source =>
-        obtain ⟨rhs, readAt, matched⟩ := TableLookup.find_entry_at located
-        apply stepBucket (cursor := 0#usize) readAt matched (Checked.empty _ _)
-        simp only [demand_index readAt, sequence_pair_eval, bind_ok] at continuation
-        cases read : rhs.rows.val[(0#usize).val]? with
+        simp only [demand_index stored, bind_ok, sequence_follow_eval] at called
+        obtain ⟨lookup, located, continuation⟩ := returnedBind called
+        cases lookup with
+        | none =>
+          obtain rfl := (Result.ok_injective continuation).symm
+          trivial
+        | some source =>
+          obtain ⟨rhs, readAt, matched⟩ := TableLookup.find_entry_at located
+          apply stepBucket (cursor := 0#usize) readAt matched (Checked.empty _ _)
+          simp only [demand_index readAt, sequence_pair_eval, bind_ok] at continuation
+          cases read : rhs.rows.val[(0#usize).val]? with
+          | none =>
+            simp only [read] at continuation ⊢
+            with_unfolding_all exact continuation
+          | some candidate =>
+            cases peek : candidate.value <;>
+              simp only [read, peek, bind_ok] at continuation <;>
+              simp only [peek] <;>
+              with_unfolding_all exact continuation
+      | some cursor =>
+        obtain ⟨source, position⟩ := cursor
+        obtain ⟨current, currentAt, priorPair, rhs, currentKind, readAt, matched, checked⟩ := active
+        obtain rfl := Option.some.inj (currentAt.symm.trans found)
+        obtain rfl := table.RowValue.Ground.inj (currentKind.symm.trans kind)
+        apply stepBucket (cursor := position) readAt matched checked
+        obtain ⟨loaded, loadedAt, continuation⟩ := returnedBind called
+        have same := Result.ok_injective ((demand_index readAt).symm.trans loadedAt)
+        subst loaded
+        simp only [demand_index stored, sequence_pair_eval, bind_ok] at continuation
+        cases read : rhs.rows.val[position.val]? with
         | none =>
           simp only [read] at continuation ⊢
           with_unfolding_all exact continuation
         | some candidate =>
-          simp only [read] at continuation ⊢
-          with_unfolding_all exact continuation
-    | some cursor =>
-      obtain ⟨source, position⟩ := cursor
-      obtain ⟨current, currentAt, rhs, readAt, matched, checked⟩ := active
-      obtain rfl := Option.some.inj (currentAt.symm.trans found)
-      apply stepBucket (cursor := position) readAt matched checked
-      obtain ⟨loaded, loadedAt, continuation⟩ := returnedBind called
-      have same := Result.ok_injective ((demand_index readAt).symm.trans loadedAt)
-      subst loaded
-      simp only [demand_index stored, sequence_pair_eval, bind_ok] at continuation
-      cases read : rhs.rows.val[position.val]? with
-      | none =>
-        simp only [read] at continuation ⊢
-        with_unfolding_all exact continuation
-      | some candidate =>
-        simp only [read] at continuation ⊢
-        with_unfolding_all exact continuation
+          cases peek : candidate.value <;>
+            simp only [read, peek, bind_ok] at continuation <;>
+            simp only [peek] <;>
+            with_unfolding_all exact continuation
 
 private theorem begin_copy {scope : ground.Scope} {snapshot : table.TableClaim}
     (rowsAt : RowsAt snapshot) {position : Usize} {sourceKey : table.DemandKey} {converse : Bool}
@@ -448,8 +524,36 @@ private theorem begin_closure {scope : ground.Scope} {snapshot : table.TableClai
         obtain ⟨seed, computed, continuation⟩ := returnedBind called
         cases seed with
         | Unsupported =>
-          obtain rfl := (Result.ok_injective continuation).symm
-          trivial
+          cases leftBound : output.demand.left with
+          | some left =>
+            simp only [leftBound, core.option.Option.is_none] at continuation
+            obtain rfl := (Result.ok_injective continuation).symm
+            trivial
+          | none =>
+            cases rightBound : output.demand.right with
+            | some right =>
+              simp only [leftBound, rightBound, core.option.Option.is_none] at continuation
+              obtain rfl := (Result.ok_injective continuation).symm
+              trivial
+            | none =>
+              simp only [leftBound, rightBound, core.option.Option.is_none] at continuation
+              cases first : output.rows.val[(0#usize).val]? with
+              | none =>
+                rw [first] at continuation
+                obtain rfl := (Result.ok_injective continuation).symm
+                trivial
+              | some row =>
+                rw [first] at continuation
+                cases value : row.value with
+                | Ground pair =>
+                  simp only [value] at continuation
+                  obtain rfl := (Result.ok_injective continuation).symm
+                  trivial
+                | Span span =>
+                  simp only [value] at continuation
+                  exact advance_demand prior stored ⟨.Span a b guards, declared, .Unsupported, computed,
+                    span, row, by simpa only [Runtime.Term.deref_list] using List.mem_of_getElem? first,
+                    value⟩ continuation
         | Empty =>
           exact advance_demand prior stored
             ⟨.Span a b guards, declared, .Empty, computed, trivial⟩ continuation
@@ -465,8 +569,9 @@ private theorem begin_closure {scope : ground.Scope} {snapshot : table.TableClai
         simp only [table.DemandKey.converse_at, bind_ok] at called
         apply begin_copy rowsAt prior stored declared (called := called)
         intro input selectedAt scanned
-        exact ⟨input.rows.deref, selectedAt, fun _ seen =>
-          copy_has scanned (by simpa only [Runtime.Term.deref_list] using seen)⟩
+        exact ⟨input.rows.deref, selectedAt,
+          by simpa only [Runtime.Term.deref_list] using copy_ground scanned,
+          fun _ seen => copy_has scanned rfl (by simpa only [Runtime.Term.deref_list, Has] using seen)⟩
       | Call definition =>
         dsimp only at called
         cases bodyAt : scope.input.bodies.val[definition.val]? with
@@ -480,7 +585,7 @@ private theorem begin_closure {scope : ground.Scope} {snapshot : table.TableClai
           apply begin_copy rowsAt prior stored declared (called := called)
           intro input selectedAt scanned
           exact ⟨body, input.rows.deref, bodyAt, selectedAt, fun _ seen =>
-            copy_has scanned (by simpa only [Runtime.Term.deref_list] using seen)⟩
+            copy_has scanned rfl (by simpa only [Runtime.Term.deref_list] using seen)⟩
       | Or left right =>
         simp only [table.DemandKey.at, bind_ok] at called
         apply two_sources (scope := scope) (left := ⟨left, output.demand.left, output.demand.right⟩)
@@ -494,8 +599,8 @@ private theorem begin_closure {scope : ground.Scope} {snapshot : table.TableClai
           stored_selected rowsAt secondAt secondKey, ?_⟩
         intro pair seen
         rcases seen with fromFirst | fromSecond
-        · exact copy_has firstScan (by simpa only [Runtime.Term.deref_list] using fromFirst)
-        · exact copy_has secondScan (by simpa only [Runtime.Term.deref_list] using fromSecond)
+        · exact copy_has firstScan rfl (by simpa only [Runtime.Term.deref_list] using fromFirst)
+        · exact copy_has secondScan rfl (by simpa only [Runtime.Term.deref_list] using fromSecond)
       | And left right =>
         simp only [table.DemandKey.at, bind_ok] at called
         apply two_sources (scope := scope) (left := ⟨left, output.demand.left, output.demand.right⟩)
@@ -508,17 +613,25 @@ private theorem begin_closure {scope : ground.Scope} {snapshot : table.TableClai
         · obtain rfl := (Result.ok_injective continued).symm
           refine ⟨prior, output, .And left right, stored, declared, first, second, firstAt, secondAt,
             Checked.empty _ _, fun scanned => ⟨first.rows.deref, second.rows.deref, selectedLeft,
-              selectedRight, ?_⟩⟩
-          intro pair inFirst inSecond
-          exact meet_has scanned (by simpa only [Runtime.Term.deref_list] using inFirst)
-            (by simpa only [Runtime.Term.deref_list] using inSecond)
+              selectedRight, ?_, ?_⟩⟩
+          · rcases meet_ground scanned with empty | ⟨groundL, groundR⟩
+            · exact .inl (by simpa only [Runtime.Term.deref_list] using empty)
+            · exact .inr (.inr ⟨by simpa only [Runtime.Term.deref_list] using groundL,
+                by simpa only [Runtime.Term.deref_list] using groundR⟩)
+          · intro pair inFirst inSecond
+            exact meet_has scanned (by simpa only [Runtime.Term.deref_list] using inFirst)
+              (by simpa only [Runtime.Term.deref_list] using inSecond)
         · obtain rfl := (Result.ok_injective continued).symm
           refine ⟨prior, output, .And left right, stored, declared, second, first, secondAt, firstAt,
             Checked.empty _ _, fun scanned => ⟨first.rows.deref, second.rows.deref, selectedLeft,
-              selectedRight, ?_⟩⟩
-          intro pair inFirst inSecond
-          exact meet_has scanned (by simpa only [Runtime.Term.deref_list] using inSecond)
-            (by simpa only [Runtime.Term.deref_list] using inFirst)
+              selectedRight, ?_, ?_⟩⟩
+          · rcases meet_ground scanned with empty | ⟨groundR, groundL⟩
+            · exact .inr (.inl (by simpa only [Runtime.Term.deref_list] using empty))
+            · exact .inr (.inr ⟨by simpa only [Runtime.Term.deref_list] using groundL,
+                by simpa only [Runtime.Term.deref_list] using groundR⟩)
+          · intro pair inFirst inSecond
+            exact meet_has scanned (by simpa only [Runtime.Term.deref_list] using inSecond)
+              (by simpa only [Runtime.Term.deref_list] using inFirst)
       | Seq left right =>
         obtain ⟨reverse, _, selectedSide⟩ := returnedBind called
         have resume (tested : (do
@@ -538,14 +651,24 @@ private theorem begin_closure {scope : ground.Scope} {snapshot : table.TableClai
             obtain rfl := (Result.ok_injective checked).symm
             refine ⟨prior, output, .Seq left right, stored, declared, input, inputAt,
               Checked.empty _ _, trivial, fun scanned => ⟨reverse, input.rows.deref,
-                stored_selected rowsAt inputAt inputKey, ?_⟩⟩
-            intro pair found
-            obtain ⟨row, member, rfl⟩ := found
-            obtain ⟨rows, selectedInner, covered⟩ := scanned row
-              (by simpa only [Runtime.Term.deref_list] using member)
-            refine ⟨rows, selectedInner, ?_⟩
-            rintro _ ⟨candidate, there, rfl⟩
-            exact covered candidate there
+                stored_selected rowsAt inputAt inputKey, ?_, ?_⟩⟩
+            · intro row member
+              obtain ⟨pair, _, kind, _, _⟩ := scanned row
+                (by simpa only [Runtime.Term.deref_list] using member)
+              exact ⟨pair, kind⟩
+            · intro pair found
+              obtain ⟨row, member, pairAt⟩ := found
+              obtain ⟨actual, rows, kind, selectedInner, covered⟩ := scanned row
+                (by simpa only [Runtime.Term.deref_list] using member)
+              obtain rfl := table.RowValue.Ground.inj (kind.symm.trans pairAt)
+              refine ⟨rows, selectedInner, ?_, ?_⟩
+              · intro candidate member
+                obtain ⟨innerPair, innerAt, _⟩ := covered candidate member
+                exact ⟨innerPair, innerAt⟩
+              · rintro innerPair ⟨candidate, member, innerAt⟩
+                obtain ⟨actualInner, same, result⟩ := covered candidate member
+                obtain rfl := table.RowValue.Ground.inj (same.symm.trans innerAt)
+                exact result
         apply resume
         cases reverse <;> simp [sequence_start_eval, bind_ok] at selectedSide ⊢ <;>
           with_unfolding_all exact selectedSide
@@ -554,7 +677,7 @@ theorem step_preserves {scope : ground.Scope} {snapshot : table.TableClaim}
     (rowsAt : RowsAt snapshot) {before after : table.CheckState} (prior : At scope snapshot before)
     (executed : table.check_step scope snapshot before = .ok after) : At scope snapshot after := by
   cases before with
-  | Initial | Fact _ | Row _ _ | RowsDone => exact prior.elim
+  | Initial | Fact _ | Seed _ _ _ _ | CompareSeed _ _ _ | Row _ _ | RowsDone => exact prior.elim
   | Closure position => exact begin_closure rowsAt (position := position) prior executed
   | Copy demand source row next converse =>
     exact check_copy rowsAt (demand := demand) (source := source) (row := row) (next := next)
