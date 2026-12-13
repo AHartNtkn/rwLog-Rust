@@ -38,10 +38,22 @@ structure ModelAt (tape : source.SourceTape) (automaton : ground.Automaton)
   column_total : ∀ {sortId label column}, tape.symbols.val[sortId.val]? = some label →
     ground.sort_column automaton sortId = .ok (some column) → ∀ value,
       ∃ state answer, stateAt state value ∧ ground.column_member automaton column state = .ok (some answer)
+  total : ∀ {code column}, ground.sort_column automaton code = .ok (some column) →
+    ∀ term, ∃ state, state.val < automaton.width.val ∧ stateAt state term
 
 def AutomatonAt (tape : source.SourceTape) (automaton : ground.Automaton)
     (spell : Nat → Sym) (S : Sorts) : Prop :=
   ∃ stateAt, ModelAt tape automaton spell S stateAt
+
+theorem ModelAt.sort_reduction {tape scope spell key S stateAt}
+    (model : ModelAt tape scope.automaton spell S stateAt)
+    (known : GroundCertificate.ScopeAt tape scope spell key S) :
+    TableScan.SortReductionAt scope spell S.interp := by
+  refine ⟨stateAt, ⟨model.total, model.atom, model.apply, ?_⟩⟩
+  intro code column state term recognized selected actual absent
+  obtain ⟨label, named⟩ := model.known_symbol recognized
+  rw [known.spells code label named, Sorts.sort_mem_interp]
+  exact fun held => Bool.false_ne_true ((model.column named selected actual absent).mpr held)
 
 theorem ModelAt.member {tape : source.SourceTape} {automaton : ground.Automaton}
     {spell : Nat → Sym} {S : Sorts} {stateAt : Usize → GTerm → Prop}
@@ -309,7 +321,7 @@ theorem empty_model {input : machine.Input} {tape : source.SourceTape}
   unfold ground.empty at empty
   obtain ⟨_, _, returned⟩ := returnedBind empty
   obtain rfl := (Result.ok_injective returned).symm
-  refine ⟨fun _ _ => False, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
+  refine ⟨fun _ _ => False, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
   · intro term raw state typed ran
     simp [ground.source_state, read_vec, alloc.vec.Vec.new] at ran
   · intro term value state typed ran
@@ -327,6 +339,8 @@ theorem empty_model {input : machine.Input} {tape : source.SourceTape}
     intro value h
     cases h <;> simp_all
   · intro sortId label column spelled ran
+    simp [ground.sort_column, read_vec, alloc.vec.Vec.new] at ran
+  · intro code column ran
     simp [ground.sort_column, read_vec, alloc.vec.Vec.new] at ran
 
 theorem prepared_model {input : machine.Input} {tape : source.SourceTape}
@@ -381,7 +395,7 @@ theorem prepared_model {input : machine.Input} {tape : source.SourceTape}
     intro p s t knownAt sourceAt
     exact cached_states rootStates applications width stateRun knownAt sourceAt
   let model := TreeAutomataNative.model nm machine checked.valid
-  refine ⟨fun state term => state.val = (model.run term).val, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
+  refine ⟨fun state term => state.val = (model.run term).val, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
   · intro term raw state typed ran σ
     have read := GroundMember.source_state_at ran
     obtain ⟨value, meaning, evaluated⟩ := cache read typed
@@ -452,5 +466,9 @@ theorem prepared_model {input : machine.Input} {tape : source.SourceTape}
       exact (model.run value).isLt
     refine ⟨state, row.member.val[state.val], rfl, ?_⟩
     simp only [ground.column_member, read_vec, bind_ok, stored, List.getElem?_eq_getElem inside]
+  · intro code column selected term
+    have inside : (model.run term).val < owned.shapes.len.val := width.symm ▸ (model.run term).isLt
+    let state := Usize.ofNatCore (model.run term).val (inside.trans owned.shapes.len.hmax)
+    exact ⟨state, inside, rfl⟩
 
 end RwLogVerified.GroundAutomaton

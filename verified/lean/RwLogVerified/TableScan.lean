@@ -358,12 +358,28 @@ def DisequalityAt (scope : ground.Scope) (spell : Nat → RwLog.Sym) (M : RwLog.
   ∀ code : Usize, scope.input.disequality = some code → ∀ term : RwLog.GTerm,
     RwLog.Term.app (RwLog.Term.app (RwLog.Term.sym (spell code.val)) term) term ∉ M
 
+structure SortStatesAt (scope : ground.Scope) (spell : Nat → RwLog.Sym)
+    (M : RwLog.Interp) (stateAt : Usize → RwLog.GTerm → Prop) : Prop where
+  total : ∀ {code column}, ground.sort_column scope.automaton code = .ok (some column) →
+    ∀ term, ∃ state, state.val < scope.automaton.width.val ∧ stateAt state term
+  atom : ∀ {code state}, ground.atom_state scope.automaton code = .ok (some state) →
+    stateAt state (.sym (spell code.val))
+  apply : ∀ {left right out a b}, stateAt left a → stateAt right b →
+    ground.application_state scope.automaton left right = .ok (some out) → stateAt out (.app a b)
+  reject_column : ∀ {code column state term}, ground.knows_symbol scope.automaton code = .ok true →
+    ground.sort_column scope.automaton code = .ok (some column) → stateAt state term →
+    ground.column_member scope.automaton column state = .ok (some false) →
+    RwLog.Term.app (RwLog.Term.sym (spell code.val)) term ∉ M
+
+def SortReductionAt (scope : ground.Scope) (spell : Nat → RwLog.Sym) (M : RwLog.Interp) : Prop :=
+  ∃ stateAt, SortStatesAt scope spell M stateAt
+
 /-- Each checked product stays within the output table, even when its scoped rows overlap. -/
 def ProductCovered (scope : ground.Scope) (arena : Option table.TableArena)
     (output : Slice table.Row) (operation : machine.Binary) (first second : table.RowValue) : Prop :=
   ∀ {tape spell key} (M : RwLog.Interp),
     DirectReference.LeafInputAt spell tape scope.input → GroundInputs scope tape key →
-    DisequalityAt scope spell M →
+    DisequalityAt scope spell M → SortReductionAt scope spell M →
     Function.Injective spell → Function.Injective key → ValueTyped spell arena first → ValueTyped spell arena second →
     ScopedSpans.applyRelation operation (valueRelation spell M key arena first)
       (valueRelation spell M key arena second) ⊆ relationRows spell M key arena output
@@ -372,7 +388,7 @@ theorem ground_meet_covered {scope : ground.Scope} {arena : Option table.TableAr
     {output : Slice table.Row} {first second : Pair}
     (present : first = second → Has output.val first) :
     ProductCovered scope arena output .Meet (.Ground first) (.Ground second) := by
-  intro tape spell key M _ _ _ _ distinct _ _ point together
+  intro tape spell key M _ _ _ _ _ distinct _ _ point together
   have left : point = (key first.1.val, key first.2.val) := Set.mem_singleton_iff.mp together.1
   have right : point = (key second.1.val, key second.2.val) := Set.mem_singleton_iff.mp together.2
   have equal := Prod.mk.inj (left.symm.trans right)
@@ -384,7 +400,7 @@ theorem ground_compose_covered {scope : ground.Scope} {arena : Option table.Tabl
     {output : Slice table.Row} {first second : Pair}
     (present : Has output.val (first.1, second.2)) :
     ProductCovered scope arena output .Compose (.Ground first) (.Ground second) := by
-  intro tape spell key M _ _ _ _ _ _ _ point together
+  intro tape spell key M _ _ _ _ _ _ _ _ point together
   obtain ⟨middle, left, right⟩ := together
   have firstAt : (point.1, middle) = (key first.1.val, key first.2.val) := Set.mem_singleton_iff.mp left
   have secondAt : (middle, point.2) = (key second.1.val, key second.2.val) := Set.mem_singleton_iff.mp right

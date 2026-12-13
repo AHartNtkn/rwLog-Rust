@@ -1,3 +1,4 @@
+import RwLogVerified.SortReduction
 import RwLogVerified.SpanGuards
 import RwLogVerified.TableReplay
 import RwLogVerified.TableSpanCompare
@@ -14,7 +15,8 @@ private def Meaning (scope : ground.Scope) (snapshot : table.TableClaim)
     (holds : source.SourceTape → (Nat → Sym) → Interp → PRel → Prop) : Prop :=
   ∀ {tape spell key} (M : Interp),
     DirectReference.LeafInputAt spell tape scope.input → TableScan.GroundInputs scope tape key →
-    TableScan.DisequalityAt scope spell M → Function.Injective spell → TableScan.ValueTyped spell snapshot.arena first →
+    TableScan.DisequalityAt scope spell M → TableScan.SortReductionAt scope spell M →
+    Function.Injective spell → TableScan.ValueTyped spell snapshot.arena first →
     TableScan.ValueTyped spell snapshot.arena second →
     holds tape spell M (ScopedSpans.applyRelation operation
       (TableScan.valueRelation spell M key snapshot.arena first)
@@ -60,6 +62,10 @@ private inductive Phase (scope : ground.Scope) (snapshot : table.TableClaim) (re
       (model : Fused scope snapshot replay operation first second row) :
       Phase scope snapshot replay cursor output operation first second
         (.CompareGuard cursor row guard comparison)
+  | reduceSort {row work}
+      (checked : SortReduction.Invariant scope replay.nodes replay.guards row work)
+      (model : Fused scope snapshot replay operation first second row) :
+      Phase scope snapshot replay cursor output operation first second (.ReduceProductSort cursor row work)
 
 abbrev At (scope : ground.Scope) (snapshot : table.TableClaim) (replay : table.Replay)
     (cursor : table.ProductCursor) (state : table.Scan) (output : Slice table.Row)
@@ -80,7 +86,7 @@ private theorem opened_work {scope snapshot replay operation first second a b wo
     (ran : family_spans.SpanWork.operands operation a b replay.guards.len = .ok (some work)) :
     Meaning scope snapshot operation first second
       (fun tape spell M rel => ScopedSpans.WorkAt tape scope.input spell M replay.nodes replay.guards work rel) := by
-  intro tape spell key M inputAt grounded _ _ lhs rhs
+  intro tape spell key M inputAt grounded _ _ _ lhs rhs
   exact ScopedSpans.operands_begin inputAt atReplay.topological
     (TableReplay.operand_at atReplay grounded lhs readFirst)
     (TableReplay.operand_at atReplay grounded rhs readSecond) ran
@@ -141,15 +147,15 @@ private theorem advanced_work {scope snapshot replay written operation first sec
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
   obtain ⟨nodesKept, guardsKept, topology⟩ := ScopedSpans.arena_service atReplay.topological ran
   refine ⟨atReplay.kept nodesKept topology guardsKept rfl, ?_⟩
-  intro tape spell key M inputAt grounded disequality distinct lhs rhs
+  intro tape spell key M inputAt grounded disequality sorts distinct lhs rhs
   exact (ScopedSpans.work_service inputAt distinct atReplay.topological
-    (model M inputAt grounded disequality distinct lhs rhs) ran).2.2.2
+    (model M inputAt grounded disequality sorts distinct lhs rhs) ran).2.2.2
 
 private theorem empty_covered {scope snapshot output operation first second}
     (model : Meaning scope snapshot operation first second (fun _ _ _ rel => rel = ∅)) :
     ProductCovered scope snapshot.arena output operation first second := by
-  intro tape spell key M inputAt grounded disequality distinct _ a b point member
-  rw [model M inputAt grounded disequality distinct a b] at member
+  intro tape spell key M inputAt grounded disequality sorts distinct _ a b point member
+  rw [model M inputAt grounded disequality sorts distinct a b] at member
   exact False.elim member
 
 private theorem compared_covered {scope : ground.Scope} {snapshot : table.TableClaim} {replay : table.Replay}
@@ -162,8 +168,8 @@ private theorem compared_covered {scope : ground.Scope} {snapshot : table.TableC
     (compared : TableSpanCompare.At replay arena comparison)
     (ran : comparison.step replay arena = .ok (.Equal, following)) :
     ProductCovered scope snapshot.arena output operation first second := by
-  intro tape spell key M inputAt grounded disequality distinct _ a b point covered
-  obtain ⟨span, decoded, relation⟩ := model M inputAt grounded disequality distinct a b
+  intro tape spell key M inputAt grounded disequality sorts distinct _ a b point covered
+  obtain ⟨span, decoded, relation⟩ := model M inputAt grounded disequality sorts distinct a b
   have copied := TableSpanCompare.step_equal compared ran decoded
   refine ⟨.Span id false, member, ?_⟩
   simp only [TableScan.valueRelation, held, stored]
@@ -194,9 +200,9 @@ private theorem compared_guard_covered {scope snapshot replay output operation f
     ProductCovered scope snapshot.arena output operation first second := by
   obtain ⟨handle, lhs, rhs, lower, upper, stored, recognized, left, right, compared⟩ := guardAt
   apply empty_covered
-  intro tape spell key M inputAt grounded disequality distinct lhsTyped rhsTyped
+  intro tape spell key M inputAt grounded disequality sorts distinct lhsTyped rhsTyped
   apply SpanGuards.refuted_row_by_terms
-    (model M inputAt grounded disequality distinct lhsTyped rhsTyped) disequality
+    (model M inputAt grounded disequality sorts distinct lhsTyped rhsTyped) disequality
     lower upper stored recognized
   intro leftPat rightPat leftAt rightAt
   exact TableSpanCompare.same_arena_equal_term compared ran (spell := spell)
@@ -289,7 +295,12 @@ theorem step {scope snapshot replay cursor state output operation first second n
     refine ⟨atReplay, ?_⟩
     simp only [table.check_refute_product, read_vec, bind_ok] at ran
     split at ran
-    · exact .inr (.inl (Result.ok_injective ran).symm)
+    · obtain ⟨opened, started, ran⟩ := returnedBind ran
+      cases opened with
+      | none => exact .inr (.inl (Result.ok_injective ran).symm)
+      | some work =>
+        obtain rfl := (Result.ok_injective ran).symm
+        exact .inl (.reduceSort (SortReduction.initial started) model)
     · rename_i inRange
       cases stored : replay.guards.val[guard.val]? with
       | none =>
@@ -318,9 +329,9 @@ theorem step {scope snapshot replay cursor state output operation first second n
         | true =>
           have upper : guard.val < row.end_guard.val := by scalar_tac
           refine .inr (.inr ⟨continued, empty_covered ?_⟩)
-          intro tape spell key M inputAt grounded disequality distinct lhs rhs
+          intro tape spell key M inputAt grounded disequality sorts distinct lhs rhs
           exact SpanGuards.refuted_row
-            (model M inputAt grounded disequality distinct lhs rhs) disequality lower upper stored checked
+            (model M inputAt grounded disequality sorts distinct lhs rhs) disequality lower upper stored checked
   | @compareGuard row guard comparison known model =>
     simp only [table.check_scan] at executed
     obtain ⟨scan, checked, returned⟩ := returnedBind executed
@@ -341,5 +352,23 @@ theorem step {scope snapshot replay cursor state output operation first second n
     | Different =>
       obtain ⟨_, _, _, lower, _, _, _, _, _, _⟩ := known
       exact .inl (next_guard lower model continued)
+  | @reduceSort row work prior model =>
+    simp only [table.check_scan] at executed
+    obtain ⟨scan, checked, returned⟩ := returnedBind executed
+    obtain ⟨sameScan, sameReplay⟩ := Prod.mk.inj (Result.ok_injective returned)
+    subst next written
+    refine ⟨atReplay, ?_⟩
+    unfold table.check_reduce_product_sort at checked
+    obtain ⟨⟨status, following⟩, ran, continued⟩ := returnedBind checked
+    have meaning := SortReduction.step prior ran
+    cases status with
+    | Pending =>
+      obtain rfl := (Result.ok_injective continued).symm
+      exact .inl (.reduceSort meaning model)
+    | Refuted =>
+      refine .inr (.inr ⟨continued, empty_covered ?_⟩)
+      intro tape spell key M inputAt grounded disequality sorts distinct lhs rhs
+      exact meaning sorts (model M inputAt grounded disequality sorts distinct lhs rhs)
+    | Possible => exact .inr (.inl (Result.ok_injective continued).symm)
 
 end RwLogVerified.TableProductKernel

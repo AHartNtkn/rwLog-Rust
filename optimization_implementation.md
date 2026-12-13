@@ -115,7 +115,11 @@ remaining backend capabilities are tracked below.
   residual disequality structurally equal. Use the same resumable DAG
   comparison as row replay and memoize node pairs across different
   sharing layouts before accepting the omission.
-- [ ] Solve residual constraints that relate distinct partially bound terms.
+- [x] Project an explicitly sorted variable through different constructor
+  contexts in a fused row. Use the checked automaton and check one node or
+  guard per credit for each candidate state.
+- [ ] Solve joint constraints that require correlations between several
+  partially bound variables.
 - [x] Resume cardinality and emptiness observations across budgets on
   published family circuits. Count distinct pairs when checked column
   restrictions justify sums or products, and report unknown otherwise.

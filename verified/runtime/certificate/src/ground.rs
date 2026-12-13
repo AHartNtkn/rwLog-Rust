@@ -19,7 +19,7 @@ pub struct Scope<'a> {
 pub struct Automaton {
     atoms: Vec<usize>,
     applications: Vec<usize>,
-    width: usize,
+    pub(crate) width: usize,
     names: Vec<Option<usize>>,
     members: Vec<Vec<bool>>,
     states: Vec<Option<usize>>,

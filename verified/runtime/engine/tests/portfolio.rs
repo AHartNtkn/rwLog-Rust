@@ -443,6 +443,67 @@ fn fused_disequality_refutation_produces_an_empty_exact_table() {
     }
 }
 
+#[test]
+fn fused_sort_context_refutation_produces_an_empty_exact_table() {
+    let span = |l, r, c| Expr::Span(Span { l, r, c });
+    let app = |name, arg| SourceTerm::App(Box::new(symbol(name)), Box::new(arg));
+    let seq = |left, right| Expr::Seq(Box::new(left), Box::new(right));
+    let conv = |expr| Expr::Conv(Box::new(expr));
+    let sort = |root: &str| SourceSortDef {
+        cases: vec![(root.into(), vec![])],
+        rest: None,
+    };
+    for compatible in [false, true] {
+        let x = SourceTerm::Var(0);
+        let left = span(
+            symbol("a"),
+            app("f", x.clone()),
+            vec![app("F", app("f", x.clone()))],
+        );
+        let right = span(
+            app("g", x.clone()),
+            symbol("b"),
+            vec![app(if compatible { "A" } else { "B" }, x.clone())],
+        );
+        let body = span(app("f", x.clone()), app("g", x), vec![]);
+        let source = SourceProgram {
+            defs: vec![("p".into(), Expr::Or(Box::new(call("p")), Box::new(body)))],
+            sorts: vec![
+                ("A".into(), sort("a")),
+                ("B".into(), sort("b")),
+                (
+                    "F".into(),
+                    SourceSortDef {
+                        cases: vec![("f".into(), vec![Some("A".into())])],
+                        rest: None,
+                    },
+                ),
+            ],
+        };
+        let root = seq(left, conv(seq(conv(right), conv(call("p")))));
+        let mut query = start(source, root, Default::default()).expect("well-formed source");
+        let finished = (0..8_000)
+            .map(|_| query.advance(1))
+            .find(|advance| advance.status != EngineStatus::Pending)
+            .expect("the native exact table should settle the fused sort guards");
+        assert_eq!(finished.status, EngineStatus::Complete);
+        let answers = query.answers();
+        let exact_rows = finished
+            .emitted
+            .filter_map(|position| {
+                let Answer::Family(id) = answers.get(position)? else {
+                    return None;
+                };
+                let FamilyView::Table(rows) = answers.materialize(id, 1)? else {
+                    return None;
+                };
+                Some(rows.len())
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(exact_rows, if compatible { vec![1] } else { vec![] });
+    }
+}
+
 fn assert_projected_demand_certifies_disjoint_sorts(nested: bool) {
     let span = |l, r, c| Expr::Span(Span { l, r, c });
     let app = |name, arg| SourceTerm::App(Box::new(symbol(name)), Box::new(arg));

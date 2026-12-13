@@ -3,6 +3,7 @@
 use rwlog_certificate::family_spans::{residual_disequality, Operand, SpanWork, SpanWorkStep};
 use rwlog_certificate::ground::{Scope, Seed};
 use rwlog_certificate::machine::{Binary, Input, Row as SpanRow};
+use rwlog_certificate::sort_reduction::{ReductionStep, RowSortReduction};
 use rwlog_certificate::source::{Instruction, Window, APPLICATION, SYMBOL};
 use rwlog_certificate::table::{
     restricted_seed, sequence_pair, sequence_reverse, DemandKey, DemandRows, Endpoint,
@@ -130,6 +131,14 @@ enum Route {
     },
 }
 
+struct SpanPublication {
+    demand: DemandKey,
+    row: SpanRow,
+    reason: Reason,
+    product: Option<ProductKey>,
+    guard_prefix: usize,
+}
+
 enum Work {
     Open(DemandKey),
     Clash(ClashWork),
@@ -147,14 +156,17 @@ enum Work {
         work: SpanWork,
         reason: Reason,
         product: Option<ProductKey>,
+        first_node: usize,
     },
     InternSpan {
-        demand: DemandKey,
-        row: SpanRow,
-        reason: Reason,
-        product: Option<ProductKey>,
+        publication: SpanPublication,
+        first_node: usize,
+        end_node: usize,
         next_guard: usize,
-        guard_prefix: usize,
+    },
+    ReduceSpan {
+        publication: SpanPublication,
+        reduction: Box<RowSortReduction>,
     },
     Deliver {
         fact: usize,
@@ -1186,6 +1198,25 @@ impl Saturation {
         request.opened.get(&key).or_else(|| self.closed.get(&key))
     }
 
+    fn publish_span(
+        &mut self,
+        request: &mut Request,
+        input: &Input,
+        publication: SpanPublication,
+    ) -> Option<()> {
+        let value = self.spans.store(publication.row, publication.guard_prefix);
+        if let (Some(key), RowValue::Span(output, false)) = (publication.product, value) {
+            self.products.insert(key, output);
+        }
+        self.insert(
+            request,
+            input,
+            publication.demand,
+            value,
+            publication.reason,
+        )
+    }
+
     fn seed(
         &mut self,
         request: &mut Request,
@@ -1209,6 +1240,7 @@ impl Saturation {
                     work,
                     reason: Reason::Leaf,
                     product: None,
+                    first_node: self.spans.arena.nodes.len(),
                 });
                 Some(())
             }
@@ -1346,6 +1378,7 @@ impl Saturation {
                 work,
                 reason,
                 product,
+                first_node,
             } => {
                 let result = self.spans.step(scope.input, work);
                 match result {
@@ -1355,14 +1388,19 @@ impl Saturation {
                         work,
                         reason,
                         product,
+                        first_node,
                     }),
                     SpanWorkStep::Ready(row) => request.work.push_back(Work::InternSpan {
-                        demand,
-                        row,
-                        reason,
-                        product,
+                        publication: SpanPublication {
+                            demand,
+                            row,
+                            reason,
+                            product,
+                            guard_prefix: 0,
+                        },
+                        first_node,
+                        end_node: self.spans.arena.nodes.len(),
                         next_guard: row.first_guard,
-                        guard_prefix: 0,
                     }),
                     SpanWorkStep::Empty => (),
                     SpanWorkStep::Unavailable | SpanWorkStep::DiscardReadback => {
@@ -1372,34 +1410,58 @@ impl Saturation {
                 Some(())
             }
             Work::InternSpan {
-                demand,
-                row,
-                reason,
-                product,
+                mut publication,
+                first_node,
+                end_node,
                 next_guard,
-                guard_prefix,
             } => {
-                if next_guard == row.end_guard {
-                    let value = self.spans.store(row, guard_prefix);
-                    if let (Some(key), RowValue::Span(output, false)) = (product, value) {
-                        self.products.insert(key, output);
+                if next_guard == publication.row.end_guard {
+                    if publication.product.is_some() {
+                        if let Some(reduction) =
+                            RowSortReduction::new(publication.row, first_node, end_node)
+                        {
+                            request.work.push_front(Work::ReduceSpan {
+                                publication,
+                                reduction: Box::new(reduction),
+                            });
+                            return Some(());
+                        }
                     }
-                    self.insert(request, scope.input, demand, value, reason)
+                    self.publish_span(request, scope.input, publication)
                 } else {
                     // The exact checker can replay an omitted product's normalized guards.
-                    if product.is_some() && self.spans.residual_refutes(scope.input, next_guard) {
+                    if publication.product.is_some()
+                        && self.spans.residual_refutes(scope.input, next_guard)
+                    {
                         return Some(());
                     }
-                    let guard_prefix = self.spans.extend_guard_prefix(guard_prefix, next_guard)?;
+                    publication.guard_prefix = self
+                        .spans
+                        .extend_guard_prefix(publication.guard_prefix, next_guard)?;
                     request.work.push_back(Work::InternSpan {
-                        demand,
-                        row,
-                        reason,
-                        product,
+                        publication,
+                        first_node,
+                        end_node,
                         next_guard: next_guard + 1,
-                        guard_prefix,
                     });
                     Some(())
+                }
+            }
+            Work::ReduceSpan {
+                publication,
+                mut reduction,
+            } => {
+                let arena = &self.spans.arena;
+                match reduction.step(scope, &arena.nodes, &arena.guards) {
+                    ReductionStep::Pending => {
+                        request.work.push_back(Work::ReduceSpan {
+                            publication,
+                            reduction,
+                        });
+                        Some(())
+                    }
+                    ReductionStep::Refuted => Some(()),
+                    ReductionStep::Possible => self.publish_span(request, scope.input, publication),
                 }
             }
             Work::Deliver { fact, next, end } => {
@@ -1457,6 +1519,7 @@ impl Saturation {
             work,
             reason: Reason::Both(left, right),
             product: Some(key),
+            first_node: self.spans.arena.nodes.len(),
         });
         Some(())
     }

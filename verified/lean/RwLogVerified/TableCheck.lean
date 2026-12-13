@@ -178,7 +178,8 @@ private def AtScan (scope : ground.Scope) (snapshot : table.TableClaim) (arena :
       InDemand snapshot demand.val row.val ∧ TableReplay.ReplayAt scope snapshot arena
   | .RowsDone => FactsAt scope snapshot ∧ RowsAt snapshot ∧ TableReplay.ReplayAt scope snapshot arena
   | .Closure _ | .RefuteSeed .. | .RefuteSort .. | .Copy .. | .Meet .. | .ProductMeet .. | .Join .. |
-      .CloseProduct .. | .CompareProduct .. | .RefuteProduct .. | .CompareGuard .. | .Accepted =>
+      .CloseProduct .. | .CompareProduct .. | .RefuteProduct .. | .CompareGuard .. | .ReduceProductSort .. |
+      .Accepted =>
       FactsAt scope snapshot ∧ RowsAt snapshot ∧ TableClosure.At scope snapshot arena state ∧
         TableReplay.ReplayAt scope snapshot arena
 

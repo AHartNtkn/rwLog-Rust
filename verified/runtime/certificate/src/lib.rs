@@ -15,6 +15,7 @@ pub mod publication;
 pub mod query;
 mod readback;
 pub mod recurrence;
+pub mod sort_reduction;
 pub mod source;
 mod source_index;
 mod span_match;

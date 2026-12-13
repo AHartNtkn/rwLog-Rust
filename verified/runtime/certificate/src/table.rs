@@ -5,6 +5,7 @@ use crate::family_spans::{
 };
 use crate::ground::{self, Scope, Seed};
 use crate::machine::{Binary, Input, Row as SpanRow};
+use crate::sort_reduction::{ReductionStep, RowSortReduction};
 use crate::source::{Instruction, Window, APPLICATION, SYMBOL};
 use crate::span_match::{
     memo_pair, new_memo, pattern_node, sort_requirement, Binding, PatternArena,
@@ -820,6 +821,7 @@ pub(crate) enum Scan {
         guard: usize,
         comparison: CompareSpan,
     },
+    ReduceProductSort(ProductCursor, SpanRow, RowSortReduction),
     Accepted,
     Rejected,
 }
@@ -1794,7 +1796,10 @@ fn check_refute_product(
     first_node: usize,
 ) -> Scan {
     if guard >= row.end_guard {
-        return Scan::Rejected;
+        return match RowSortReduction::new(row, first_node, replay.nodes.len()) {
+            Some(work) => Scan::ReduceProductSort(cursor, row, work),
+            None => Scan::Rejected,
+        };
     }
     let Some(&handle) = replay.guards.get(guard) else {
         return Scan::Rejected;
@@ -1817,6 +1822,20 @@ fn check_refute_product(
         row,
         guard: guard + 1,
         first_node,
+    }
+}
+
+fn check_reduce_product_sort(
+    scope: Scope<'_>,
+    replay: &Replay,
+    cursor: ProductCursor,
+    row: SpanRow,
+    mut work: RowSortReduction,
+) -> Scan {
+    match work.step(scope, &replay.nodes, &replay.guards) {
+        ReductionStep::Pending => Scan::ReduceProductSort(cursor, row, work),
+        ReductionStep::Refuted => cursor.resume(),
+        ReductionStep::Possible => Scan::Rejected,
     }
 }
 
@@ -2083,6 +2102,9 @@ fn check_scan(scope: Scope<'_>, snapshot: &TableClaim, state: Scan, replay: &mut
             guard,
             comparison,
         } => check_compare_guard(replay, cursor, row, guard, comparison),
+        Scan::ReduceProductSort(cursor, row, work) => {
+            check_reduce_product_sort(scope, replay, cursor, row, work)
+        }
         Scan::Accepted | Scan::Rejected => state,
     }
 }
