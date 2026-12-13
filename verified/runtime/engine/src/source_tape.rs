@@ -275,6 +275,7 @@ pub(crate) fn start(
         sorts.push(encoder.sort(sort));
     }
 
+    let disequality = encoder.symbols.get("!=").copied();
     let Tape {
         symbols,
         terms,
@@ -295,6 +296,7 @@ pub(crate) fn start(
         root,
         term_order,
         term_ground,
+        disequality,
     };
     let mut work = budget.max_sort_work;
     let pending = Protected::start(

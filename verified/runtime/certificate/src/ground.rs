@@ -185,14 +185,45 @@ pub(crate) fn symbol(input: &Input, term: usize) -> Option<usize> {
     }
 }
 
+pub(crate) fn disequality_arguments(
+    input: &Input,
+    head: usize,
+    right: usize,
+) -> Option<(usize, usize)> {
+    let Some(name) = input.disequality else {
+        return None;
+    };
+    let Some(&(APPLICATION, operator, left)) = input.terms.get(head) else {
+        return None;
+    };
+    match symbol(input, operator) {
+        Some(code) if code == name => Some((left, right)),
+        _ => None,
+    }
+}
+
+fn ground_disequality(input: &Input, head: usize, right: usize) -> Option<bool> {
+    let Some((left, right)) = disequality_arguments(input, head, right) else {
+        return None;
+    };
+    let Some(&true) = input.term_ground.get(left) else {
+        return None;
+    };
+    let Some(&true) = input.term_ground.get(right) else {
+        return None;
+    };
+    // Ground source handles are canonical, so inequality needs no tree walk.
+    Some(left != right)
+}
+
 fn guard(scope: Scope<'_>, handle: usize) -> Option<bool> {
     let Some(&(APPLICATION, head, argument)) = scope.input.terms.get(handle) else {
         return None;
     };
-    let Some(name) = symbol(scope.input, head) else {
-        return None;
-    };
-    member(scope.automaton, name, argument)
+    match symbol(scope.input, head) {
+        Some(name) => member(scope.automaton, name, argument),
+        None => ground_disequality(scope.input, head, argument),
+    }
 }
 
 fn member(automaton: &Automaton, name: usize, argument: usize) -> Option<bool> {

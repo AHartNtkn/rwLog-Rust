@@ -15,6 +15,7 @@ pub struct Input {
     pub root: usize,
     pub term_order: Vec<usize>,
     pub term_ground: Vec<bool>,
+    pub disequality: Option<usize>,
 }
 
 #[derive(Clone, Copy)]

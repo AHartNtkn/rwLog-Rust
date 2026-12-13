@@ -456,7 +456,7 @@ private theorem guards_loop_exact {tape scope nodes spell key S σ env stateAt}
     (within : window.first.val ≤ index.val)
     (ran : span_match.bound_guards_loop scope.input.terms scope.input.instructions scope.input.guards
       scope.input.bodies scope.input.root scope.input.term_order scope.input.term_ground
-      scope.automaton nodes window.end bindings fuel index unresolved = .ok (out, after, remaining)) :
+      scope.input.disequality scope.automaton nodes window.end bindings fuel index unresolved = .ok (out, after, remaining)) :
     remaining.val ≤ fuel.val ∧
       GuardSuffix (GuardAt span window.first.val σ S) index.val window.end.val unresolved out := by
   generalize creditsEq : fuel.val = credits
@@ -468,7 +468,7 @@ private theorem guards_loop_exact {tape scope nodes spell key S σ env stateAt}
     obtain ⟨tick, checked, rest⟩ := returnedBind ran
     change span_match.bound_guards_loop.body scope.input.terms scope.input.instructions
       scope.input.guards scope.input.bodies scope.input.root scope.input.term_order scope.input.term_ground
-      scope.automaton nodes window.end bindings fuel index unresolved = .ok tick at checked
+      scope.input.disequality scope.automaton nodes window.end bindings fuel index unresolved = .ok tick at checked
     unfold span_match.bound_guards_loop.body at checked
     split at checked
     · rename_i before

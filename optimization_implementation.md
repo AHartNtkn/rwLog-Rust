@@ -33,6 +33,8 @@ remaining backend capabilities are tracked below.
 - [x] Evaluate compound ground guards using states computed from the checked
   tree automaton on the source DAG. Preserve first-match declarations and
   defaults, and reuse the same states in recursive table validation.
+- [x] Check the spelling of the builtin disequality ID at startup. Decide
+  ground disequalities by comparing the two canonical DAG handles.
 - [x] Validate the canonical source term index and exact ground flags at
   startup. Accepted ground term handles identify their denotations uniquely.
 - [x] Complete proven empty spans and tables without publishing an answer
@@ -66,7 +68,7 @@ remaining backend capabilities are tracked below.
 - [x] Match both endpoints of a symbolic span through one set of scoped
   bindings. Decide unary sort guards on bound compound terms using the
   checked sort automaton.
-- [ ] Decide remaining guard obligations such as disequality and sort
+- [ ] Decide disequality after matching symbolic endpoints and solve
   constraints on variables left free by both endpoints.
 - [x] Resume cardinality and emptiness observations across budgets on
   published family circuits. Count distinct pairs when checked column
@@ -163,6 +165,8 @@ sort automaton, evaluates each ground source DAG node once, and indexes the
 source guard decisions at startup. A false compound ground guard can certify
 an empty span with variable endpoints. Ground DAG endpoints with accepted
 guards supply singleton pairs.
+Startup verifies the optional builtin `!=` ID against the original UTF-8
+spelling. The guard cache decides ground disequality on canonical handles.
 For symbolic spans, the checker matches both endpoints against borrowed DAG
 views. Repeated variables must agree structurally. The same automaton decides
 unary guards once their arguments are bound. Exhausted fuel or a guard

@@ -623,7 +623,7 @@ inductive source.Instruction where
 | Call : Std.Usize → source.Instruction
 
 /-- [rwlog_certificate::machine::Input]
-    Source: 'certificate/src/machine.rs', lines 10:0-18:1
+    Source: 'certificate/src/machine.rs', lines 10:0-19:1
     Visibility: public -/
 structure machine.Input where
   terms : alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize)
@@ -633,6 +633,7 @@ structure machine.Input where
   root : Std.Usize
   term_order : alloc.vec.Vec Std.Usize
   term_ground : alloc.vec.Vec Bool
+  disequality : Option Std.Usize
 
 /-- [rwlog_certificate::ground::Automaton]
     Source: 'certificate/src/ground.rs', lines 19:0-27:1
@@ -929,7 +930,7 @@ inductive readback.Scope where
 | Solved : alloc.vec.Vec (Option rwlog_term.view.View) → readback.Scope
 
 /-- [rwlog_certificate::machine::Row]
-    Source: 'certificate/src/machine.rs', lines 21:0-28:1
+    Source: 'certificate/src/machine.rs', lines 22:0-29:1
     Visibility: public -/
 structure machine.Row where
   left : Std.Usize
@@ -954,7 +955,7 @@ structure readback.Readback where
   row : machine.Row
 
 /-- [rwlog_certificate::machine::Binary]
-    Source: 'certificate/src/machine.rs', lines 76:0-80:1 -/
+    Source: 'certificate/src/machine.rs', lines 77:0-81:1 -/
 @[discriminant isize]
 inductive machine.Binary where
 | Union : machine.Binary
@@ -962,7 +963,7 @@ inductive machine.Binary where
 | Meet : machine.Binary
 
 /-- [rwlog_certificate::machine::Cross]
-    Source: 'certificate/src/machine.rs', lines 83:0-91:1 -/
+    Source: 'certificate/src/machine.rs', lines 84:0-92:1 -/
 structure machine.Cross where
   operation : machine.Binary
   left : Std.Usize
@@ -973,34 +974,34 @@ structure machine.Cross where
   output : Std.Usize
 
 /-- [rwlog_certificate::machine::Visit]
-    Source: 'certificate/src/machine.rs', lines 69:0-73:1 -/
+    Source: 'certificate/src/machine.rs', lines 70:0-74:1 -/
 structure machine.Visit where
   instruction : Std.Usize
   depth : Std.Usize
   converse : Bool
 
 /-- [rwlog_certificate::machine::ReadFor]
-    Source: 'certificate/src/machine.rs', lines 109:0-112:1 -/
+    Source: 'certificate/src/machine.rs', lines 110:0-113:1 -/
 @[discriminant isize]
 inductive machine.ReadFor where
 | Leaf : machine.Visit → machine.ReadFor
 | Fuse : machine.Cross → machine.ReadFor
 
 /-- [rwlog_certificate::machine::MatchInput]
-    Source: 'certificate/src/machine.rs', lines 102:0-106:1 -/
+    Source: 'certificate/src/machine.rs', lines 103:0-107:1 -/
 structure machine.MatchInput where
   first : machine.Row
   second : machine.Row
   pair : machine.Cross
 
 /-- [rwlog_certificate::machine::Range]
-    Source: 'certificate/src/machine.rs', lines 63:0-66:1 -/
+    Source: 'certificate/src/machine.rs', lines 64:0-67:1 -/
 structure machine.Range where
   first : Std.Usize
   «end» : Std.Usize
 
 /-- [rwlog_certificate::machine::Phase]
-    Source: 'certificate/src/machine.rs', lines 114:0-121:1 -/
+    Source: 'certificate/src/machine.rs', lines 115:0-122:1 -/
 @[discriminant isize]
 inductive machine.Phase where
 | Normalize : machine.Phase
@@ -1011,7 +1012,7 @@ inductive machine.Phase where
 | Malformed : machine.Phase
 
 /-- [rwlog_certificate::machine::Frame]
-    Source: 'certificate/src/machine.rs', lines 94:0-99:1 -/
+    Source: 'certificate/src/machine.rs', lines 95:0-100:1 -/
 @[discriminant isize]
 inductive machine.Frame where
 | Visit : machine.Visit → machine.Frame
@@ -1020,14 +1021,14 @@ inductive machine.Frame where
 | Cross : machine.Cross → machine.Frame
 
 /-- [rwlog_certificate::machine::Product]
-    Source: 'certificate/src/machine.rs', lines 41:0-44:1 -/
+    Source: 'certificate/src/machine.rs', lines 42:0-45:1 -/
 @[discriminant isize]
 inductive machine.Product where
 | Closed : Std.Usize → machine.Product
 | Open : Option Std.Usize → Option Std.Usize → machine.Product
 
 /-- [rwlog_certificate::machine::Reference]
-    Source: 'certificate/src/machine.rs', lines 123:0-134:1
+    Source: 'certificate/src/machine.rs', lines 124:0-135:1
     Visibility: public -/
 structure machine.Reference where
   input : machine.Input
@@ -1124,12 +1125,12 @@ structure gate.CheckedStructure where
   query : rwlog_graph.source.Expr
 
 /-- Trait declaration: [rwlog_certificate::source::NameBytes]
-    Source: 'certificate/src/source.rs', lines 95:0-97:1 -/
+    Source: 'certificate/src/source.rs', lines 96:0-98:1 -/
 structure source.NameBytes (Self : Type _) where
   bytes : Self → String → Result (Slice Std.U8)
 
 /-- [rwlog_certificate::source::SourceTape]
-    Source: 'certificate/src/source.rs', lines 77:0-92:1
+    Source: 'certificate/src/source.rs', lines 77:0-93:1
     Visibility: public -/
 structure source.SourceTape where
   symbols : Slice String
@@ -1145,9 +1146,10 @@ structure source.SourceTape where
   arguments : Slice (Option Std.Usize)
   exclusions : Slice (Std.Usize × Std.Usize)
   root : Std.Usize
+  disequality : Option Std.Usize
 
 /-- [rwlog_certificate::source::Pending]
-    Source: 'certificate/src/source.rs', lines 192:0-196:1 -/
+    Source: 'certificate/src/source.rs', lines 193:0-197:1 -/
 inductive source.Pending (T : Type _) where
 | mk : T → Std.Usize → Option (source.Pending T) → source.Pending T
 
@@ -1184,7 +1186,7 @@ inductive portfolio.Lane where
 | Reference : portfolio.Lane
 
 /-- [rwlog_certificate::machine::Step]
-    Source: 'certificate/src/machine.rs', lines 31:0-36:1
+    Source: 'certificate/src/machine.rs', lines 32:0-37:1
     Visibility: public -/
 @[discriminant isize]
 inductive machine.Step where

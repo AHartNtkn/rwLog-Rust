@@ -217,10 +217,13 @@ theorem checked_family_contract {Reader : Type} {view : source.NameBytes Reader}
     refine ⟨checked.input.instructions.symm, terms, checked.input.guards.symm,
       checked.input.spells, checked.distinct, decodeInj,
       by simpa only [scope, retained] using groundKeys,
-      guardIndex, by simpa only [scope, retained] using exactKeys, ?_⟩
-    intro sortId argument label term answer spelled typed read σ
-    obtain ⟨_, actual⟩ := modelAt
-    exact actual.member spelled typed read σ
+      guardIndex, by simpa only [scope, retained] using exactKeys, ?_, ?_⟩
+    · intro code marked
+      apply checked.accepted.disequalityName code
+      simpa only [scope, retained, Gate.inputTape] using marked
+    · intro sortId argument label term answer spelled typed read σ
+      obtain ⟨_, actual⟩ := modelAt
+      exact actual.member spelled typed read σ
   obtain rfl := created_family created
   refine ⟨spell, decode, groundAt, modelAt, checked.accepted, checked.root, checked.bodies.symm,
     ?_, ?_, terms ▸ layout, ?_, fun room => compose_contract (Gate.inputTape input claims) _ _ spell decode formed _ rfl rfl rfl

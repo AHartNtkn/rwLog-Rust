@@ -315,7 +315,7 @@ private theorem spanLoopStep (bytesAt : NameBytesAt view reader)
     (returned : source.shape_span_loop.body view reader tape.symbols tape.sorted_symbols tape.terms
       tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
       tape.sort_names tape.sorts tape.cases tape.arguments
-      tape.exclusions tape.root raw guards state.1 state.2 = .ok outcome) :
+      tape.exclusions tape.root tape.disequality raw guards state.1 state.2 = .ok outcome) :
     LoopEvidence (fun state => raw.val.length - state.1.val)
       (fun state => state.2 = true ∧ GuardsAt tape guards raw state.1.val) state outcome := by
   obtain ⟨cursor, valid⟩ := state
@@ -392,7 +392,7 @@ theorem shape_span_sound (bytesAt : NameBytesAt view reader)
     have run : loop (fun state => source.shape_span_loop.body view reader tape.symbols tape.sorted_symbols tape.terms
         tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
         tape.sort_names tape.sorts tape.cases tape.arguments
-        tape.exclusions tape.root input.c guards state.1 state.2) (0#usize, true) = .ok true := afterRight
+        tape.exclusions tape.root tape.disequality input.c guards state.1 state.2) (0#usize, true) = .ok true := afterRight
     have inOrder := acceptedLoop _ (fun state => input.c.val.length - state.1.val)
       (fun state => state.2 = true ∧ GuardsAt tape guards input.c state.1.val)
       (spanLoopStep bytesAt tape input.c guards
@@ -441,7 +441,7 @@ private theorem exprLoopStep (bytesAt : NameBytesAt view reader)
     (returned : source.shape_expr_loop.body view reader tape.symbols tape.sorted_symbols tape.terms
       tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
       tape.sort_names tape.sorts tape.cases tape.arguments
-      tape.exclusions tape.root state.1 state.2 = .ok outcome) :
+      tape.exclusions tape.root tape.disequality state.1 state.2 = .ok outcome) :
     LoopEvidence (fun state => pendingWeight state.1) (WorklistAt (ExprAt tape)) state outcome := by
   obtain ⟨pending, valid⟩ := state
   cases pending with
@@ -568,7 +568,7 @@ theorem shape_expr_sound (bytesAt : NameBytesAt view reader)
   have run : loop (fun state => source.shape_expr_loop.body view reader tape.symbols tape.sorted_symbols tape.terms
       tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
       tape.sort_names tape.sorts tape.cases tape.arguments
-      tape.exclusions tape.root state.1 state.2) (some (.mk input position none), true) = .ok true := by
+      tape.exclusions tape.root tape.disequality state.1 state.2) (some (.mk input position none), true) = .ok true := by
     simpa only [source.shape_expr, source.visit, source.Pending.input, source.Pending.position,
       source.Pending.next, Std.bind_ok, source.shape_expr_loop] using accepted
   have exactPending := acceptedLoop _ (fun state => pendingWeight state.1) (WorklistAt (ExprAt tape))
@@ -593,7 +593,7 @@ private theorem defsLoopStep (bytesAt : NameBytesAt view reader)
     (returned : source.shape_defs_loop.body view reader program tape.symbols tape.sorted_symbols tape.terms
       tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
       tape.sort_names tape.sorts tape.cases tape.arguments
-      tape.exclusions tape.root state.1 state.2 = .ok outcome) :
+      tape.exclusions tape.root tape.disequality state.1 state.2 = .ok outcome) :
     LoopEvidence (fun state => program.defs.val.length - state.1.val)
       (fun state => state.2 = true ∧ DefinitionsFrom program tape state.1.val) state outcome := by
   obtain ⟨cursor, valid⟩ := state
@@ -654,7 +654,7 @@ private theorem shape_defs_sound (bytesAt : NameBytesAt view reader)
   have run : loop (fun state => source.shape_defs_loop.body view reader program tape.symbols tape.sorted_symbols
       tape.terms tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
       tape.sort_names tape.sorts tape.cases tape.arguments
-      tape.exclusions tape.root state.1 state.2) (0#usize, true) = .ok true := accepted
+      tape.exclusions tape.root tape.disequality state.1 state.2) (0#usize, true) = .ok true := accepted
   have checked := acceptedLoop _ (fun state => program.defs.val.length - state.1.val)
     (fun state => state.2 = true ∧ DefinitionsFrom program tape state.1.val)
     (defsLoopStep bytesAt program tape names bodies) run
@@ -829,7 +829,7 @@ private theorem shape_cases_sound (bytesAt : NameBytesAt view reader)
   have run : loop (fun (state : Usize × Bool) =>
       source.shape_cases_loop.body view reader tape.symbols tape.sorted_symbols tape.terms tape.expressions tape.guards
         tape.definitions.names tape.definitions.sorted tape.bodies tape.sort_names tape.sorts tape.cases
-        tape.arguments tape.exclusions tape.root raw.cases stored.cases state.1 state.2) (0#usize, true) = .ok true := checked
+        tape.arguments tape.exclusions tape.root tape.disequality raw.cases stored.cases state.1 state.2) (0#usize, true) = .ok true := checked
   have exactCases := acceptedLoop _ (fun state => raw.cases.val.length - state.1.val)
     (fun state => state.2 = true ∧
       WindowSuffix raw.cases.val tape.cases.val stored.cases (SortCaseAt tape) state.1.val)
@@ -889,7 +889,7 @@ private theorem sorts_loop_step (bytesAt : NameBytesAt view reader)
     (state : Usize × Bool) (outcome : ControlFlow (Usize × Bool) Bool)
     (returned : source.shape_sorts_loop.body view reader program tape.symbols tape.sorted_symbols tape.terms
       tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
-      tape.sort_names tape.sorts tape.cases tape.arguments tape.exclusions tape.root state.1 state.2 = .ok outcome) :
+      tape.sort_names tape.sorts tape.cases tape.arguments tape.exclusions tape.root tape.disequality state.1 state.2 = .ok outcome) :
     LoopEvidence (fun state => program.sorts.val.length - state.1.val)
       (fun state => state.2 = true ∧ SortsFrom program tape state.1.val) state outcome := by
   obtain ⟨cursor, valid⟩ := state
@@ -948,7 +948,7 @@ private theorem shape_sorts_sound (bytesAt : NameBytesAt view reader)
   have run : loop (fun (state : Usize × Bool) => source.shape_sorts_loop.body view reader program tape.symbols
       tape.sorted_symbols tape.terms tape.expressions tape.guards tape.definitions.names
       tape.definitions.sorted tape.bodies tape.sort_names tape.sorts tape.cases tape.arguments
-      tape.exclusions tape.root state.1 state.2) (0#usize, true) = .ok true := accepted
+      tape.exclusions tape.root tape.disequality state.1 state.2) (0#usize, true) = .ok true := accepted
   have exactSorts := acceptedLoop _ (fun state => program.sorts.val.length - state.1.val)
       (fun state => state.2 = true ∧ SortsFrom program tape state.1.val)
       (sorts_loop_step bytesAt program tape names sorts) run
@@ -1314,6 +1314,57 @@ theorem sorted_definition_ids_distinct {bindings : source.Bindings} {symbols : U
     exact ordered_values_nodup (precedes := DefinitionOrder) (fun _ => Nat.lt_irrefl _)
       (fun earlier later => Nat.lt_trans earlier later) length ordered
 
+/-- Successful native recognition binds the reserved disequality name to the
+    exact symbol at its retained source address. -/
+theorem check_disequality_name_sound (bytesAt : NameBytesAt view reader)
+    {symbols : Slice String} {marked : Option Usize}
+    (accepted : source.check_disequality_name view reader symbols marked = .ok true)
+    (code : Usize) (codeAt : marked = some code) :
+    symbols.val[code.val]? = some RwLog.neSym := by
+  subst marked
+  unfold source.check_disequality_name at accepted
+  have lookup : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice String) symbols code =
+      .ok symbols.val[code.val]? := rfl
+  simp only [lookup, bind_ok] at accepted
+  cases found : symbols.val[code.val]? with
+  | none =>
+    rw [found] at accepted
+    cases Result.ok_injective accepted
+  | some label =>
+    rw [found] at accepted
+    obtain ⟨bytes, observed, compared⟩ := returnedBind accepted
+    split at compared
+    · rename_i sameLength
+      have length : bytes.val.length = 2 := by scalar_tac
+      obtain ⟨first, readFirst, remaining⟩ := returnedBind compared
+      split at remaining
+      · rename_i firstAt
+        obtain ⟨second, readSecond, tested⟩ := returnedBind remaining
+        have secondAt : second = 61#u8 := of_decide_eq_true (Result.ok_injective tested)
+        have readBang : bytes.val[0]? = some (33#u8) := by
+          have foundByte := useSliceIndex (by scalar_tac) readFirst
+          exact firstAt ▸ foundByte
+        have readEq : bytes.val[1]? = some (61#u8) := by
+          have foundByte := useSliceIndex (by scalar_tac) readSecond
+          exact secondAt ▸ foundByte
+        have literal : bytes.val = [33#u8, 61#u8] := by
+          apply List.ext_getElem?
+          intro index
+          cases index with
+          | zero => exact readBang
+          | succ rest =>
+            cases rest with
+            | zero => exact readEq
+            | succ tail =>
+              exact List.getElem?_eq_none (by omega)
+        have spelling : label = RwLog.neSym := by
+          apply spelling_bytes_injective
+          rw [← bytesAt label bytes observed, literal]
+          rfl
+        rw [spelling]
+      · cases Result.ok_injective remaining
+    · cases Result.ok_injective compared
+
 /-- Acceptance relates the query and every declaration to the same checked tape. -/
 structure SourceAt (program : RawProgram) (query : RawExpr) (tape : source.SourceTape) : Prop where
   names : tape.definitions.names.val.length = program.defs.val.length
@@ -1324,6 +1375,8 @@ structure SourceAt (program : RawProgram) (query : RawExpr) (tape : source.Sourc
   sortsAt : SortsAt program tape
   uniqueSymbols : tape.symbols.val.Nodup
   uniqueDefinitions : tape.definitions.names.val.Nodup
+  disequalityName : ∀ (code : Usize), tape.disequality = some code →
+    tape.symbols.val[code.val]? = some RwLog.neSym
 
 theorem check_source_sound (bytesAt : NameBytesAt view reader)
     {program : RawProgram} {query : RawExpr} {tape : source.SourceTape}
@@ -1340,12 +1393,14 @@ theorem check_source_sound (bytesAt : NameBytesAt view reader)
           obtain ⟨definitionOrder, afterDefinitions⟩ := acceptedCheck afterSymbols
           obtain ⟨defsCall, afterDefs⟩ := acceptedCheck afterDefinitions
           obtain ⟨sortsCall, afterSortCheck⟩ := acceptedCheck afterDefs
+          obtain ⟨queryCall, disequalityCall⟩ := acceptedCheck afterSortCheck
           have nameLength : tape.definitions.names.val.length = program.defs.val.length := by scalar_tac
           have bodyLength : tape.bodies.val.length = program.defs.val.length := by scalar_tac
           exact ⟨nameLength, bodyLength, fun j spelling body read =>
             shape_defs_sound bytesAt nameLength bodyLength defsCall j spelling body (Nat.zero_le _) read,
-            shape_expr_sound bytesAt afterSortCheck, shape_sorts_sound bytesAt (by scalar_tac) (by scalar_tac) sortsCall,
-            sorted_symbol_names_distinct bytesAt symbolsCall, sorted_definition_ids_distinct definitionOrder⟩
+            shape_expr_sound bytesAt queryCall, shape_sorts_sound bytesAt (by scalar_tac) (by scalar_tac) sortsCall,
+            sorted_symbol_names_distinct bytesAt symbolsCall, sorted_definition_ids_distinct definitionOrder,
+            check_disequality_name_sound bytesAt disequalityCall⟩
         · simp at accepted
       · simp at accepted
     · simp at accepted

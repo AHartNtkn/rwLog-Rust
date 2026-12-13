@@ -281,6 +281,7 @@ impl Query {
             arguments: claims.arguments,
             exclusions: claims.exclusions,
             root: input.root,
+            disequality: input.disequality,
         };
         if !check_source_with_names(names, program, query, tape) {
             return None;

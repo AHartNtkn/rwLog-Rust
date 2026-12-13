@@ -23,6 +23,8 @@ structure ScopeAt (tape : source.SourceTape) (scope : ground.Scope)
     SourceIndex.GroundAt scope.input.terms.val spell i (key i)
   guard_index : GuardPrefix.IndexAt scope
   key_at : ∀ i term, SourceIndex.GroundAt scope.input.terms.val spell i term → key i = term
+  disequality_name : ∀ code : Usize, scope.input.disequality = some code →
+    tape.symbols.val[code.val]? = some neSym
   member : ∀ {sortId argument : Usize} {label : String} {term : RawTerm} {answer : Bool},
     tape.symbols.val[sortId.val]? = some label → TermAt tape.symbols tape.terms argument term →
     ground.member scope.automaton sortId argument = .ok (some answer) →
@@ -63,6 +65,104 @@ theorem ground_pattern {symbols : Slice String} {records : Slice TermRecord} {sp
       cases Option.some.inj (read.symm.trans other)
       simp only [rawPattern, Term.bind, ihLeft left, ihRight right]
 
+private theorem disequality_lookup {input : machine.Input} {head right lhs rhs : Usize}
+    (ran : ground.disequality_arguments input head right = .ok (some (lhs, rhs))) :
+    ∃ code operator, input.disequality = some code ∧
+      input.terms.val[head.val]? = some (2#u8, operator, lhs) ∧
+      ground.symbol input operator = .ok (some code) ∧ rhs = right := by
+  simp only [ground.disequality_arguments, read_vec, bind_ok] at ran
+  cases builtin : input.disequality with
+  | none => simp [builtin] at ran
+  | some code =>
+    simp only [builtin] at ran
+    cases lookup : input.terms.val[head.val]? with
+    | none => simp [lookup] at ran
+    | some record =>
+      obtain ⟨tag, operator, left⟩ := record
+      simp only [lookup] at ran
+      change (match tag with
+      | 2#uscalar => do
+        let found ← ground.symbol input operator
+        match found with
+        | none => ok none
+        | some id => if id = code then ok (some (left, right)) else ok none
+      | _ => ok none) = .ok (some (lhs, rhs)) at ran
+      split at ran
+      · obtain ⟨result, symbolAt, verified⟩ := returnedBind ran
+        cases result with
+        | none => simp at verified
+        | some id =>
+          change (if id = code then ok (some (left, right)) else ok none) =
+            .ok (some (lhs, rhs)) at verified
+          split at verified
+          · rename_i same
+            subst id
+            obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (Result.ok_injective verified))
+            exact ⟨code, operator, rfl, rfl, symbolAt, rfl⟩
+          · cases Result.ok_injective verified
+      · cases Result.ok_injective ran
+
+/-- The binary constraint head and its operands read the original source
+spelling and left argument after the checked builtin lookup. -/
+theorem disequality_arguments_exact {tape : source.SourceTape} {scope : ground.Scope}
+    {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts}
+    (sourceAt : ScopeAt tape scope spell key S) {head right lhs rhs : Usize} {term : RawTerm}
+    (typed : TermAt tape.symbols tape.terms head term)
+    (ran : ground.disequality_arguments scope.input head right = .ok (some (lhs, rhs))) :
+    ∃ left, term = .App (.Sym neSym) left ∧ TermAt tape.symbols tape.terms lhs left ∧ rhs = right := by
+  obtain ⟨code, operator, declared, found, selected, exactRight⟩ := disequality_lookup ran
+  obtain ⟨_, left, rfl, functionAt, leftAt⟩ :=
+    RecurrenceCertificate.application_at typed (sourceAt.terms.symm ▸ found)
+  obtain ⟨label, rfl, named⟩ :=
+    RecurrenceCertificate.symbol_at functionAt (sourceAt.terms.symm ▸ symbol_read selected)
+  have same : label = neSym := Option.some.inj (named.symm.trans (sourceAt.disequality_name code declared))
+  exact ⟨left, by rw [same], leftAt, exactRight⟩
+
+private theorem ground_disequality_exact {tape : source.SourceTape} {scope : ground.Scope}
+    {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts}
+    (sourceAt : ScopeAt tape scope spell key S) {head right : Usize} {f a : RawTerm}
+    (functionAt : TermAt tape.symbols tape.terms head f)
+    (argumentAt : TermAt tape.symbols tape.terms right a) {out : Bool}
+    (ran : ground.ground_disequality scope.input head right = .ok (some out)) (σ : Nat → GTerm) :
+    out = true ↔ (rawPattern (.App f a)).bind σ ∈ S.interp := by
+  simp only [ground.ground_disequality, read_vec, bind_ok] at ran
+  obtain ⟨arguments, read, verdict⟩ := returnedBind ran
+  cases arguments with
+  | none => simp at verdict
+  | some pair =>
+    obtain ⟨left, other⟩ := pair
+    obtain ⟨leftTerm, shape, leftAt, original⟩ := disequality_arguments_exact sourceAt functionAt read
+    subst f
+    subst other
+    change (match scope.input.term_ground.val[left.val]? with
+    | none => ok none
+    | some a => if a then match scope.input.term_ground.val[right.val]? with
+      | none => ok none
+      | some b => if b then ok (some (left != right)) else ok none
+      else ok none) = .ok (some out) at verdict
+    cases first : scope.input.term_ground.val[left.val]? with
+    | none => simp [first] at verdict
+    | some leftFlag =>
+      cases leftFlag with
+      | false => simp [first] at verdict
+      | true =>
+        cases second : scope.input.term_ground.val[right.val]? with
+        | none => simp [first, second] at verdict
+        | some rightFlag =>
+          cases rightFlag with
+          | false => simp [first, second] at verdict
+          | true =>
+            simp only [first, second, ite_true] at verdict
+            obtain rfl := (Option.some.inj (Result.ok_injective verdict)).symm
+            have groundedLeft := (sourceAt.keys left.val).mp first
+            have groundedRight := (sourceAt.keys right.val).mp second
+            rw [← sourceAt.terms] at groundedLeft groundedRight
+            have leftValue := ground_pattern sourceAt.spells leftAt groundedLeft σ
+            have rightValue := ground_pattern sourceAt.spells argumentAt groundedRight σ
+            have keyEq : key left.val = key right.val ↔ left = right :=
+              ⟨fun equal => UScalar.eq_of_val_eq (sourceAt.key_injective equal), by rintro rfl; rfl⟩
+            simp [rawPattern, Term.bind, Sorts.interp, Sorts.Holds, leftValue, rightValue, keyEq]
+
 private theorem guard_correct {tape : source.SourceTape} {scope : ground.Scope} {spell : Nat → Sym}
     {key : Nat → GTerm} {S : Sorts} (sourceAt : ScopeAt tape scope spell key S)
     {position : Usize} {term : RawTerm}
@@ -79,16 +179,16 @@ private theorem guard_correct {tape : source.SourceTape} {scope : ground.Scope} 
       | 2#uscalar => do
         let nameAt ← ground.symbol scope.input head
         match nameAt with
-        | none => ok none
+        | none => ground.ground_disequality scope.input head tail
         | some sortId => ground.member scope.automaton sortId tail
       | _ => ok none) = .ok (some out) at run
     split at run
     · obtain ⟨one, first, next⟩ := returnedBind run
+      obtain ⟨lhs, rhs, rfl, leftAt, rightAt⟩ := RecurrenceCertificate.application_at typed
+        (sourceAt.terms.symm ▸ read)
       cases one with
-      | none => simp at next
+      | none => exact ground_disequality_exact sourceAt leftAt rightAt next σ
       | some sortId =>
-        obtain ⟨lhs, rhs, rfl, leftAt, rightAt⟩ := RecurrenceCertificate.application_at typed
-          (sourceAt.terms.symm ▸ read)
         obtain ⟨label, rfl, spelledLabel⟩ := RecurrenceCertificate.symbol_at leftAt
           (sourceAt.terms.symm ▸ symbol_read first)
         simpa [rawPattern, Term.bind, Sorts.interp, Sorts.Holds] using

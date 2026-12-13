@@ -138,6 +138,12 @@ import RwLogVerified.SourceCertificate
 /-- info: 'RwLogVerified.GuardPrefix.window_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GuardPrefix.window_exact
 
+/-- info: 'RwLogVerified.SourceCertificate.check_disequality_name_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SourceCertificate.check_disequality_name_sound
+
+/-- info: 'RwLogVerified.GroundCertificate.guards_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GroundCertificate.guards_correct
+
 /-- info: 'RwLogVerified.FamilyMembership.public_contains_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyMembership.public_contains_exact
 

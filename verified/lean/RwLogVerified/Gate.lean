@@ -464,6 +464,7 @@ def inputTape (input : machine.Input) (claims : gate.SourceClaims) : source.Sour
   arguments := claims.arguments
   exclusions := claims.exclusions
   root := input.root
+  disequality := input.disequality
 
 /-- The Rust constructor checks exactly the tape retained by the protected
 cursor, and transfers the same ordered sort data to native admissibility. -/

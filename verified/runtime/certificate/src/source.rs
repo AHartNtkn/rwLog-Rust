@@ -89,6 +89,7 @@ pub struct SourceTape<'a> {
     pub arguments: &'a [Option<usize>],
     pub exclusions: &'a [(usize, usize)],
     pub root: usize,
+    pub disequality: Option<usize>,
 }
 
 /// Read the original name's UTF-8 bytes at the typed source boundary.
@@ -465,6 +466,21 @@ fn shape_sorts<Names: NameBytes>(
     valid
 }
 
+fn check_disequality_name<Names: NameBytes>(
+    names: &Names,
+    symbols: &[String],
+    code: Option<usize>,
+) -> bool {
+    let Some(code) = code else {
+        return true;
+    };
+    let Some(spelling) = symbols.get(code) else {
+        return false;
+    };
+    let bytes = names.bytes(spelling);
+    bytes.len() == 2 && bytes[0] == 33 && bytes[1] == 61
+}
+
 pub(crate) fn check_source_with_names<Names: NameBytes>(
     names: &Names,
     program: &SourceProgram,
@@ -480,6 +496,7 @@ pub(crate) fn check_source_with_names<Names: NameBytes>(
         && shape_defs(names, program, tape)
         && shape_sorts(names, program, tape)
         && shape_expr(names, tape, query, tape.root)
+        && check_disequality_name(names, tape.symbols, tape.disequality)
 }
 
 /// Check exact source structure, string spellings, and positions.
