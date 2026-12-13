@@ -50,7 +50,7 @@ theorem term_kept {before after : Slice Node} {spell : Nat → Sym} {wider width
   | sym root => exact .sym (kept _ _ root)
   | app root _ _ fn arg => exact .app ⟨kept _ _ root.1, root.2⟩ fn arg
 
-private theorem source_unique {symbols : Slice String} {source : Slice SourceCertificate.TermRecord}
+theorem source_unique {symbols : Slice String} {source : Slice SourceCertificate.TermRecord}
     {id : Usize} {left right : SourceCertificate.RawTerm}
     (a : SourceCertificate.TermAt symbols source id left)
     (b : SourceCertificate.TermAt symbols source id right) : left = right := by

@@ -150,7 +150,7 @@ private theorem value_subtracted {i previous : Usize} (executed : (i - 1#usize :
   omega
 
 private def SourceFact (fact : table.Fact) (span : Usize) : Prop :=
-  fact.value = .Span span ∧ fact.reason = .Leaf ∧ fact.demand.left = none ∧ fact.demand.right = none
+  fact.value = .Span span false ∧ fact.reason = .Leaf ∧ fact.demand.left = none ∧ fact.demand.right = none
 
 private def SeedAt (scope : ground.Scope) (snapshot : table.TableClaim) (index span : Usize)
     (work : family_spans.SpanWork) (scratch : table.TableArena) : Prop :=
@@ -197,6 +197,12 @@ theorem accepted {scope : ground.Scope} {snapshot : table.TableClaim}
     (checked : At scope snapshot .Accepted) : TableScan.Accepted scope snapshot :=
   ⟨derivations_of_rows checked.1 checked.2.1, checked.2.2⟩
 
+private theorem rejected {scope : ground.Scope} {snapshot : table.TableClaim} {after : table.CheckState}
+    (executed : (ok table.CheckState.Rejected : Result table.CheckState) = .ok after) :
+    At scope snapshot after := by
+  obtain rfl := (Result.ok_injective executed).symm
+  trivial
+
 private theorem fact_step {scope : ground.Scope} {snapshot : table.TableClaim}
     {i : Usize} {after : table.CheckState} (checked : FactsPrefix scope snapshot i.val)
     (executed : table.check_step scope snapshot (.Fact i) = .ok after) :
@@ -214,30 +220,26 @@ private theorem fact_step {scope : ground.Scope} {snapshot : table.TableClaim}
     cases valid with
     | false =>
       cases value : fact.value with
-      | Ground _ =>
-        obtain rfl := (Result.ok_injective (by simpa [value] using remaining)).symm
-        trivial
-      | Span span =>
+      | Ground _ => exact rejected (by simpa [value] using remaining)
+      | Span span reverse =>
         rw [value] at remaining
         cases reason : fact.reason with
-        | One _ | Both _ _ =>
-          obtain rfl := (Result.ok_injective (by simpa [reason] using remaining)).symm
-          trivial
+        | One _ | Both _ _ => exact rejected (by simpa [reason] using remaining)
         | Leaf =>
-          rw [reason] at remaining
-          cases left : fact.demand.left <;> cases right : fact.demand.right <;>
-            simp only [left, right, core.option.Option.is_none] at remaining
-          all_goals first
-            | obtain rfl := (Result.ok_injective remaining).symm
-              trivial
-            | obtain ⟨candidate, opened, finished⟩ := returnedBind remaining
-              cases candidate with
-              | none =>
-                obtain rfl := (Result.ok_injective finished).symm
-                trivial
-              | some work =>
-                obtain rfl := (Result.ok_injective finished).symm
-                exact ⟨checked, fact, read, ⟨value, reason, left, right⟩, .start opened⟩
+          cases reverse with
+          | true => exact rejected (by simpa [reason] using remaining)
+          | false =>
+            rw [reason] at remaining
+            cases left : fact.demand.left <;> cases right : fact.demand.right <;>
+              simp only [left, right, core.option.Option.is_none] at remaining
+            all_goals first
+              | exact rejected remaining
+              | obtain ⟨candidate, opened, finished⟩ := returnedBind remaining
+                cases candidate with
+                | none => exact rejected finished
+                | some work =>
+                  obtain rfl := (Result.ok_injective finished).symm
+                  exact ⟨checked, fact, read, ⟨value, reason, left, right⟩, .start opened⟩
     | true =>
       simp only [ite_true] at remaining
       obtain ⟨next, added, finish⟩ := returnedBind remaining
@@ -255,12 +257,6 @@ private theorem move_closure {scope : ground.Scope} {snapshot : table.TableClaim
     | exact ⟨facts, rows, next⟩
     | exact next.elim
     | trivial
-
-private theorem rejected {scope : ground.Scope} {snapshot : table.TableClaim} {after : table.CheckState}
-    (executed : (ok table.CheckState.Rejected : Result table.CheckState) = .ok after) :
-    At scope snapshot after := by
-  obtain rfl := (Result.ok_injective executed).symm
-  trivial
 
 private theorem seed_step {scope : ground.Scope} {snapshot : table.TableClaim}
     {i span : Usize} {work : family_spans.SpanWork} {scratch : table.TableArena}
@@ -333,7 +329,7 @@ private theorem matches_at {demand : table.DemandKey} {value : table.RowValue}
     (tested : table.accepts_value demand value = .ok true) : MatchesValue demand value := by
   cases value with
   | Ground pair => exact tested
-  | Span _ =>
+  | Span _ _ =>
     cases left : demand.left <;> cases right : demand.right <;>
       simp [table.accepts_value, MatchesValue, left, right, core.option.Option.is_none] at tested ⊢
 

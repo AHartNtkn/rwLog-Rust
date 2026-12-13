@@ -93,7 +93,7 @@ theorem rows_enumerate (rows : GroundRows) (decode : Nat → GTerm) (point : GTe
     | none => simp [found] at read
     | some row =>
       cases value : row.value with
-      | Span _ => simp [found, value, table.RowValue.ground] at read
+      | Span _ _ => simp [found, value, table.RowValue.ground] at read
       | Ground retained =>
         obtain rfl : retained = pair := by simpa [found, value, table.RowValue.ground] using read
         exact ⟨_, ⟨row, List.mem_of_getElem? found, value⟩, same⟩
@@ -104,12 +104,13 @@ theorem rows_enumerate (rows : GroundRows) (decode : Nat → GTerm) (point : GTe
     exact ⟨cursor, pair, by rw [rows_get]; simp [cursor, found, pairAt, table.RowValue.ground], same⟩
 
 /-- A checked table span borrows both endpoints and its exact residual guard window. -/
-theorem rows_span {rows : GroundRows} {index id : Usize} {entry : table.Row}
+theorem rows_span {rows : GroundRows} {index id : Usize} {entry : table.Row} {reverse : Bool}
     {arena : table.TableArena} {row : machine.Row} {spell : Nat → Sym} {span : Span}
-    (stored : rows.rows.val[index.val]? = some entry) (value : entry.value = .Span id)
+    (stored : rows.rows.val[index.val]? = some entry) (value : entry.value = .Span id reverse)
     (arenaAt : rows.arena = some arena) (rowAt : arena.spans.val[id.val]? = some row)
     (typed : DirectReference.RowSpanAt arena.nodes.deref spell arena.guards.val row span) :
-    ∃ view, rows.span index = .ok (some view) ∧ view.left = row.left ∧ view.right = row.right ∧
+    ∃ view, rows.span index = .ok (some view) ∧ view.left = (ScopedSpans.orientedRow row reverse).left ∧
+      view.right = (ScopedSpans.orientedRow row reverse).right ∧
       view.nodes = some arena.nodes.deref ∧
       view.guards.val = arena.guards.val.slice row.first_guard.val row.end_guard.val := by
   have ordered : row.first_guard.val ≤ row.end_guard.val := by
@@ -119,9 +120,11 @@ theorem rows_span {rows : GroundRows} {index id : Usize} {entry : table.Row}
     simpa only [Runtime.Term.deref_list] using typed.guardBound
   obtain ⟨guardView, read, selected⟩ := FamilySpanView.get_window arena.guards.deref
     ⟨row.first_guard, row.end_guard⟩ ordered bounded
-  refine ⟨⟨row.left, row.right, guardView, some arena.nodes.deref⟩, ?_, rfl, rfl, rfl, ?_⟩
+  let viewRow := ScopedSpans.orientedRow row reverse
+  refine ⟨⟨viewRow.left, viewRow.right, guardView, some arena.nodes.deref⟩, ?_, rfl, rfl, rfl, ?_⟩
   · simp only [GroundRows.span, TableScan.read_slice, Runtime.Term.deref_list, stored, bind_ok,
-      value, arenaAt, rowAt, read]
+      value, arenaAt, rowAt, ScopedSpans.oriented_eval]
+    cases reverse <;> simp [viewRow, ScopedSpans.orientedRow, read]
   · simpa only [Runtime.Term.deref_list] using selected
 
 private theorem table_view {input : machine.Input} {claim : family.FamilyClaim}

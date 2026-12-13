@@ -550,17 +550,17 @@ private theorem step_exact {nodes : Slice Node} {spell : Spelling} {terms : Read
             | succ rest => simp_all
         obtain ⟨expr, typedExpr⟩ := typed entry found
         obtain ⟨program, root, sourceAt⟩ := checked.2.2
-        have rowAt {snapshot : table.TableClaim} {rows : Slice table.Row} {spanId : Usize}
+        have rowAt {snapshot : table.TableClaim} {rows : Slice table.Row} {spanId : Usize} {reverse : Bool}
             (held : claim.table = some snapshot)
             (selected : TableScan.selected snapshot (TableScan.unbound address) = some rows)
-            (present : TableScan.HasValue rows.val (.Span spanId)) :
+            (present : TableScan.HasValue rows.val (.Span spanId reverse)) :
             ∃ arena row span, snapshot.arena = some arena ∧ arena.spans.val[spanId.val]? = some row ∧
               DirectReference.RowSpanAt arena.nodes.deref spell arena.guards.val row span := by
           exact TableCertificate.row_span sourceAt groundAt checked.2.1 (atAddress.symm ▸ typedExpr)
             (checked.table held) selected present
         obtain ⟨newCache, _, budget, exactTable⟩ :=
           FamilyTableMembership.table_exact index groundAt sorts (fun _ held => checked.table held)
-            (fun _ _ held selected _ present => rowAt held selected present) ports.1 ports.2 cached tested
+            (fun _ _ held selected _ _ present => rowAt held selected present) ports.1 ports.2 cached tested
         exact ⟨budget, newCache, trivial, by
           cases held : claim.table <;>
             simpa only [member, pairs, found, node, meaning, held, point] using exactTable value rfl⟩

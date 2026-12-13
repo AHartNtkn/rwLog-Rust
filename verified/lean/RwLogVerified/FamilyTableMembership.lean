@@ -164,14 +164,14 @@ private theorem ground_exact {tape : source.SourceTape} {scope : ground.Scope}
 
 /-- A selected symbolic entry borrows a checked row in the same snapshot. -/
 def SymbolicRowsAt (spell : Nat → Sym) (snapshot : table.TableClaim) (rows : Slice table.Row) : Prop :=
-  ∀ id, TableScan.HasValue rows.val (.Span id) →
+  ∀ id reverse, TableScan.HasValue rows.val (.Span id reverse) →
     ∃ arena row span, snapshot.arena = some arena ∧ arena.spans.val[id.val]? = some row ∧
       DirectReference.RowSpanAt arena.nodes.deref spell arena.guards.val row span
 
 private def SymbolicSuffix (spell : Nat → Sym) (M : Interp) (key : Nat → GTerm)
     (snapshot : table.TableClaim) (rows : Slice table.Row) (start : Nat) (point : GTerm × GTerm) : Prop :=
-  ∃ i row id, start ≤ i ∧ rows.val[i]? = some row ∧ row.value = .Span id ∧
-    point ∈ TableCertificate.valueRelation spell M key snapshot.arena (.Span id)
+  ∃ i row id reverse, start ≤ i ∧ rows.val[i]? = some row ∧ row.value = .Span id reverse ∧
+    point ∈ TableCertificate.valueRelation spell M key snapshot.arena (.Span id reverse)
 
 private theorem suffix_exact {tape : source.SourceTape} {scope : ground.Scope}
     {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts} {snapshot : table.TableClaim}
@@ -205,7 +205,7 @@ private theorem suffix_exact {tape : source.SourceTape} {scope : ground.Scope}
         obtain rfl := (Result.ok_injective checked).symm
         obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective rest).symm
         refine ⟨Nat.le_refl _, by simp, fun _ => ⟨rfl, ?_⟩⟩
-        rintro ⟨i, row, id, later, read, _, _⟩
+        rintro ⟨i, row, id, direction, later, read, _, _⟩
         have inside := (List.getElem?_eq_some_iff.mp read).1
         omega
       | true =>
@@ -232,17 +232,19 @@ private theorem suffix_exact {tape : source.SourceTape} {scope : ground.Scope}
           obtain rfl := (Result.ok_injective checked).symm
           obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective rest).symm
           exact ⟨paidLess.le, by simp, by simp⟩
-        | Span id =>
+        | Span id reverse =>
           obtain ⟨arena, row, span, held, stored, typed⟩ :=
-            rowAt id ⟨entry, List.mem_of_getElem? selected, value⟩
+            rowAt id reverse ⟨entry, List.mem_of_getElem? selected, value⟩
           simp only [value, held, Runtime.Term.deref_list, stored] at checked
+          rw [ScopedSpans.oriented_eval, bind_ok] at checked
+          have oriented := ScopedSpans.row_oriented typed reverse
           obtain ⟨⟨verdict, nextFuel⟩, observed, pending⟩ := returnedBind checked
           obtain ⟨room, decided⟩ :=
-            SpanObservation.generated_observation scopeAt machineAt typed leftAt rightAt observed
+            SpanObservation.generated_observation scopeAt machineAt oriented leftAt rightAt observed
           have decrease := Nat.lt_of_le_of_lt room paidLess
-          have meaning : TableCertificate.valueRelation spell S.interp key snapshot.arena (.Span id) =
-              span.denAt S.interp := by
-            simp only [TableCertificate.valueRelation, held, stored, ScopedSpans.rowDenotation_eq typed]
+          have meaning : TableCertificate.valueRelation spell S.interp key snapshot.arena (.Span id reverse) =
+              (ScopedSpans.orientedSpan span reverse).denAt S.interp := by
+            simp only [TableCertificate.valueRelation, held, stored, ScopedSpans.rowDenotation_eq oriented]
           have resume {flag : Bool} (advanced : (do
                 let nextIndex ← index + 1#usize
                 ok (cont (nextIndex, nextFuel, flag))) = .ok tick) :
@@ -260,8 +262,8 @@ private theorem suffix_exact {tape : source.SourceTape} {scope : ground.Scope}
             exact ⟨budget.trans decrease.le, later⟩
           have earlier : SymbolicSuffix spell S.interp key snapshot rows (index.val + 1) (a, b) →
               SymbolicSuffix spell S.interp key snapshot rows index.val (a, b) := by
-            rintro ⟨i, row, spanId, later, read, shape, member⟩
-            exact ⟨i, row, spanId, by omega, read, shape, member⟩
+            rintro ⟨i, row, spanId, direction, later, read, shape, member⟩
+            exact ⟨i, row, spanId, direction, by omega, read, shape, member⟩
           cases verdict with
           | none =>
             obtain ⟨budget, yes, no⟩ := resume pending
@@ -271,18 +273,18 @@ private theorem suffix_exact {tape : source.SourceTape} {scope : ground.Scope}
             | true =>
               obtain rfl := (Result.ok_injective pending).symm
               obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective rest).symm
-              exact ⟨decrease.le, fun _ => ⟨index.val, entry, id, Nat.le_refl _, selected, value,
+              exact ⟨decrease.le, fun _ => ⟨index.val, entry, id, reverse, Nat.le_refl _, selected, value,
                 meaning.symm ▸ (decided true rfl).mp rfl⟩, by simp⟩
             | false =>
               obtain ⟨budget, yes, no⟩ := resume pending
               refine ⟨budget, fun answer => earlier (yes answer), fun answer => ⟨(no answer).1, ?_⟩⟩
-              rintro ⟨i, other, otherId, later, read, shape, member⟩
+              rintro ⟨i, other, otherId, direction, later, read, shape, member⟩
               by_cases same : i = index.val
               · subst i
                 cases Option.some.inj (selected.symm.trans read)
-                cases table.RowValue.Span.inj (value.symm.trans shape)
+                obtain ⟨rfl, rfl⟩ := table.RowValue.Span.inj (value.symm.trans shape)
                 exact Bool.false_ne_true ((decided false rfl).mpr (meaning ▸ member))
-              · exact (no answer).2 ⟨i, other, otherId, by omega, read, shape, member⟩
+              · exact (no answer).2 ⟨i, other, otherId, direction, by omega, read, shape, member⟩
 
 private theorem split_rows {spell : Nat → Sym} {M : Interp} {key : Nat → GTerm}
     {snapshot : table.TableClaim} {rows : Slice table.Row} {first : Usize} {point : GTerm × GTerm}
@@ -293,7 +295,7 @@ private theorem split_rows {spell : Nat → Sym} {M : Interp} {key : Nat → GTe
   · rintro ⟨value, ⟨entry, stored, shape⟩, member⟩
     cases value with
     | Ground pair => exact .inl ⟨pair, ⟨entry, stored, shape⟩, (Set.mem_singleton_iff.mp member).symm⟩
-    | Span id =>
+    | Span id reverse =>
       obtain ⟨i, read⟩ := List.mem_iff_getElem?.mp stored
       have later : first.val ≤ i := by
         apply Nat.le_of_not_gt
@@ -301,10 +303,10 @@ private theorem split_rows {spell : Nat → Sym} {M : Interp} {key : Nat → GTe
         obtain ⟨pair, ground⟩ := ((TableScan.first_span_at sorted located).2 i entry read).mp before
         rw [shape] at ground
         cases ground
-      exact .inr ⟨i, entry, id, later, read, shape, member⟩
-  · rintro (⟨pair, present, rfl⟩ | ⟨i, row, id, _, read, shape, member⟩)
+      exact .inr ⟨i, entry, id, reverse, later, read, shape, member⟩
+  · rintro (⟨pair, present, rfl⟩ | ⟨i, row, id, reverse, _, read, shape, member⟩)
     · exact ⟨.Ground pair, present, rfl⟩
-    · exact ⟨.Span id, ⟨row, List.mem_of_getElem? read, shape⟩, member⟩
+    · exact ⟨.Span id reverse, ⟨row, List.mem_of_getElem? read, shape⟩, member⟩
 
 private abbrev observedPairs (spell : Nat → Sym) (M : Interp) (key : Nat → GTerm)
     (claim : family.FamilyClaim) (address : Usize) : PRel :=

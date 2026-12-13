@@ -28,9 +28,9 @@ theorem before_irrefl (key : Pair) : ¬ Before key key := by simp [Before]
 
 def ValueBefore : table.RowValue → table.RowValue → Prop
   | .Ground a, .Ground b => Before a b
-  | .Ground _, .Span _ => True
-  | .Span _, .Ground _ => False
-  | .Span a, .Span b => a.val < b.val
+  | .Ground _, .Span _ _ => True
+  | .Span _ _, .Ground _ => False
+  | .Span a revA, .Span b revB => a.val < b.val ∨ (a = b ∧ revA = false ∧ revB = true)
 
 instance (a b : table.RowValue) : Decidable (ValueBefore a b) := by
   cases a <;> cases b <;> unfold ValueBefore <;> infer_instance
@@ -38,7 +38,12 @@ instance (a b : table.RowValue) : Decidable (ValueBefore a b) := by
 theorem value_before_trans {a b c : table.RowValue} (ab : ValueBefore a b) (bc : ValueBefore b c) :
     ValueBefore a c := by
   cases a <;> cases b <;> cases c <;> simp only [ValueBefore] at ab bc ⊢
-  all_goals first | exact before_trans ab bc | exact Nat.lt_trans ab bc
+  · exact before_trans ab bc
+  · rcases ab with small | ⟨same, _, middle⟩ <;> rcases bc with large | ⟨same', middle', _⟩
+    · exact .inl (small.trans large)
+    · exact .inl (same' ▸ small)
+    · exact .inl (same.symm ▸ large)
+    · exact (Bool.false_ne_true (middle'.symm.trans middle)).elim
 
 theorem value_before_irrefl (key : table.RowValue) : ¬ ValueBefore key key := by
   cases key <;> simp [ValueBefore, before_irrefl]
@@ -81,17 +86,34 @@ theorem equal_eval (a b : Pair) : table.equal a b = .ok (decide (a = b)) := by
 
 theorem value_less_eval (a b : table.RowValue) : table.value_less a b = .ok (decide (ValueBefore a b)) := by
   cases a <;> cases b <;> simp [table.value_less, ValueBefore, less_eval]
+  rename_i lhs leftReverse rhs rightReverse
+  by_cases smaller : lhs.val < rhs.val
+  · simp [smaller]
+  · by_cases same : lhs = rhs <;> cases leftReverse <;> cases rightReverse <;> simp [smaller, same]
 
 instance : DecidableEq table.RowValue := by
   intro a b
-  cases a <;> cases b <;> rename_i lhs rhs
-  · exact decidable_of_iff (lhs = rhs) (by simp)
+  cases a <;> cases b
+  · rename_i lhs rhs
+    exact decidable_of_iff (lhs = rhs) (by simp)
   · exact isFalse (by simp)
   · exact isFalse (by simp)
-  · exact decidable_of_iff (lhs = rhs) (by simp)
+  · rename_i a ar b br
+    exact decidable_of_iff (a = b ∧ ar = br) (by simp)
 
 theorem value_equal_eval (a b : table.RowValue) : table.value_equal a b = .ok (decide (a = b)) := by
   cases a <;> cases b <;> simp [table.value_equal, equal_eval]
+  rename_i lhs _ rhs _
+  by_cases same : lhs = rhs <;> simp [same]
+
+def reversedValue : table.RowValue → table.RowValue
+  | .Ground (left, right) => .Ground (right, left)
+  | .Span id reverse => .Span id (!reverse)
+
+theorem reversed_eval (value : table.RowValue) : value.converse = .ok (reversedValue value) := by
+  cases value with
+  | Ground pair => cases pair; rfl
+  | Span id reverse => cases reverse <;> rfl
 
 theorem read_slice {α : Type} (values : Slice α) (i : Usize) :
     core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice α) values i = .ok values.val[i.val]? := rfl
@@ -179,7 +201,7 @@ theorem first_span_at {rows : Slice table.Row} {first : Usize} (sorted : Sorted 
     (returned : table.first_span rows = .ok first) :
     first.val ≤ rows.val.length ∧ ∀ i row, rows.val[i]? = some row →
       (i < first.val ↔ ∃ pair, row.value = .Ground pair) := by
-  have located := lower_bound_spec rows (.Span 0#usize) sorted
+  have located := lower_bound_spec rows (.Span 0#usize false) sorted
   unfold table.first_span at returned
   rw [returned, WP.spec_ok] at located
   refine ⟨located.1, ?_⟩
@@ -189,7 +211,7 @@ theorem first_span_at {rows : Slice table.Row} {first : Usize} (sorted : Sorted 
     have earlier := located.2.1 before read
     cases value : row.value with
     | Ground pair => exact ⟨pair, rfl⟩
-    | Span span => simp [value, ValueBefore] at earlier
+    | Span span reverse => simp [value, ValueBefore] at earlier
   · rintro ⟨pair, isGround⟩
     by_contra later
     exact located.2.2 (Nat.le_of_not_gt later) read (by simp [isGround, ValueBefore])
@@ -267,7 +289,7 @@ def RowProof (facts : List table.Fact) (demand : table.DemandKey) (row : table.R
 
 def MatchesValue (demand : table.DemandKey) : table.RowValue → Prop
   | .Ground pair => table.DemandKey.accepts demand pair = .ok true
-  | .Span _ => demand.left = none ∧ demand.right = none
+  | .Span _ _ => demand.left = none ∧ demand.right = none
 
 def sequenceStart (demand : table.DemandKey) (instruction : Usize) (reverse : Bool) : table.DemandKey :=
   if reverse then ⟨instruction, none, demand.right⟩ else ⟨instruction, demand.left, none⟩
@@ -295,11 +317,11 @@ def Coverage (scope : ground.Scope) (snapshot : table.TableClaim)
     (demand : table.DemandKey) (output : Slice table.Row) : source.Instruction → Prop
   | .Zero => True
   | .Span _ _ _ => ∃ seed, table.restricted_seed scope demand = .ok seed ∧ match seed with
-    | .Unsupported => ∃ span, HasValue output.val (.Span span)
+    | .Unsupported => ∃ span, HasValue output.val (.Span span false)
     | .Empty => True
     | .Pair a b => Has output.val (a, b)
   | .Conv body => ∃ child, selected snapshot ⟨body, demand.right, demand.left⟩ = some child ∧
-      AllGround child.val ∧ ∀ pair, Has child.val pair → Has output.val (pair.2, pair.1)
+      ∀ value, HasValue child.val value → HasValue output.val (reversedValue value)
   | .Call definition => ∃ body child, scope.input.bodies.val[definition.val]? = some body ∧
       selected snapshot ⟨body, demand.left, demand.right⟩ = some child ∧
       ∀ value, HasValue child.val value → HasValue output.val value
@@ -320,7 +342,7 @@ def Coverage (scope : ground.Scope) (snapshot : table.TableClaim)
 
 def CheckedSeed (scope : ground.Scope) (arena : Option table.TableArena) (fact : table.Fact) : Prop :=
   fact.reason = .Leaf ∧ fact.demand.left = none ∧ fact.demand.right = none ∧
-  ∃ stored index row, arena = some stored ∧ fact.value = .Span index ∧
+  ∃ stored index row, arena = some stored ∧ fact.value = .Span index false ∧
     stored.spans.val[index.val]? = some row ∧
     (∃ lhs rhs window, scope.input.instructions.val[fact.demand.instruction.val]? = some (.Span lhs rhs window)) ∧
     ∀ {tape spell expr} (M : RwLog.Interp),

@@ -172,7 +172,7 @@ impl SpanStore {
             self.arena.spans.push(row);
             next
         });
-        RowValue::Span(stored)
+        RowValue::Span(stored, false)
     }
 }
 
@@ -539,11 +539,7 @@ impl Saturation {
         match consumer.route {
             Route::Copy { converse } => {
                 let value = if converse {
-                    let Some((left, right)) = fact.value.ground() else {
-                        request.blocked = true;
-                        return Some(());
-                    };
-                    RowValue::Ground((right, left))
+                    fact.value.converse()
                 } else {
                     fact.value
                 };

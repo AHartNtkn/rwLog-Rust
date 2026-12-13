@@ -245,12 +245,13 @@ fn table_member(
             return None;
         };
         *fuel = remaining;
-        let (RowValue::Span(id), Some(arena)) = (entry.value, &snapshot.arena) else {
+        let (RowValue::Span(id, reverse), Some(arena)) = (entry.value, &snapshot.arena) else {
             return None;
         };
         let Some(&row) = arena.spans.get(id) else {
             return None;
         };
+        let row = row.oriented(reverse);
         match span_match::contains_generated(
             scope,
             nodes,

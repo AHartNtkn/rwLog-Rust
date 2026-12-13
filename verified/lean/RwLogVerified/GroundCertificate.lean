@@ -118,14 +118,14 @@ theorem disequality_arguments_exact {tape : source.SourceTape} {scope : ground.S
   have same : label = neSym := Option.some.inj (named.symm.trans (sourceAt.disequality_name code declared))
   exact ⟨left, by rw [same], leftAt, exactRight⟩
 
-private theorem ground_disequality_exact {tape : source.SourceTape} {scope : ground.Scope}
+private theorem disequality_exact {tape : source.SourceTape} {scope : ground.Scope}
     {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts}
     (sourceAt : ScopeAt tape scope spell key S) {head right : Usize} {f a : RawTerm}
     (functionAt : TermAt tape.symbols tape.terms head f)
     (argumentAt : TermAt tape.symbols tape.terms right a) {out : Bool}
-    (ran : ground.ground_disequality scope.input head right = .ok (some out)) (σ : Nat → GTerm) :
+    (ran : ground.disequality scope.input head right = .ok (some out)) (σ : Nat → GTerm) :
     out = true ↔ (rawPattern (.App f a)).bind σ ∈ S.interp := by
-  simp only [ground.ground_disequality, read_vec, bind_ok] at ran
+  simp only [ground.disequality, read_vec, bind_ok] at ran
   obtain ⟨arguments, read, verdict⟩ := returnedBind ran
   cases arguments with
   | none => simp at verdict
@@ -134,34 +134,41 @@ private theorem ground_disequality_exact {tape : source.SourceTape} {scope : gro
     obtain ⟨leftTerm, shape, leftAt, original⟩ := disequality_arguments_exact sourceAt functionAt read
     subst f
     subst other
-    change (match scope.input.term_ground.val[left.val]? with
-    | none => ok none
-    | some a => if a then match scope.input.term_ground.val[right.val]? with
+    change (if left = right then ok (some false)
+      else match scope.input.term_ground.val[left.val]? with
       | none => ok none
-      | some b => if b then ok (some (left != right)) else ok none
-      else ok none) = .ok (some out) at verdict
-    cases first : scope.input.term_ground.val[left.val]? with
-    | none => simp [first] at verdict
-    | some leftFlag =>
-      cases leftFlag with
-      | false => simp [first] at verdict
-      | true =>
-        cases second : scope.input.term_ground.val[right.val]? with
-        | none => simp [first, second] at verdict
-        | some rightFlag =>
-          cases rightFlag with
-          | false => simp [first, second] at verdict
-          | true =>
-            simp only [first, second, ite_true] at verdict
-            obtain rfl := (Option.some.inj (Result.ok_injective verdict)).symm
-            have groundedLeft := (sourceAt.keys left.val).mp first
-            have groundedRight := (sourceAt.keys right.val).mp second
-            rw [← sourceAt.terms] at groundedLeft groundedRight
-            have leftValue := ground_pattern sourceAt.spells leftAt groundedLeft σ
-            have rightValue := ground_pattern sourceAt.spells argumentAt groundedRight σ
-            have keyEq : key left.val = key right.val ↔ left = right :=
-              ⟨fun equal => UScalar.eq_of_val_eq (sourceAt.key_injective equal), by rintro rfl; rfl⟩
-            simp [rawPattern, Term.bind, Sorts.interp, Sorts.Holds, leftValue, rightValue, keyEq]
+      | some a => if a then match scope.input.term_ground.val[right.val]? with
+        | none => ok none
+        | some b => if b then ok (some true) else ok none
+        else ok none) = .ok (some out) at verdict
+    by_cases same : left = right
+    · simp only [same, ite_true] at verdict
+      obtain rfl := (Option.some.inj (Result.ok_injective verdict)).symm
+      have sameTerm := DirectReference.source_unique (same ▸ leftAt) argumentAt
+      simp [rawPattern, Term.bind, Sorts.interp, Sorts.Holds, sameTerm]
+    · simp only [same, ite_false] at verdict
+      cases first : scope.input.term_ground.val[left.val]? with
+      | none => simp [first] at verdict
+      | some leftFlag =>
+        cases leftFlag with
+        | false => simp [first] at verdict
+        | true =>
+          cases second : scope.input.term_ground.val[right.val]? with
+          | none => simp [first, second] at verdict
+          | some rightFlag =>
+            cases rightFlag with
+            | false => simp [first, second] at verdict
+            | true =>
+              simp only [first, second, ite_true] at verdict
+              obtain rfl := (Option.some.inj (Result.ok_injective verdict)).symm
+              have groundedLeft := (sourceAt.keys left.val).mp first
+              have groundedRight := (sourceAt.keys right.val).mp second
+              rw [← sourceAt.terms] at groundedLeft groundedRight
+              have leftValue := ground_pattern sourceAt.spells leftAt groundedLeft σ
+              have rightValue := ground_pattern sourceAt.spells argumentAt groundedRight σ
+              have keyEq : key left.val = key right.val ↔ left = right :=
+                ⟨fun equal => UScalar.eq_of_val_eq (sourceAt.key_injective equal), by rintro rfl; rfl⟩
+              simp [rawPattern, Term.bind, Sorts.interp, Sorts.Holds, leftValue, rightValue, keyEq, same]
 
 private theorem guard_correct {tape : source.SourceTape} {scope : ground.Scope} {spell : Nat → Sym}
     {key : Nat → GTerm} {S : Sorts} (sourceAt : ScopeAt tape scope spell key S)
@@ -179,7 +186,7 @@ private theorem guard_correct {tape : source.SourceTape} {scope : ground.Scope} 
       | 2#uscalar => do
         let nameAt ← ground.symbol scope.input head
         match nameAt with
-        | none => ground.ground_disequality scope.input head tail
+        | none => ground.disequality scope.input head tail
         | some sortId => ground.member scope.automaton sortId tail
       | _ => ok none) = .ok (some out) at run
     split at run
@@ -187,7 +194,7 @@ private theorem guard_correct {tape : source.SourceTape} {scope : ground.Scope} 
       obtain ⟨lhs, rhs, rfl, leftAt, rightAt⟩ := RecurrenceCertificate.application_at typed
         (sourceAt.terms.symm ▸ read)
       cases one with
-      | none => exact ground_disequality_exact sourceAt leftAt rightAt next σ
+      | none => exact disequality_exact sourceAt leftAt rightAt next σ
       | some sortId =>
         obtain ⟨label, rfl, spelledLabel⟩ := RecurrenceCertificate.symbol_at leftAt
           (sourceAt.terms.symm ▸ symbol_read first)

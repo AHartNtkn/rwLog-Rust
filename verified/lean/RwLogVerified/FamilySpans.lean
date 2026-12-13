@@ -247,16 +247,13 @@ private theorem converse_row {ctx : Context} {id : Usize} {entry : family.ClaimE
     RowAt ctx.spell ctx.model compiler.arena {row with left := row.right, right := row.left} (ctx.pairs id.val) := by
   obtain ⟨earlier, dense, known, meaning⟩ :=
     lookup_row rows stored typed (by simp [node, FamilyCertificate.CircuitChild]) returned
-  refine ⟨dense.swap, ⟨known.right, known.left, known.guardCount, known.guardBound, known.guardAt⟩, ?_⟩
+  refine ⟨dense.swap, ScopedSpans.swap_row known, ?_⟩
   change dense.swap.denAt _ = FamilyCertificate.pairs _ _ _ _ _ _ id.val
   conv_rhs =>
     rw [FamilyCertificate.pairs, stored]
     simp only [node, earlier, ite_true]
   change dense.swap.denAt ctx.model = (ctx.pairs child.val).inv
-  rw [← meaning]
-  ext ⟨first, second⟩
-  simp only [Span.swap, Span.denAt, PRel.inv, Set.mem_ofPred_eq]
-  constructor <;> rintro ⟨σ, a, b, guards⟩ <;> exact ⟨σ, b, a, guards⟩
+  rw [← meaning, ScopedSpans.span_swap_denotation]
 
 private theorem empty_arena_at (ctx : Context) :
     CompilerAt ctx ⟨⟨alloc.vec.Vec.new Node, alloc.vec.Vec.new Usize,

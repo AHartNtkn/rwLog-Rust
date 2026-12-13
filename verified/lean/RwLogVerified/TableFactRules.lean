@@ -37,10 +37,10 @@ inductive Rule (scope : ground.Scope) (facts : alloc.vec.Vec table.Fact) (index 
       (key : previous.demand = ⟨a, fact.demand.left, fact.demand.right⟩ ∨
         previous.demand = ⟨b, fact.demand.left, fact.demand.right⟩)
       (value : previous.value = fact.value) : Rule scope facts index fact (.Or a b)
-  | converse {body premise : Usize} {previous : table.Fact} {a b : Usize}
+  | converse {body premise : Usize} {previous : table.Fact}
       (earlier : Earlier facts index premise previous)
       (key : previous.demand = ⟨body, fact.demand.right, fact.demand.left⟩)
-      (priorValue : previous.value = .Ground (a, b)) (value : fact.value = .Ground (b, a)) :
+      (value : TableScan.reversedValue previous.value = fact.value) :
       Rule scope facts index fact (.Conv body)
   | call {definition body premise : Usize} {previous : table.Fact}
       (bodyRead : scope.input.bodies.val[definition.val]? = some body)
@@ -101,18 +101,11 @@ theorem accepted {scope : ground.Scope} {facts : alloc.vec.Vec table.Fact} {inde
               exact .disjunction earlier (.inr key) (by simpa [value_equal_eval] using result)
             · simp at result
         | Conv body =>
-          cases priorValue : previous.value with
-          | Span _ => simp [priorValue] at result
-          | Ground pair =>
-            obtain ⟨a, b⟩ := pair
-            simp only [priorValue, table.DemandKey.converse_at, bind_ok, key_equal_eval,
-              decide_eq_true_eq] at result
-            split at result
-            · rename_i key
-              have value : table.RowValue.Ground (b, a) = fact.value := by
-                simpa [value_equal_eval] using result
-              exact .converse earlier key priorValue value.symm
-            · simp at result
+          simp only [table.DemandKey.converse_at, bind_ok, key_equal_eval, decide_eq_true_eq] at result
+          split at result
+          · rename_i key
+            exact .converse earlier key (by simpa [TableScan.reversed_eval, value_equal_eval] using result)
+          · simp at result
         | Call definition =>
           cases bodyRead : scope.input.bodies.val[definition.val]? with
           | none => simp [bodyRead] at result

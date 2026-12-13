@@ -44,7 +44,7 @@ private theorem rows_encard {key : Nat → GTerm} {rows : Slice table.Row}
   let pairOf (row : table.Row) : TableScan.Pair :=
     match row.value with
     | .Ground pair => pair
-    | .Span _ => (0#usize, 0#usize)
+    | .Span _ _ => (0#usize, 0#usize)
   have exactPair {row : table.Row} {pair : TableScan.Pair} (value : row.value = .Ground pair) :
       pairOf row = pair := by simp [pairOf, value]
   have groundValue {row : table.Row} (member : row ∈ rows.val) :

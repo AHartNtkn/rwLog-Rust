@@ -234,6 +234,49 @@ def rowDenotation (spell : Nat → Sym) (M : Interp) (arena : table.TableArena)
     (row : machine.Row) : PRel :=
   {point | ∃ span, RowSpanAt arena.nodes.deref spell arena.guards.val row span ∧ point ∈ span.denAt M}
 
+def orientedRow (row : machine.Row) (reverse : Bool) : machine.Row :=
+  if reverse then { row with left := row.right, right := row.left } else row
+
+theorem oriented_eval (row : machine.Row) (reverse : Bool) :
+    row.oriented reverse = .ok (orientedRow row reverse) := by
+  cases reverse <;> rfl
+
+theorem oriented_twice (row : machine.Row) : orientedRow (orientedRow row true) true = row := by
+  cases row
+  rfl
+
+theorem swap_row {nodes : Slice Node} {spell : Nat → Sym} {guards : List Usize}
+    {row : machine.Row} {span : Span} (known : RowSpanAt nodes spell guards row span) :
+    RowSpanAt nodes spell guards (orientedRow row true) span.swap :=
+  ⟨known.right, known.left, known.guardCount, known.guardBound, known.guardAt⟩
+
+def orientedSpan (span : Span) (reverse : Bool) : Span :=
+  if reverse then span.swap else span
+
+theorem row_oriented {nodes : Slice Node} {spell : Nat → Sym} {guards : List Usize}
+    {row : machine.Row} {span : Span} (known : RowSpanAt nodes spell guards row span) (reverse : Bool) :
+    RowSpanAt nodes spell guards (orientedRow row reverse) (orientedSpan span reverse) := by
+  cases reverse
+  · exact known
+  · exact swap_row known
+
+theorem span_swap_denotation (span : Span) (M : Interp) : span.swap.denAt M = (span.denAt M).inv := by
+  ext ⟨first, second⟩
+  simp only [Span.swap, Span.denAt, PRel.inv, Set.mem_ofPred_eq]
+  constructor <;> rintro ⟨σ, a, b, guards⟩ <;> exact ⟨σ, b, a, guards⟩
+
+theorem rowDenotation_swap (spell : Nat → Sym) (M : Interp) (arena : table.TableArena)
+    (row : machine.Row) :
+    rowDenotation spell M arena (orientedRow row true) = (rowDenotation spell M arena row).inv := by
+  ext point
+  constructor
+  · rintro ⟨span, decoded, member⟩
+    exact ⟨span.swap, oriented_twice row ▸ swap_row decoded, by
+      rw [span_swap_denotation]
+      exact member⟩
+  · rintro ⟨span, decoded, member⟩
+    exact ⟨span.swap, swap_row decoded, by rwa [span_swap_denotation]⟩
+
 theorem rowDenotation_eq {spell : Nat → Sym} {M : Interp} {arena : table.TableArena}
     {row : machine.Row} {span : Span} (typed : RowSpanAt arena.nodes.deref spell arena.guards.val row span) :
     rowDenotation spell M arena row = span.denAt M := by

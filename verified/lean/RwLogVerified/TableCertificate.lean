@@ -20,13 +20,38 @@ def decodedRows (key : Nat → GTerm) (rows : Slice table.Row) : PRel :=
 def valueRelation (spell : Nat → Sym) (M : Interp) (key : Nat → GTerm)
     (arena : Option table.TableArena) : table.RowValue → PRel
   | .Ground pair => {decode key pair}
-  | .Span id =>
+  | .Span id reverse =>
     match arena with
     | some storage =>
       match storage.spans.val[id.val]? with
-      | some row => ScopedSpans.rowDenotation spell M storage row
+      | some row => ScopedSpans.rowDenotation spell M storage (ScopedSpans.orientedRow row reverse)
       | none => ∅
     | none => ∅
+
+theorem reverse_relation (spell : Nat → Sym) (M : Interp) (key : Nat → GTerm)
+    (arena : Option table.TableArena) (value : table.RowValue) :
+    valueRelation spell M key arena (TableScan.reversedValue value) =
+      (valueRelation spell M key arena value).inv := by
+  cases value with
+  | Ground pair =>
+    obtain ⟨left, right⟩ := pair
+    ext ⟨a, b⟩
+    simp [TableScan.reversedValue, valueRelation, decode, PRel.inv, and_comm]
+  | Span id reverse =>
+    cases arena with
+    | none => rfl
+    | some storage =>
+      cases rowAt : storage.spans.val[id.val]? with
+      | none => simp [TableScan.reversedValue, valueRelation, rowAt, PRel.inv]
+      | some row =>
+        cases reverse with
+        | false =>
+          simp only [TableScan.reversedValue, Bool.not_false, valueRelation, rowAt]
+          exact ScopedSpans.rowDenotation_swap spell M storage row
+        | true =>
+          simp only [TableScan.reversedValue, Bool.not_true, valueRelation, rowAt,
+            ScopedSpans.rowDenotation_swap]
+          rfl
 
 def relationRows (spell : Nat → Sym) (M : Interp) (key : Nat → GTerm)
     (arena : Option table.TableArena) (rows : Slice table.Row) : PRel :=
@@ -183,9 +208,13 @@ private theorem fact_ground {scope : ground.Scope} {arena : Option table.TableAr
         exact GroundCertificate.pair_flags (restricted_pair tested)
       | disjunction old _ same | call _ old _ same =>
         exact earlier old (same.trans ground)
-      | converse old _ prior value =>
-        obtain rfl := table.RowValue.Ground.inj (ground.symm.trans value)
-        exact ⟨(earlier old prior).2, (earlier old prior).1⟩
+      | @converse _ _ previous old _ value =>
+        have shape := value.trans ground
+        cases prior : previous.value with
+        | Ground endpoints =>
+          obtain rfl := table.RowValue.Ground.inj (by simpa [prior, TableScan.reversedValue] using shape)
+          exact ⟨(earlier old prior).2, (earlier old prior).1⟩
+        | Span id reverse => simp [prior, TableScan.reversedValue] at shape
       | meet old _ _ _ prior _ value =>
         obtain rfl := table.RowValue.Ground.inj (ground.symm.trans value)
         exact earlier old prior
@@ -229,33 +258,46 @@ private theorem fact_span {raw : RawProgram} {query : RawExpr} {tape : source.So
     (inputs : DirectReference.LeafInputAt spell tape scope.input)
     (bodies : tape.bodies.val = scope.input.bodies.val)
     (verified : TableScan.CheckedFacts scope arena facts)
-    {index spanId : Usize} {fact : table.Fact} (found : facts.val[index.val]? = some fact)
+    {index spanId : Usize} {reverse : Bool} {fact : table.Fact} (found : facts.val[index.val]? = some fact)
     {expr : RawExpr} (typed : ExprAt tape fact.demand.instruction expr)
-    (symbolic : fact.value = .Span spanId) :
+    (symbolic : fact.value = .Span spanId reverse) :
     ∃ storage row span, arena = some storage ∧ storage.spans.val[spanId.val]? = some row ∧
       DirectReference.RowSpanAt storage.nodes.deref spell storage.guards.val row span := by
   generalize size : index.val = rank
-  induction rank using Nat.strong_induction_on generalizing index fact expr with
+  induction rank using Nat.strong_induction_on generalizing index fact expr reverse with
   | h rank ih =>
-    have earlier {id : Usize} {child : table.Fact} {rel : RawExpr}
+    have earlier {id : Usize} {child : table.Fact} {rel : RawExpr} {orientation : Bool}
         (old : TableFactRules.Earlier facts index id child)
-        (typed : ExprAt tape child.demand.instruction rel) (same : child.value = fact.value) :
+        (typed : ExprAt tape child.demand.instruction rel) (shape : child.value = .Span spanId orientation) :
         ∃ storage row span, arena = some storage ∧ storage.spans.val[spanId.val]? = some row ∧
           DirectReference.RowSpanAt storage.nodes.deref spell storage.guards.val row span :=
-      ih id.val (by have := old.before; omega) old.stored typed (same.trans symbolic) rfl
+      ih id.val (by have := old.before; omega) old.stored typed shape rfl
     rcases verified index fact found with valid | seed
     · obtain ⟨instruction, read, rule⟩ := TableFactRules.accepted valid
       rw [inputs.instructions] at read
       cases rule with
-      | leaf _ value | converse _ _ _ value | meet _ _ _ _ _ _ value | sequence _ _ _ _ _ _ value =>
+      | leaf _ value | meet _ _ _ _ _ _ value | sequence _ _ _ _ _ _ value =>
         cases symbolic.symm.trans value
       | disjunction old link value =>
         cases typed with
         | @or _ lpc rpc _ _ record _ _ left right =>
           obtain ⟨rfl, rfl⟩ := source.Instruction.Or.inj (Option.some.inj (read.symm.trans record))
           rcases link with onLeft | onRight
-          · exact earlier old (address_typed onLeft left) value
-          · exact earlier old (address_typed onRight right) value
+          · exact earlier old (address_typed onLeft left) (value.trans symbolic)
+          · exact earlier old (address_typed onRight right) (value.trans symbolic)
+        | _ => simp_all
+      | @converse pc _ previous old link value =>
+        cases typed with
+        | @conv _ child _ record _ body =>
+          obtain rfl := source.Instruction.Conv.inj (Option.some.inj (read.symm.trans record))
+          have equal := value.trans symbolic
+          cases prior : previous.value with
+          | Ground pair => simp [prior, TableScan.reversedValue] at equal
+          | Span handle direction =>
+            have same : (.Span handle (!direction) : table.RowValue) = .Span spanId reverse := by
+              simpa only [prior, TableScan.reversedValue] using equal
+            obtain ⟨rfl, _⟩ := table.RowValue.Span.inj same
+            exact earlier old (address_typed link body) prior
         | _ => simp_all
       | call bodyRead old link value =>
         cases typed with
@@ -264,23 +306,23 @@ private theorem fact_span {raw : RawProgram} {query : RawExpr} {tape : source.So
           obtain ⟨body, _, stored, typedBody, _⟩ :=
             source_call_body sourceAt (.call record named spelled) record
           obtain rfl := Option.some.inj (bodyRead.symm.trans (bodies ▸ stored))
-          exact earlier old (address_typed link typedBody) value
+          exact earlier old (address_typed link typedBody) (value.trans symbolic)
         | _ => simp_all
     · obtain ⟨_, _, _, storage, id, row, arenaAt, value, rowAt, _, compiled⟩ := seed
-      obtain rfl := table.RowValue.Span.inj (symbolic.symm.trans value)
+      obtain ⟨rfl, _⟩ := table.RowValue.Span.inj (symbolic.symm.trans value)
       obtain ⟨span, decoded, _⟩ := compiled (fun _ => False) inputs typed
       exact ⟨storage, row, span, arenaAt, rowAt, decoded⟩
 
 /-- Every symbolic table value reachable from a typed demand has a checked scoped row. -/
 theorem row_span {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
     {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym} {key : Nat → GTerm}
-    {S : Sorts} {demand : table.DemandKey} {expr : RawExpr} {rows : Slice table.Row} {spanId : Usize}
+    {S : Sorts} {demand : table.DemandKey} {expr : RawExpr} {rows : Slice table.Row} {spanId : Usize} {reverse : Bool}
     (sourceAt : SourceAt raw query tape)
     (groundAt : GroundCertificate.ScopeAt tape scope spell key S)
     (bodies : tape.bodies.val = scope.input.bodies.val)
     (typed : ExprAt tape demand.instruction expr)
     (verified : DerivationsAt scope snapshot)
-    (selectedHere : selected snapshot demand = some rows) (present : HasValue rows.val (.Span spanId)) :
+    (selectedHere : selected snapshot demand = some rows) (present : HasValue rows.val (.Span spanId reverse)) :
     ∃ storage row span, snapshot.arena = some storage ∧ storage.spans.val[spanId.val]? = some row ∧
       DirectReference.RowSpanAt storage.nodes.deref spell storage.guards.val row span := by
   obtain ⟨row, stored, symbolic⟩ := present
@@ -296,7 +338,9 @@ private theorem seed_meaning {scope : ground.Scope} {arena : Option table.TableA
     valueRelation spell M key arena fact.value = denoteAt M rho (sourceRel expr) := by
   obtain ⟨_, _, _, stored, index, row, arenaAt, value, atRow, read, proof⟩ := checked
   obtain ⟨dense, decoded, meaning⟩ := proof M input typed
-  simp only [value, valueRelation, arenaAt, atRow, ScopedSpans.rowDenotation_eq decoded, meaning]
+  have physical : DirectReference.RowSpanAt stored.nodes.deref spell stored.guards.val
+      (ScopedSpans.orientedRow row false) dense := decoded
+  simp only [value, valueRelation, arenaAt, atRow, ScopedSpans.rowDenotation_eq physical, meaning]
   obtain ⟨lhs, rhs, guards, spanAt⟩ := read
   rw [input.instructions] at spanAt
   cases typed <;> first | rfl | simp_all
@@ -340,16 +384,14 @@ private theorem fact_sound {raw : RawProgram} {query : RawExpr} {tape : source.S
           · intro point member
             exact Or.inr (earlier old (address_typed onRight right) member)
         | _ => simp_all
-      | @converse pc id previous a b old link prior value =>
+      | @converse pc id previous old link value =>
         cases typed with
         | @conv _ child _ record _ body =>
           obtain rfl := source.Instruction.Conv.inj (Option.some.inj (read.symm.trans record))
           have inside := earlier old (address_typed link body)
-          rw [prior, valueRelation] at inside
-          rw [value, valueRelation]
-          rintro point member
-          obtain rfl := Set.mem_singleton_iff.mp member
-          exact inside (Set.mem_singleton _)
+          rw [← value, reverse_relation]
+          intro point member
+          exact inside member
         | _ => simp_all
       | @call definition entry id previous bodyRead old link value =>
         cases typed with
@@ -469,7 +511,7 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
         · exact seed
       have meaning := seed_meaning (key := key) (M := (sourceProgram raw).sorts.interp) (leaf_input groundAt) (atKey.symm ▸ address.symm ▸
         ExprAt.span instruction shape) seed (upper raw tape snapshot spell key)
-      exact ⟨.Span span, ⟨row, stored, value⟩, by rwa [← value, ← atValue, meaning]⟩
+      exact ⟨.Span span false, ⟨row, stored, value⟩, by rwa [← value, ← atValue, meaning]⟩
     | Empty =>
       obtain seed | ⟨_, conflict⟩ := restricted_leaf read tested (by intro h; cases h)
       · have empty := GroundCertificate.empty_meaning groundAt (.span instruction shape)
@@ -541,12 +583,12 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
       have secondAt := congrArg Prod.snd pAt
       exact show_ground_row (joined q retained) (Prod.ext firstAt secondAt)
   | conv instruction _ _ body =>
-    obtain ⟨rows, found, allGround, covered⟩ :=
+    obtain ⟨rows, found, covered⟩ :=
       verified.closure _ _ _ selectedHere (address.symm ▸ (groundAt.expressions ▸ instruction))
     intro point ⟨member, matched⟩
-    obtain ⟨pair, present, meaning⟩ :=
-      decode_ground_rows allGround (body rfl found ⟨member, matched.2, matched.1⟩)
-    exact show_ground_row (covered pair present) (Prod.ext (congrArg Prod.snd meaning) (congrArg Prod.fst meaning))
+    obtain ⟨value, present, meaning⟩ := body rfl found ⟨member, matched.2, matched.1⟩
+    exact ⟨TableScan.reversedValue value, covered value present,
+      by rwa [reverse_relation]⟩
   | @call position definition symbol spelling instruction named spelled =>
     obtain ⟨body, resolved, declared, bodyAt, _⟩ :=
       sourceAt.resolve_call (.call instruction named spelled) instruction
@@ -605,7 +647,7 @@ theorem lower_restricted_pairs {raw : RawProgram} {query expr : RawExpr} {tape :
       | Ground pair =>
         obtain rfl := Set.mem_singleton_iff.mp meaning
         exact matching_point key accepted
-      | Span _ =>
+      | Span _ _ =>
         exact ⟨by simp [accepted.1], by simp [accepted.2]⟩
 
 /-- A partial table can publish its checked query rows before closure. -/

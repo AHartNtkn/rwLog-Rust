@@ -202,10 +202,14 @@ pub(crate) fn disequality_arguments(
     }
 }
 
-fn ground_disequality(input: &Input, head: usize, right: usize) -> Option<bool> {
+fn disequality(input: &Input, head: usize, right: usize) -> Option<bool> {
     let Some((left, right)) = disequality_arguments(input, head, right) else {
         return None;
     };
+    // A shared source term has the same value under every substitution.
+    if left == right {
+        return Some(false);
+    }
     let Some(&true) = input.term_ground.get(left) else {
         return None;
     };
@@ -213,7 +217,7 @@ fn ground_disequality(input: &Input, head: usize, right: usize) -> Option<bool> 
         return None;
     };
     // Ground source handles are canonical, so inequality needs no tree walk.
-    Some(left != right)
+    Some(true)
 }
 
 fn guard(scope: Scope<'_>, handle: usize) -> Option<bool> {
@@ -222,7 +226,7 @@ fn guard(scope: Scope<'_>, handle: usize) -> Option<bool> {
     };
     match symbol(scope.input, head) {
         Some(name) => member(scope.automaton, name, argument),
-        None => ground_disequality(scope.input, head, argument),
+        None => disequality(scope.input, head, argument),
     }
 }
 

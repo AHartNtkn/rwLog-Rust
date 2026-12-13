@@ -110,14 +110,22 @@ pub enum Reason {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum RowValue {
     Ground(Pair),
-    Span(usize),
+    /// A borrowed scoped row and its orientation.
+    Span(usize, bool),
 }
 
 impl RowValue {
     pub fn ground(self) -> Option<Pair> {
         match self {
             Self::Ground(pair) => Some(pair),
-            Self::Span(_) => None,
+            Self::Span(_, _) => None,
+        }
+    }
+
+    pub fn converse(self) -> Self {
+        match self {
+            Self::Ground((left, right)) => Self::Ground((right, left)),
+            Self::Span(row, reverse) => Self::Span(row, !reverse),
         }
     }
 }
@@ -399,13 +407,10 @@ fn derived(scope: Scope<'_>, facts: &[Fact], index: usize, fact: Fact) -> bool {
                         || key_equal(premise.demand, demand.at(right)))
                         && value_equal(premise.value, fact.value)
                 }
-                Instruction::Conv { body } => match premise.value {
-                    RowValue::Ground(previous) => {
-                        key_equal(premise.demand, demand.converse_at(body))
-                            && value_equal(RowValue::Ground((previous.1, previous.0)), fact.value)
-                    }
-                    RowValue::Span(_) => false,
-                },
+                Instruction::Conv { body } => {
+                    key_equal(premise.demand, demand.converse_at(body))
+                        && value_equal(premise.value.converse(), fact.value)
+                }
                 Instruction::Call { definition } => match input.bodies.get(definition) {
                     Some(&body) => {
                         key_equal(premise.demand, demand.at(body))
@@ -456,16 +461,16 @@ fn less(left: Pair, right: Pair) -> bool {
 fn value_less(left: RowValue, right: RowValue) -> bool {
     match (left, right) {
         (RowValue::Ground(a), RowValue::Ground(b)) => less(a, b),
-        (RowValue::Ground(_), RowValue::Span(_)) => true,
-        (RowValue::Span(a), RowValue::Span(b)) => a < b,
-        (RowValue::Span(_), RowValue::Ground(_)) => false,
+        (RowValue::Ground(_), RowValue::Span(_, _)) => true,
+        (RowValue::Span(a, ar), RowValue::Span(b, br)) => a < b || (a == b && !ar && br),
+        (RowValue::Span(_, _), RowValue::Ground(_)) => false,
     }
 }
 
 fn value_equal(left: RowValue, right: RowValue) -> bool {
     match (left, right) {
         (RowValue::Ground(a), RowValue::Ground(b)) => equal(a, b),
-        (RowValue::Span(a), RowValue::Span(b)) => a == b,
+        (RowValue::Span(a, ar), RowValue::Span(b, br)) => a == b && ar == br,
         _ => false,
     }
 }
@@ -473,7 +478,7 @@ fn value_equal(left: RowValue, right: RowValue) -> bool {
 fn accepts_value(demand: DemandKey, value: RowValue) -> bool {
     match value {
         RowValue::Ground(pair) => demand.accepts(pair),
-        RowValue::Span(_) => demand.left.is_none() && demand.right.is_none(),
+        RowValue::Span(_, _) => demand.left.is_none() && demand.right.is_none(),
     }
 }
 
@@ -503,7 +508,7 @@ pub(crate) fn contains(rows: &[Row], pair: Pair) -> bool {
 }
 
 pub(crate) fn first_span(rows: &[Row]) -> usize {
-    lower_bound(rows, RowValue::Span(0))
+    lower_bound(rows, RowValue::Span(0, false))
 }
 
 fn find_demand(demands: &[DemandRows], demand: DemandKey) -> Option<usize> {
@@ -573,7 +578,7 @@ fn begin_closure(scope: Scope<'_>, snapshot: &TableClaim, demand: usize) -> Chec
             Seed::Unsupported if entry.demand.left.is_none() && entry.demand.right.is_none() => {
                 match entry.rows.get(0) {
                     Some(Row {
-                        value: RowValue::Span(_),
+                        value: RowValue::Span(_, false),
                         ..
                     }) => CheckState::Closure(demand + 1),
                     _ => CheckState::Rejected,
@@ -701,10 +706,7 @@ fn check_copy(
         };
     };
     let value = if converse {
-        match input.value {
-            RowValue::Ground((left, right)) => RowValue::Ground((right, left)),
-            RowValue::Span(_) => return CheckState::Rejected,
-        }
+        input.value.converse()
     } else {
         input.value
     };
@@ -814,7 +816,7 @@ pub(crate) fn check_step(scope: Scope<'_>, snapshot: &TableClaim, state: CheckSt
             }
             Some(&Fact {
                 demand,
-                value: RowValue::Span(span),
+                value: RowValue::Span(span, false),
                 reason: Reason::Leaf,
             }) if demand.left.is_none() && demand.right.is_none() => {
                 match SpanWork::source(scope.input, demand.instruction, 0) {

@@ -4213,7 +4213,7 @@ def family.empty_operand
     | source.Instruction.Call _ => ok false
 
 /-- [rwlog_certificate::table::endpoint_less]:
-    Source: 'certificate/src/table.rs', lines 337:0-343:1 -/
+    Source: 'certificate/src/table.rs', lines 345:0-351:1 -/
 def table.endpoint_less
   (left : Option Std.Usize) (right : Option Std.Usize) : Result Bool := do
   match left with
@@ -4226,7 +4226,7 @@ def table.endpoint_less
     | some right1 => ok (left1 < right1)
 
 /-- [rwlog_certificate::table::endpoint_equal]:
-    Source: 'certificate/src/table.rs', lines 329:0-335:1 -/
+    Source: 'certificate/src/table.rs', lines 337:0-343:1 -/
 def table.endpoint_equal
   (left : Option Std.Usize) (right : Option Std.Usize) : Result Bool := do
   match left with
@@ -4239,7 +4239,7 @@ def table.endpoint_equal
     | some right1 => ok (left1 = right1)
 
 /-- [rwlog_certificate::table::key_less]:
-    Source: 'certificate/src/table.rs', lines 351:0-359:1 -/
+    Source: 'certificate/src/table.rs', lines 359:0-367:1 -/
 def table.key_less
   (left : table.DemandKey) (right : table.DemandKey) : Result Bool := do
   if left.instruction != right.instruction
@@ -4251,7 +4251,7 @@ def table.key_less
     else table.endpoint_less left.left right.left
 
 /-- [rwlog_certificate::table::key_equal]:
-    Source: 'certificate/src/table.rs', lines 345:0-349:1 -/
+    Source: 'certificate/src/table.rs', lines 353:0-357:1 -/
 def table.key_equal
   (left : table.DemandKey) (right : table.DemandKey) : Result Bool := do
   if left.instruction = right.instruction
@@ -4263,7 +4263,7 @@ def table.key_equal
   else ok false
 
 /-- [rwlog_certificate::table::find_demand]: loop body 0:
-    Source: 'certificate/src/table.rs', lines 512:4-525:1 -/
+    Source: 'certificate/src/table.rs', lines 517:4-530:1 -/
 @[rust_loop_body]
 def table.find_demand_loop.body
   (demands : Slice table.DemandRows) (demand : table.DemandKey)
@@ -4288,7 +4288,7 @@ def table.find_demand_loop.body
   else ok (done none)
 
 /-- [rwlog_certificate::table::find_demand]: loop 0:
-    Source: 'certificate/src/table.rs', lines 512:4-525:1 -/
+    Source: 'certificate/src/table.rs', lines 517:4-530:1 -/
 @[rust_loop]
 def table.find_demand_loop
   (demands : Slice table.DemandRows) (demand : table.DemandKey)
@@ -4301,7 +4301,7 @@ def table.find_demand_loop
     (first, «end»)
 
 /-- [rwlog_certificate::table::find_demand]:
-    Source: 'certificate/src/table.rs', lines 509:0-525:1 -/
+    Source: 'certificate/src/table.rs', lines 514:0-530:1 -/
 def table.find_demand
   (demands : Slice table.DemandRows) (demand : table.DemandKey) :
   Result (Option Std.Usize)
@@ -4310,7 +4310,7 @@ def table.find_demand
   table.find_demand_loop demands demand 0#usize «end»
 
 /-- [rwlog_certificate::table::restricted_rows]:
-    Source: 'certificate/src/table.rs', lines 531:0-539:1 -/
+    Source: 'certificate/src/table.rs', lines 536:0-544:1 -/
 def table.restricted_rows
   (snapshot : table.TableClaim) (demand : table.DemandKey) :
   Result (Option (Slice table.Row))
@@ -4337,7 +4337,7 @@ def table.DemandKey.unbound
   ok { instruction, left := none, right := none }
 
 /-- [rwlog_certificate::table::rows]:
-    Source: 'certificate/src/table.rs', lines 527:0-529:1 -/
+    Source: 'certificate/src/table.rs', lines 532:0-534:1 -/
 def table.rows
   (snapshot : table.TableClaim) (demand : Std.Usize) :
   Result (Option (Slice table.Row))
@@ -4572,7 +4572,7 @@ def recurrence.check
           | source.Instruction.Call _ => ok false
 
 /-- [rwlog_certificate::ground::guards_hold]:
-    Source: 'certificate/src/ground.rs', lines 309:0-327:1 -/
+    Source: 'certificate/src/ground.rs', lines 313:0-331:1 -/
 def ground.guards_hold
   (scope : ground.Scope) (window : source.Window) : Result (Option Bool) := do
   if window.first > window.end
@@ -4602,7 +4602,7 @@ def ground.guards_hold
             else ok (some true)
 
 /-- [rwlog_certificate::ground::seed]:
-    Source: 'certificate/src/ground.rs', lines 329:0-349:1
+    Source: 'certificate/src/ground.rs', lines 333:0-353:1
     Visibility: public -/
 def ground.seed
   (scope : ground.Scope) (demand : Std.Usize) : Result ground.Seed := do
@@ -4950,7 +4950,7 @@ def family.entry_valid
   else ok false
 
 /-- [rwlog_certificate::table::less]:
-    Source: 'certificate/src/table.rs', lines 452:0-454:1 -/
+    Source: 'certificate/src/table.rs', lines 457:0-459:1 -/
 def table.less
   (left : (Std.Usize × Std.Usize)) (right : (Std.Usize × Std.Usize)) :
   Result Bool
@@ -4964,21 +4964,28 @@ def table.less
        else ok false
 
 /-- [rwlog_certificate::table::value_less]:
-    Source: 'certificate/src/table.rs', lines 456:0-463:1 -/
+    Source: 'certificate/src/table.rs', lines 461:0-468:1 -/
 def table.value_less
   (left : table.RowValue) (right : table.RowValue) : Result Bool := do
   match left with
   | table.RowValue.Ground a =>
     match right with
     | table.RowValue.Ground b => table.less a b
-    | table.RowValue.Span _ => ok true
-  | table.RowValue.Span a =>
+    | table.RowValue.Span _ _ => ok true
+  | table.RowValue.Span a ar =>
     match right with
     | table.RowValue.Ground _ => ok false
-    | table.RowValue.Span b => ok (a < b)
+    | table.RowValue.Span b br =>
+      if a < b
+      then ok true
+      else if a = b
+           then if ar
+                then ok false
+                else ok br
+           else ok false
 
 /-- [rwlog_certificate::table::lower_bound]: loop body 0:
-    Source: 'certificate/src/table.rs', lines 483:4-490:5 -/
+    Source: 'certificate/src/table.rs', lines 488:4-495:5 -/
 @[rust_loop_body]
 def table.lower_bound_loop.body
   (rows : Slice table.Row) (value : table.RowValue) (first : Std.Usize)
@@ -4999,7 +5006,7 @@ def table.lower_bound_loop.body
   else ok (done first)
 
 /-- [rwlog_certificate::table::lower_bound]: loop 0:
-    Source: 'certificate/src/table.rs', lines 483:4-490:5 -/
+    Source: 'certificate/src/table.rs', lines 488:4-495:5 -/
 @[rust_loop]
 def table.lower_bound_loop
   (rows : Slice table.Row) (value : table.RowValue) (first : Std.Usize)
@@ -5011,14 +5018,14 @@ def table.lower_bound_loop
     (first, «end»)
 
 /-- [rwlog_certificate::table::lower_bound]:
-    Source: 'certificate/src/table.rs', lines 480:0-492:1 -/
+    Source: 'certificate/src/table.rs', lines 485:0-497:1 -/
 def table.lower_bound
   (rows : Slice table.Row) (value : table.RowValue) : Result Std.Usize := do
   let «end» := Slice.len rows
   table.lower_bound_loop rows value 0#usize «end»
 
 /-- [rwlog_certificate::table::equal]:
-    Source: 'certificate/src/table.rs', lines 361:0-363:1 -/
+    Source: 'certificate/src/table.rs', lines 369:0-371:1 -/
 def table.equal
   (left : (Std.Usize × Std.Usize)) (right : (Std.Usize × Std.Usize)) :
   Result Bool
@@ -5030,21 +5037,23 @@ def table.equal
   else ok false
 
 /-- [rwlog_certificate::table::value_equal]:
-    Source: 'certificate/src/table.rs', lines 465:0-471:1 -/
+    Source: 'certificate/src/table.rs', lines 470:0-476:1 -/
 def table.value_equal
   (left : table.RowValue) (right : table.RowValue) : Result Bool := do
   match left with
   | table.RowValue.Ground a =>
     match right with
     | table.RowValue.Ground b => table.equal a b
-    | table.RowValue.Span _ => ok false
-  | table.RowValue.Span a =>
+    | table.RowValue.Span _ _ => ok false
+  | table.RowValue.Span a ar =>
     match right with
     | table.RowValue.Ground _ => ok false
-    | table.RowValue.Span b => ok (a = b)
+    | table.RowValue.Span b br => if a = b
+                                  then ok (ar = br)
+                                  else ok false
 
 /-- [rwlog_certificate::table::contains_value]:
-    Source: 'certificate/src/table.rs', lines 494:0-499:1 -/
+    Source: 'certificate/src/table.rs', lines 499:0-504:1 -/
 def table.contains_value
   (rows : Slice table.Row) (value : table.RowValue) : Result Bool := do
   let i ← table.lower_bound rows value
@@ -5056,7 +5065,7 @@ def table.contains_value
   | some row => table.value_equal row.value value
 
 /-- [rwlog_certificate::table::contains]:
-    Source: 'certificate/src/table.rs', lines 501:0-503:1 -/
+    Source: 'certificate/src/table.rs', lines 506:0-508:1 -/
 def table.contains
   (rows : Slice table.Row) (pair : (Std.Usize × Std.Usize)) :
   Result Bool
@@ -5064,13 +5073,13 @@ def table.contains
   table.contains_value rows (table.RowValue.Ground pair)
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::RowValue}::ground]:
-    Source: 'certificate/src/table.rs', lines 117:4-122:5
+    Source: 'certificate/src/table.rs', lines 118:4-123:5
     Visibility: public -/
 def table.RowValue.ground
   (self : table.RowValue) : Result (Option (Std.Usize × Std.Usize)) := do
   match self with
   | table.RowValue.Ground pair => ok (some pair)
-  | table.RowValue.Span _ => ok none
+  | table.RowValue.Span _ _ => ok none
 
 /-- [rwlog_certificate::table::sequence_pair]:
     Source: 'certificate/src/table.rs', lines 95:0-101:1
@@ -5103,7 +5112,7 @@ def table.DemandKey.sequence_follow
        ok { self with instruction, left := (some i) }
 
 /-- [rwlog_certificate::table::check_join]:
-    Source: 'certificate/src/table.rs', lines 753:0-805:1 -/
+    Source: 'certificate/src/table.rs', lines 755:0-807:1 -/
 def table.check_join
   (snapshot : table.TableClaim) (demand : Std.Usize) (outer : Std.Usize)
   (inner : Std.Usize) (reverse : Bool) (row : Std.Usize)
@@ -5194,12 +5203,12 @@ def table.check_join
             else ok table.CheckState.Rejected
 
 /-- [rwlog_certificate::table::first_span]:
-    Source: 'certificate/src/table.rs', lines 505:0-507:1 -/
+    Source: 'certificate/src/table.rs', lines 510:0-512:1 -/
 def table.first_span (rows : Slice table.Row) : Result Std.Usize := do
-  table.lower_bound rows (table.RowValue.Span 0#usize)
+  table.lower_bound rows (table.RowValue.Span 0#usize false)
 
 /-- [rwlog_certificate::table::check_meet]:
-    Source: 'certificate/src/table.rs', lines 723:0-751:1 -/
+    Source: 'certificate/src/table.rs', lines 725:0-753:1 -/
 def table.check_meet
   (snapshot : table.TableClaim) (demand : Std.Usize) (first : Std.Usize)
   (second : Std.Usize) (row : Std.Usize) :
@@ -5247,8 +5256,20 @@ def table.check_meet
           let i2 ← row + 1#usize
           ok (table.CheckState.Meet demand first second i2)
 
+/-- [rwlog_certificate::table::{rwlog_certificate::table::RowValue}::converse]:
+    Source: 'certificate/src/table.rs', lines 125:4-130:5
+    Visibility: public -/
+def table.RowValue.converse
+  (self : table.RowValue) : Result table.RowValue := do
+  match self with
+  | table.RowValue.Ground p =>
+    let (left, right) := p
+    ok (table.RowValue.Ground (right, left))
+  | table.RowValue.Span row reverse =>
+    ok (table.RowValue.Span row (¬ reverse))
+
 /-- [rwlog_certificate::table::check_copy]:
-    Source: 'certificate/src/table.rs', lines 683:0-721:1 -/
+    Source: 'certificate/src/table.rs', lines 688:0-723:1 -/
 def table.check_copy
   (snapshot : table.TableClaim) (demand : Std.Usize) (source : Std.Usize)
   (row : Std.Usize) (next : Option Std.Usize) (converse : Bool) :
@@ -5269,36 +5290,23 @@ def table.check_copy
     | some source1 =>
       ok (table.CheckState.Copy demand source1 0#usize none converse)
   | some input =>
-    if converse
+    let value ←
+      if converse
+      then table.RowValue.converse input.value
+      else ok input.value
+    let dr1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        table.DemandRows) snapshot.demands demand
+    let s1 := alloc.vec.Vec.deref dr1.rows
+    let b ← table.contains_value s1 value
+    if b
     then
-      match input.value with
-      | table.RowValue.Ground p =>
-        let (left, right) := p
-        let dr1 ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            table.DemandRows) snapshot.demands demand
-        let s1 := alloc.vec.Vec.deref dr1.rows
-        let b ← table.contains_value s1 (table.RowValue.Ground (right, left))
-        if b
-        then
-          let i ← row + 1#usize
-          ok (table.CheckState.Copy demand source i next converse)
-        else ok table.CheckState.Rejected
-      | table.RowValue.Span _ => ok table.CheckState.Rejected
-    else
-      let dr1 ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-          table.DemandRows) snapshot.demands demand
-      let s1 := alloc.vec.Vec.deref dr1.rows
-      let b ← table.contains_value s1 input.value
-      if b
-      then
-        let i ← row + 1#usize
-        ok (table.CheckState.Copy demand source i next converse)
-      else ok table.CheckState.Rejected
+      let i ← row + 1#usize
+      ok (table.CheckState.Copy demand source i next converse)
+    else ok table.CheckState.Rejected
 
 /-- [rwlog_certificate::table::matches_endpoint]:
-    Source: 'certificate/src/table.rs', lines 292:0-297:1 -/
+    Source: 'certificate/src/table.rs', lines 300:0-305:1 -/
 def table.matches_endpoint
   (bound : Option Std.Usize) (term : Std.Usize) : Result Bool := do
   match bound with
@@ -5319,19 +5327,19 @@ def table.DemandKey.accepts
   else ok false
 
 /-- [rwlog_certificate::table::accepts_value]:
-    Source: 'certificate/src/table.rs', lines 473:0-478:1 -/
+    Source: 'certificate/src/table.rs', lines 478:0-483:1 -/
 def table.accepts_value
   (demand : table.DemandKey) (value : table.RowValue) : Result Bool := do
   match value with
   | table.RowValue.Ground pair => table.DemandKey.accepts demand pair
-  | table.RowValue.Span _ =>
+  | table.RowValue.Span _ _ =>
     let b := core.option.Option.is_none demand.left
     if b
     then ok (core.option.Option.is_none demand.right)
     else ok false
 
 /-- [rwlog_certificate::table::is_ground]:
-    Source: 'certificate/src/table.rs', lines 299:0-301:1 -/
+    Source: 'certificate/src/table.rs', lines 307:0-309:1 -/
 def table.is_ground
   (input : machine.Input) (term : Std.Usize) : Result Bool := do
   let s := alloc.vec.Vec.deref input.term_ground
@@ -5344,7 +5352,7 @@ def table.is_ground
               else ok false
 
 /-- [rwlog_certificate::table::valid_bound]:
-    Source: 'certificate/src/table.rs', lines 303:0-308:1 -/
+    Source: 'certificate/src/table.rs', lines 311:0-316:1 -/
 def table.valid_bound
   (input : machine.Input) (bound : Option Std.Usize) : Result Bool := do
   match bound with
@@ -5352,7 +5360,7 @@ def table.valid_bound
   | some term => table.is_ground input term
 
 /-- [rwlog_certificate::table::check_row]:
-    Source: 'certificate/src/table.rs', lines 647:0-681:1 -/
+    Source: 'certificate/src/table.rs', lines 652:0-686:1 -/
 def table.check_row
   (scope : ground.Scope) (snapshot : table.TableClaim) (demand : Std.Usize)
   (index : Std.Usize) :
@@ -5519,7 +5527,7 @@ def table.check_row
           else ok table.CheckState.Rejected
 
 /-- [rwlog_certificate::table::begin_copy]:
-    Source: 'certificate/src/table.rs', lines 541:0-557:1 -/
+    Source: 'certificate/src/table.rs', lines 546:0-562:1 -/
 def table.begin_copy
   (snapshot : table.TableClaim) (demand : Std.Usize) (source : table.DemandKey)
   (converse : Bool) :
@@ -5533,7 +5541,7 @@ def table.begin_copy
     ok (table.CheckState.Copy demand source1 0#usize none converse)
 
 /-- [rwlog_certificate::table::restricted_seed]:
-    Source: 'certificate/src/table.rs', lines 311:0-327:1
+    Source: 'certificate/src/table.rs', lines 319:0-335:1
     Visibility: public -/
 def table.restricted_seed
   (scope : ground.Scope) (key : table.DemandKey) : Result ground.Seed := do
@@ -5648,7 +5656,7 @@ def table.DemandKey.at
   ok { self with instruction }
 
 /-- [rwlog_certificate::table::begin_closure]:
-    Source: 'certificate/src/table.rs', lines 559:0-645:1 -/
+    Source: 'certificate/src/table.rs', lines 564:0-650:1 -/
 def table.begin_closure
   (scope : ground.Scope) (snapshot : table.TableClaim) (demand : Std.Usize) :
   Result table.CheckState
@@ -5690,9 +5698,12 @@ def table.begin_closure
               | some r =>
                 match r.value with
                 | table.RowValue.Ground _ => ok table.CheckState.Rejected
-                | table.RowValue.Span _ =>
-                  let i ← demand + 1#usize
-                  ok (table.CheckState.Closure i)
+                | table.RowValue.Span _ b2 =>
+                  if b2
+                  then ok table.CheckState.Rejected
+                  else
+                    let i ← demand + 1#usize
+                    ok (table.CheckState.Closure i)
             else ok table.CheckState.Rejected
           else ok table.CheckState.Rejected
         | ground.Seed.Empty =>
@@ -5770,7 +5781,7 @@ def table.begin_closure
           table.begin_copy snapshot demand dk false
 
 /-- [rwlog_certificate::table::earlier]:
-    Source: 'certificate/src/table.rs', lines 365:0-373:1 -/
+    Source: 'certificate/src/table.rs', lines 373:0-381:1 -/
 def table.earlier
   (facts : Slice table.Fact) (index : Std.Usize) (premise : Std.Usize) :
   Result (Option table.Fact)
@@ -5786,7 +5797,7 @@ def table.earlier
     | some _ => ok o
 
 /-- [rwlog_certificate::table::derived]:
-    Source: 'certificate/src/table.rs', lines 375:0-450:1 -/
+    Source: 'certificate/src/table.rs', lines 383:0-455:1 -/
 def table.derived
   (scope : ground.Scope) (facts : Slice table.Fact) (index : Std.Usize)
   (fact : table.Fact) :
@@ -5832,16 +5843,13 @@ def table.derived
           | source.Instruction.And _ _ => ok false
           | source.Instruction.Seq _ _ => ok false
           | source.Instruction.Conv body =>
-            match premise1.value with
-            | table.RowValue.Ground previous =>
-              let dk ← table.DemandKey.converse_at fact.demand body
-              let b1 ← table.key_equal premise1.demand dk
-              if b1
-              then
-                let (i, i1) := previous
-                table.value_equal (table.RowValue.Ground (i1, i)) fact.value
-              else ok false
-            | table.RowValue.Span _ => ok false
+            let dk ← table.DemandKey.converse_at fact.demand body
+            let b1 ← table.key_equal premise1.demand dk
+            if b1
+            then
+              let rv ← table.RowValue.converse premise1.value
+              table.value_equal rv fact.value
+            else ok false
           | source.Instruction.Call definition =>
             let s1 := alloc.vec.Vec.deref scope.input.bodies
             let o2 ←
@@ -5912,7 +5920,7 @@ def table.derived
   else ok false
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::CompareSpan}::step]:
-    Source: 'certificate/src/table.rs', lines 169:4-216:5 -/
+    Source: 'certificate/src/table.rs', lines 177:4-224:5 -/
 def table.CompareSpan.step
   (self : table.CompareSpan) (expected : table.TableArena)
   (advertised : table.TableArena) :
@@ -6072,7 +6080,7 @@ def table.CompareSpan.step
               ok (table.CompareSpanStep.Different, { self with pending := s })
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::CompareSpan}::new]:
-    Source: 'certificate/src/table.rs', lines 141:4-167:5 -/
+    Source: 'certificate/src/table.rs', lines 149:4-175:5 -/
 def table.CompareSpan.new
   (first : machine.Row) (second : machine.Row) :
   Result (Option table.CompareSpan)
@@ -6694,13 +6702,13 @@ def readback.Readback.new
     }
 
 /-- [rwlog_certificate::machine::port]:
-    Source: 'certificate/src/machine.rs', lines 137:0-139:1 -/
+    Source: 'certificate/src/machine.rs', lines 151:0-153:1 -/
 def machine.port
   (term : Std.Usize) (offset : Std.Usize) : Result rwlog_term.view.View := do
   ok { term, offset }
 
 /-- [rwlog_certificate::machine::fused_readback]:
-    Source: 'certificate/src/machine.rs', lines 158:0-186:1 -/
+    Source: 'certificate/src/machine.rs', lines 172:0-200:1 -/
 def machine.fused_readback
   (operation : machine.Binary) (first : machine.Row) (second : machine.Row)
   (bindings : alloc.vec.Vec (Option rwlog_term.view.View))
@@ -6833,7 +6841,7 @@ def family_spans.SpanWork.source
     | source.Instruction.Call _ => ok none
 
 /-- [rwlog_certificate::table::check_step]:
-    Source: 'certificate/src/table.rs', lines 808:0-911:1 -/
+    Source: 'certificate/src/table.rs', lines 810:0-913:1 -/
 def table.check_step
   (scope : ground.Scope) (snapshot : table.TableClaim)
   (state : table.CheckState) :
@@ -6857,29 +6865,32 @@ def table.check_step
       else
         match fact.value with
         | table.RowValue.Ground _ => ok table.CheckState.Rejected
-        | table.RowValue.Span span =>
+        | table.RowValue.Span span b1 =>
           match fact.reason with
           | table.Reason.Leaf =>
-            let b1 := core.option.Option.is_none fact.demand.left
             if b1
-            then
-              let b2 := core.option.Option.is_none fact.demand.right
+            then ok table.CheckState.Rejected
+            else
+              let b2 := core.option.Option.is_none fact.demand.left
               if b2
               then
-                let o1 ←
-                  family_spans.SpanWork.source scope.input
-                    fact.demand.instruction 0#usize
-                match o1 with
-                | none => ok table.CheckState.Rejected
-                | some work =>
-                  ok (table.CheckState.Seed index span work
-                    {
-                      nodes := (alloc.vec.Vec.new rwlog_term.view.Node),
-                      guards := (alloc.vec.Vec.new Std.Usize),
-                      spans := (alloc.vec.Vec.new machine.Row)
-                    })
+                let b3 := core.option.Option.is_none fact.demand.right
+                if b3
+                then
+                  let o1 ←
+                    family_spans.SpanWork.source scope.input
+                      fact.demand.instruction 0#usize
+                  match o1 with
+                  | none => ok table.CheckState.Rejected
+                  | some work =>
+                    ok (table.CheckState.Seed index span work
+                      {
+                        nodes := (alloc.vec.Vec.new rwlog_term.view.Node),
+                        guards := (alloc.vec.Vec.new Std.Usize),
+                        spans := (alloc.vec.Vec.new machine.Row)
+                      })
+                else ok table.CheckState.Rejected
               else ok table.CheckState.Rejected
-            else ok table.CheckState.Rejected
           | table.Reason.One _ => ok table.CheckState.Rejected
           | table.Reason.Both _ _ => ok table.CheckState.Rejected
   | table.CheckState.Seed index span work scratch =>
@@ -7051,7 +7062,7 @@ def family.check
   family.check_loop scope.input scope.automaton claim state budget
 
 /-- [rwlog_certificate::table::row_at]:
-    Source: 'certificate/src/table.rs', lines 913:0-921:1 -/
+    Source: 'certificate/src/table.rs', lines 915:0-923:1 -/
 def table.row_at
   (snapshot : table.TableClaim) (demand : Std.Usize) (index : Std.Usize) :
   Result (Option (Std.Usize × Std.Usize))
@@ -8795,7 +8806,7 @@ def span_match.bound_equal
   span_match.bound_equal_loop stack input nodes pattern bindings fuel
 
 /-- [rwlog_certificate::ground::uniform_member]: loop body 0:
-    Source: 'certificate/src/ground.rs', lines 278:4-282:5 -/
+    Source: 'certificate/src/ground.rs', lines 282:4-286:5 -/
 @[rust_loop_body]
 def ground.uniform_member_loop.body
   (members : alloc.vec.Vec Bool) (answer : Bool) (fuel : Std.Usize)
@@ -8821,7 +8832,7 @@ def ground.uniform_member_loop.body
   else ok (done (fuel, index, uniform))
 
 /-- [rwlog_certificate::ground::uniform_member]: loop 0:
-    Source: 'certificate/src/ground.rs', lines 278:4-282:5 -/
+    Source: 'certificate/src/ground.rs', lines 282:4-286:5 -/
 @[rust_loop]
 def ground.uniform_member_loop
   (fuel : Std.Usize) (members : alloc.vec.Vec Bool) (answer : Bool)
@@ -8834,7 +8845,7 @@ def ground.uniform_member_loop
     (fuel, index, uniform)
 
 /-- [rwlog_certificate::ground::uniform_member]:
-    Source: 'certificate/src/ground.rs', lines 261:0-288:1 -/
+    Source: 'certificate/src/ground.rs', lines 265:0-292:1 -/
 def ground.uniform_member
   (automaton : ground.Automaton) (column : Std.Usize) (fuel : Std.Usize) :
   Result ((Option Bool) × Std.Usize)
@@ -8867,7 +8878,7 @@ def ground.uniform_member
         else ok (none, fuel2)
 
 /-- [rwlog_certificate::ground::column_member]:
-    Source: 'certificate/src/ground.rs', lines 250:0-258:1 -/
+    Source: 'certificate/src/ground.rs', lines 254:0-262:1 -/
 def ground.column_member
   (automaton : ground.Automaton) (column : Std.Usize) (state : Std.Usize) :
   Result (Option Bool)
@@ -8888,7 +8899,7 @@ def ground.column_member
     | some _ => ok o1
 
 /-- [rwlog_certificate::ground::sort_column]:
-    Source: 'certificate/src/ground.rs', lines 243:0-248:1 -/
+    Source: 'certificate/src/ground.rs', lines 247:0-252:1 -/
 def ground.sort_column
   (automaton : ground.Automaton) («name» : Std.Usize) :
   Result (Option Std.Usize)
@@ -8902,7 +8913,7 @@ def ground.sort_column
   | some column => ok column
 
 /-- [rwlog_certificate::ground::knows_symbol]:
-    Source: 'certificate/src/ground.rs', lines 239:0-241:1 -/
+    Source: 'certificate/src/ground.rs', lines 243:0-245:1 -/
 def ground.knows_symbol
   (automaton : ground.Automaton) («name» : Std.Usize) : Result Bool := do
   let i := alloc.vec.Vec.len automaton.names
@@ -9225,8 +9236,16 @@ def span_match.contains_generated
       ok (o1, fuel2)
     else ok (o, fuel1)
 
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Row}::oriented]:
+    Source: 'certificate/src/machine.rs', lines 32:4-42:5 -/
+def machine.Row.oriented
+  (self : machine.Row) (reverse : Bool) : Result machine.Row := do
+  if reverse
+  then ok { self with left := self.right, right := self.left }
+  else ok self
+
 /-- [rwlog_certificate::family_membership::table_member]: loop body 0:
-    Source: 'certificate/src/family_membership.rs', lines 240:4-269:5 -/
+    Source: 'certificate/src/family_membership.rs', lines 240:4-270:5 -/
 @[rust_loop_body]
 def family_membership.table_member_loop.body
   (o : Option Bool) (i : machine.Input) (a : ground.Automaton)
@@ -9250,7 +9269,7 @@ def family_membership.table_member_loop.body
     | some remaining =>
       match entry.value with
       | table.RowValue.Ground _ => ok (done (none, remaining))
-      | table.RowValue.Span id =>
+      | table.RowValue.Span id reverse =>
         match snapshot.arena with
         | none => ok (done (none, remaining))
         | some arena =>
@@ -9261,11 +9280,12 @@ def family_membership.table_member_loop.body
           match o3 with
           | none => ok (done (none, remaining))
           | some row =>
+            let row1 ← machine.Row.oriented row reverse
             let s1 := alloc.vec.Vec.deref arena.nodes
             let s2 := alloc.vec.Vec.deref arena.guards
             let (o4, remaining1) ←
               span_match.contains_generated { input := i, automaton := a }
-                nodes s1 s2 row demand.left demand.right remaining
+                nodes s1 s2 row1 demand.left demand.right remaining
             match o4 with
             | none =>
               let at1 ← «at» + 1#usize
@@ -9278,7 +9298,7 @@ def family_membership.table_member_loop.body
                 ok (cont (at1, remaining1, unknown))
 
 /-- [rwlog_certificate::family_membership::table_member]: loop 0:
-    Source: 'certificate/src/family_membership.rs', lines 240:4-269:5 -/
+    Source: 'certificate/src/family_membership.rs', lines 240:4-270:5 -/
 @[rust_loop]
 def family_membership.table_member_loop
   (o : Option Bool) («at» : Std.Usize) (i : machine.Input)
@@ -9293,7 +9313,7 @@ def family_membership.table_member_loop
     («at», fuel, unknown)
 
 /-- [rwlog_certificate::family_membership::table_member]:
-    Source: 'certificate/src/family_membership.rs', lines 218:0-270:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 218:0-271:1 -/
 def family_membership.table_member
   (scope : ground.Scope) (claim : family.FamilyClaim)
   (nodes : Slice rwlog_term.view.Node) (demand : family_membership.Demand)
@@ -9325,7 +9345,7 @@ def family_membership.table_member
           ok (o2, cache1, fuel2)
 
 /-- [rwlog_certificate::family_membership::nested]:
-    Source: 'certificate/src/family_membership.rs', lines 272:0-282:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 273:0-283:1 -/
 def family_membership.nested
   (parent : family_membership.Demand) (child : family.FamilyId)
   (left : family_membership.Port) (right : family_membership.Port) :
@@ -9409,7 +9429,7 @@ def family_spans.SpanArena.row
   | some row => ok row
 
 /-- [rwlog_certificate::family_membership::combine]:
-    Source: 'certificate/src/family_membership.rs', lines 380:0-393:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 381:0-394:1 -/
 def family_membership.combine
   (parent : family_membership.Demand)
   (operands : (family.FamilyId × family.FamilyId))
@@ -9430,7 +9450,7 @@ def family_membership.combine
       ok (some (family_membership.Step.Test first { other, decisive }))
 
 /-- [rwlog_certificate::family_membership::step]:
-    Source: 'certificate/src/family_membership.rs', lines 290:0-378:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 291:0-379:1 -/
 def family_membership.step
   (scope : ground.Scope) (claim : family.FamilyClaim)
   (nodes : Slice rwlog_term.view.Node) (demand : family_membership.Demand)
@@ -9539,7 +9559,7 @@ def family_membership.step
         ok (o2, cache, fuel)
 
 /-- [rwlog_certificate::family_membership::follow]: loop body 0:
-    Source: 'certificate/src/family_membership.rs', lines 396:4-402:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 397:4-403:1 -/
 @[rust_loop_body]
 def family_membership.follow_loop.body
   (value : Bool) (stack : rwlog_graph.lowering.Stack family_membership.Branch)
@@ -9557,7 +9577,7 @@ def family_membership.follow_loop.body
     else ok (cont stack1)
 
 /-- [rwlog_certificate::family_membership::follow]: loop 0:
-    Source: 'certificate/src/family_membership.rs', lines 396:4-402:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 397:4-403:1 -/
 @[rust_loop]
 def family_membership.follow_loop
   (stack : rwlog_graph.lowering.Stack family_membership.Branch) (value : Bool)
@@ -9570,7 +9590,7 @@ def family_membership.follow_loop
     stack
 
 /-- [rwlog_certificate::family_membership::follow]:
-    Source: 'certificate/src/family_membership.rs', lines 395:0-402:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 396:0-403:1 -/
 @[reducible]
 def family_membership.follow
   (stack : rwlog_graph.lowering.Stack family_membership.Branch) (value : Bool)
@@ -9581,7 +9601,7 @@ def family_membership.follow
   family_membership.follow_loop stack value
 
 /-- [rwlog_certificate::family_membership::contains]: loop body 0:
-    Source: 'certificate/src/family_membership.rs', lines 423:4-444:5 -/
+    Source: 'certificate/src/family_membership.rs', lines 424:4-445:5 -/
 @[rust_loop_body]
 def family_membership.contains_loop.body
   (i : machine.Input) (a : ground.Automaton) (claim : family.FamilyClaim)
@@ -9616,7 +9636,7 @@ def family_membership.contains_loop.body
         | some child => ok (cont (remaining1, child, stack1, cache1))
 
 /-- [rwlog_certificate::family_membership::contains]: loop 0:
-    Source: 'certificate/src/family_membership.rs', lines 423:4-444:5 -/
+    Source: 'certificate/src/family_membership.rs', lines 424:4-445:5 -/
 @[rust_loop]
 def family_membership.contains_loop
   (i : machine.Input) (a : ground.Automaton) (claim : family.FamilyClaim)
@@ -9632,7 +9652,7 @@ def family_membership.contains_loop
     (fuel, next, stack, cache)
 
 /-- [rwlog_certificate::family_membership::contains]:
-    Source: 'certificate/src/family_membership.rs', lines 404:0-445:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 405:0-446:1 -/
 @[reducible]
 def family_membership.contains
   (scope : ground.Scope) (claim : family.FamilyClaim)
@@ -9662,7 +9682,7 @@ def family_spans.SpanArena.new : Result family_spans.SpanArena := do
     }
 
 /-- [rwlog_certificate::machine::begin_fusion]:
-    Source: 'certificate/src/machine.rs', lines 141:0-156:1 -/
+    Source: 'certificate/src/machine.rs', lines 155:0-170:1 -/
 def machine.begin_fusion
   (operation : machine.Binary) (first : machine.Row) (second : machine.Row) :
   Result (Option rwlog_term.direct.Unifier)
@@ -9901,7 +9921,7 @@ def family_view.GroundRows.get
   | some row => table.RowValue.ground row.value
 
 /-- [rwlog_certificate::family_view::{rwlog_certificate::family_view::GroundRows<'a>}::span]:
-    Source: 'certificate/src/family_view.rs', lines 43:4-62:5
+    Source: 'certificate/src/family_view.rs', lines 43:4-63:5
     Visibility: public -/
 def family_view.GroundRows.span
   (self : family_view.GroundRows) (index : Std.Usize) :
@@ -9915,7 +9935,7 @@ def family_view.GroundRows.span
   | some entry =>
     match entry.value with
     | table.RowValue.Ground _ => ok none
-    | table.RowValue.Span id =>
+    | table.RowValue.Span id reverse =>
       match self.arena with
       | none => ok none
       | some arena =>
@@ -9926,25 +9946,26 @@ def family_view.GroundRows.span
         match o1 with
         | none => ok none
         | some row =>
+          let row1 ← machine.Row.oriented row reverse
           let s1 := alloc.vec.Vec.deref arena.guards
           let o2 ←
             core.slice.Slice.get (core.slice.index.SliceIndexRangeUsizeSlice
               Std.Usize) s1
-              { start := row.first_guard, «end» := row.end_guard }
+              { start := row1.first_guard, «end» := row1.end_guard }
           match o2 with
           | none => ok none
           | some guards =>
             let s2 := alloc.vec.Vec.deref arena.nodes
             ok (some
               {
-                left := row.left,
-                right := row.right,
+                left := row1.left,
+                right := row1.right,
                 guards,
                 nodes := (some s2)
               })
 
 /-- [rwlog_certificate::family_view::read_arena]:
-    Source: 'certificate/src/family_view.rs', lines 127:0-140:1 -/
+    Source: 'certificate/src/family_view.rs', lines 128:0-141:1 -/
 def family_view.read_arena
   (arena : family_spans.SpanArena) (id : family.FamilyId) :
   Result (Option family_view.FamilyView)
@@ -9965,7 +9986,7 @@ def family_view.read_arena
         { left := row.left, right := row.right, guards, nodes := (some s1) }))
 
 /-- [rwlog_certificate::family_view::read]:
-    Source: 'certificate/src/family_view.rs', lines 73:0-125:1 -/
+    Source: 'certificate/src/family_view.rs', lines 74:0-126:1 -/
 def family_view.read
   (input : machine.Input) (claim : family.FamilyClaim) (id : family.FamilyId)
   (node : family.FamilyNode) :
@@ -10080,7 +10101,7 @@ def gate.PendingStartup.sorts
   ok self.encoded
 
 /-- [rwlog_certificate::ground::member]:
-    Source: 'certificate/src/ground.rs', lines 229:0-237:1 -/
+    Source: 'certificate/src/ground.rs', lines 233:0-241:1 -/
 def ground.member
   (automaton : ground.Automaton) («name» : Std.Usize) (argument : Std.Usize)
   :
@@ -10123,9 +10144,9 @@ def ground.disequality_arguments
           else ok none
       | _ => ok none
 
-/-- [rwlog_certificate::ground::ground_disequality]:
-    Source: 'certificate/src/ground.rs', lines 205:0-217:1 -/
-def ground.ground_disequality
+/-- [rwlog_certificate::ground::disequality]:
+    Source: 'certificate/src/ground.rs', lines 205:0-221:1 -/
+def ground.disequality
   (input : machine.Input) (head : Std.Usize) (right : Std.Usize) :
   Result (Option Bool)
   := do
@@ -10134,27 +10155,31 @@ def ground.ground_disequality
   | none => ok none
   | some p =>
     let (left, right1) := p
-    let s := alloc.vec.Vec.deref input.term_ground
-    let o1 ←
-      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool) s left
-    match o1 with
-    | none => ok none
-    | some b =>
-      if b
-      then
-        let s1 := alloc.vec.Vec.deref input.term_ground
-        let o2 ←
-          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool) s1
-            right1
-        match o2 with
-        | none => ok none
-        | some b1 => if b1
-                     then ok (some (left != right1))
-                     else ok none
-      else ok none
+    if left = right1
+    then ok (some false)
+    else
+      let s := alloc.vec.Vec.deref input.term_ground
+      let o1 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool) s
+          left
+      match o1 with
+      | none => ok none
+      | some b =>
+        if b
+        then
+          let s1 := alloc.vec.Vec.deref input.term_ground
+          let o2 ←
+            core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool)
+              s1 right1
+          match o2 with
+          | none => ok none
+          | some b1 => if b1
+                       then ok (some true)
+                       else ok none
+        else ok none
 
 /-- [rwlog_certificate::ground::guard]:
-    Source: 'certificate/src/ground.rs', lines 219:0-227:1 -/
+    Source: 'certificate/src/ground.rs', lines 223:0-231:1 -/
 def ground.guard
   (scope : ground.Scope) (handle : Std.Usize) : Result (Option Bool) := do
   let s := alloc.vec.Vec.deref scope.input.terms
@@ -10169,12 +10194,12 @@ def ground.guard
     | 2#uscalar =>
       let o1 ← ground.symbol scope.input head
       match o1 with
-      | none => ground.ground_disequality scope.input head argument
+      | none => ground.disequality scope.input head argument
       | some «name» => ground.member scope.automaton «name» argument
     | _ => ok none
 
 /-- [rwlog_certificate::ground::guard_prefix]: loop body 0:
-    Source: 'certificate/src/ground.rs', lines 296:4-305:5 -/
+    Source: 'certificate/src/ground.rs', lines 300:4-309:5 -/
 @[rust_loop_body]
 def ground.guard_prefix_loop.body
   (i : machine.Input) (a : ground.Automaton)
@@ -10206,7 +10231,7 @@ def ground.guard_prefix_loop.body
   else ok (done «prefix»)
 
 /-- [rwlog_certificate::ground::guard_prefix]: loop 0:
-    Source: 'certificate/src/ground.rs', lines 296:4-305:5 -/
+    Source: 'certificate/src/ground.rs', lines 300:4-309:5 -/
 @[rust_loop]
 def ground.guard_prefix_loop
   (i : machine.Input) (a : ground.Automaton)
@@ -10221,7 +10246,7 @@ def ground.guard_prefix_loop
     («prefix», last_false, last_unresolved, index)
 
 /-- [rwlog_certificate::ground::guard_prefix]:
-    Source: 'certificate/src/ground.rs', lines 291:0-307:1 -/
+    Source: 'certificate/src/ground.rs', lines 295:0-311:1 -/
 @[reducible]
 def ground.guard_prefix
   (scope : ground.Scope) :
@@ -10604,7 +10629,7 @@ def ground.empty (input : machine.Input) : Result ground.Automaton := do
     }
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::input]:
-    Source: 'certificate/src/machine.rs', lines 189:4-191:5
+    Source: 'certificate/src/machine.rs', lines 203:4-205:5
     Visibility: public -/
 def machine.Reference.impl.input
   (self : machine.Reference) : Result machine.Input := do
@@ -12186,7 +12211,7 @@ def portfolio.Reservation.graph_first : Result portfolio.Reservation := do
   ok { reference_next := false }
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::new]:
-    Source: 'certificate/src/machine.rs', lines 192:4-213:5
+    Source: 'certificate/src/machine.rs', lines 206:4-227:5
     Visibility: public -/
 def machine.Reference.new
   (input : machine.Input) : Result machine.Reference := do
@@ -12317,14 +12342,14 @@ def portfolio.Reservation.take
     else ok (portfolio.Lane.Reference, { reference_next := false })
 
 /-- [rwlog_certificate::machine::{impl core::clone::Clone for rwlog_certificate::machine::Product}::clone]:
-    Source: 'certificate/src/machine.rs', lines 41:9-41:14
+    Source: 'certificate/src/machine.rs', lines 55:9-55:14
     Visibility: public -/
 def machine.Product.Insts.CoreCloneClone.clone
   (self : machine.Product) : Result machine.Product := do
   ok self
 
 /-- Trait implementation: [rwlog_certificate::machine::{impl core::clone::Clone for rwlog_certificate::machine::Product}]
-    Source: 'certificate/src/machine.rs', lines 41:9-41:14 -/
+    Source: 'certificate/src/machine.rs', lines 55:9-55:14 -/
 @[reducible]
 def machine.Product.Insts.CoreCloneClone : core.clone.Clone machine.Product
   := {
@@ -12332,7 +12357,7 @@ def machine.Product.Insts.CoreCloneClone : core.clone.Clone machine.Product
 }
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::emit]:
-    Source: 'certificate/src/machine.rs', lines 522:4-554:5 -/
+    Source: 'certificate/src/machine.rs', lines 536:4-568:5 -/
 def machine.Reference.emit
   (self : machine.Reference) (products : machine.Range) (closed : Bool) :
   Result (machine.Step × machine.Reference)
@@ -12379,7 +12404,7 @@ def machine.Reference.emit
           { self with frames := v1, products := v, depth })
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::replace_frame]:
-    Source: 'certificate/src/machine.rs', lines 228:4-231:5 -/
+    Source: 'certificate/src/machine.rs', lines 242:4-245:5 -/
 def machine.Reference.replace_frame
   (self : machine.Reference) (frame : machine.Frame) :
   Result machine.Reference
@@ -12393,7 +12418,7 @@ def machine.Reference.replace_frame
   ok { self with frames := v }
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::commit]:
-    Source: 'certificate/src/machine.rs', lines 392:4-408:5 -/
+    Source: 'certificate/src/machine.rs', lines 406:4-422:5 -/
 def machine.Reference.commit
   (self : machine.Reference) (pair : machine.Cross)
   (product : Option machine.Product) :
@@ -12419,28 +12444,28 @@ def machine.Reference.commit
   ok (machine.Step.Pending, self2)
 
 /-- [rwlog_certificate::machine::{impl core::clone::Clone for rwlog_certificate::machine::Frame}::clone]:
-    Source: 'certificate/src/machine.rs', lines 94:9-94:14
+    Source: 'certificate/src/machine.rs', lines 108:9-108:14
     Visibility: public -/
 def machine.Frame.Insts.CoreCloneClone.clone
   (self : machine.Frame) : Result machine.Frame := do
   ok self
 
 /-- Trait implementation: [rwlog_certificate::machine::{impl core::clone::Clone for rwlog_certificate::machine::Frame}]
-    Source: 'certificate/src/machine.rs', lines 94:9-94:14 -/
+    Source: 'certificate/src/machine.rs', lines 108:9-108:14 -/
 @[reducible]
 def machine.Frame.Insts.CoreCloneClone : core.clone.Clone machine.Frame := {
   clone := machine.Frame.Insts.CoreCloneClone.clone
 }
 
 /-- Trait implementation: [rwlog_certificate::machine::{impl core::marker::Copy for rwlog_certificate::machine::Frame}]
-    Source: 'certificate/src/machine.rs', lines 94:16-94:20 -/
+    Source: 'certificate/src/machine.rs', lines 108:16-108:20 -/
 @[reducible]
 def machine.Frame.Insts.CoreMarkerCopy : core.marker.Copy machine.Frame := {
   cloneInst := machine.Frame.Insts.CoreCloneClone
 }
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::finish]:
-    Source: 'certificate/src/machine.rs', lines 233:4-240:5 -/
+    Source: 'certificate/src/machine.rs', lines 247:4-254:5 -/
 def machine.Reference.finish
   (self : machine.Reference) (first : Std.Usize) :
   Result (machine.Step × machine.Reference)
@@ -12453,7 +12478,7 @@ def machine.Reference.finish
   ok (machine.Step.Pending, { self with frames := v1, values := v })
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::row]:
-    Source: 'certificate/src/machine.rs', lines 221:4-226:5
+    Source: 'certificate/src/machine.rs', lines 235:4-240:5
     Visibility: public -/
 def machine.Reference.row
   (self : machine.Reference) (id : Std.Usize) :
@@ -12468,7 +12493,7 @@ def machine.Reference.row
   | some _ => ok o
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Product}::last]:
-    Source: 'certificate/src/machine.rs', lines 55:4-60:5 -/
+    Source: 'certificate/src/machine.rs', lines 69:4-74:5 -/
 def machine.Product.last
   (self : machine.Product) : Result (Option Std.Usize) := do
   match self with
@@ -12476,7 +12501,7 @@ def machine.Product.last
   | machine.Product.Open _ last => ok last
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Product}::first]:
-    Source: 'certificate/src/machine.rs', lines 48:4-53:5 -/
+    Source: 'certificate/src/machine.rs', lines 62:4-67:5 -/
 def machine.Product.first
   (self : machine.Product) : Result (Option Std.Usize) := do
   match self with
@@ -12484,7 +12509,7 @@ def machine.Product.first
   | machine.Product.Open first _ => ok first
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::cross]:
-    Source: 'certificate/src/machine.rs', lines 410:4-442:5 -/
+    Source: 'certificate/src/machine.rs', lines 424:4-456:5 -/
 def machine.Reference.cross
   (self : machine.Reference) (pair : machine.Cross) :
   Result (machine.Step × machine.Reference)
@@ -12572,7 +12597,7 @@ def machine.Reference.cross
             none))
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::union]:
-    Source: 'certificate/src/machine.rs', lines 363:4-390:5 -/
+    Source: 'certificate/src/machine.rs', lines 377:4-404:5 -/
 def machine.Reference.union
   (self : machine.Reference) (left : machine.Range) (right : machine.Range)
   (output : Std.Usize) :
@@ -12604,28 +12629,28 @@ def machine.Reference.union
     else machine.Reference.finish self output
 
 /-- [rwlog_certificate::machine::{impl core::clone::Clone for rwlog_certificate::machine::Range}::clone]:
-    Source: 'certificate/src/machine.rs', lines 63:9-63:14
+    Source: 'certificate/src/machine.rs', lines 77:9-77:14
     Visibility: public -/
 def machine.Range.Insts.CoreCloneClone.clone
   (self : machine.Range) : Result machine.Range := do
   ok self
 
 /-- Trait implementation: [rwlog_certificate::machine::{impl core::clone::Clone for rwlog_certificate::machine::Range}]
-    Source: 'certificate/src/machine.rs', lines 63:9-63:14 -/
+    Source: 'certificate/src/machine.rs', lines 77:9-77:14 -/
 @[reducible]
 def machine.Range.Insts.CoreCloneClone : core.clone.Clone machine.Range := {
   clone := machine.Range.Insts.CoreCloneClone.clone
 }
 
 /-- Trait implementation: [rwlog_certificate::machine::{impl core::marker::Copy for rwlog_certificate::machine::Range}]
-    Source: 'certificate/src/machine.rs', lines 63:16-63:20 -/
+    Source: 'certificate/src/machine.rs', lines 77:16-77:20 -/
 @[reducible]
 def machine.Range.Insts.CoreMarkerCopy : core.marker.Copy machine.Range := {
   cloneInst := machine.Range.Insts.CoreCloneClone
 }
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::combine]:
-    Source: 'certificate/src/machine.rs', lines 339:4-361:5 -/
+    Source: 'certificate/src/machine.rs', lines 353:4-375:5 -/
 def machine.Reference.combine
   (self : machine.Reference) (operation : machine.Binary) :
   Result (machine.Step × machine.Reference)
@@ -12670,7 +12695,7 @@ def machine.Reference.combine
       ok (machine.Step.Pending, self1)
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::singleton]:
-    Source: 'certificate/src/machine.rs', lines 242:4-246:5 -/
+    Source: 'certificate/src/machine.rs', lines 256:4-260:5 -/
 def machine.Reference.singleton
   (self : machine.Reference) (product : machine.Product) :
   Result (machine.Step × machine.Reference)
@@ -12680,7 +12705,7 @@ def machine.Reference.singleton
   machine.Reference.finish { self with products := v } first
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::span]:
-    Source: 'certificate/src/machine.rs', lines 261:4-291:5 -/
+    Source: 'certificate/src/machine.rs', lines 275:4-305:5 -/
 def machine.Reference.span
   (self : machine.Reference) (visit : machine.Visit) (left : Std.Usize)
   (right : Std.Usize) (first : Std.Usize) («end» : Std.Usize) :
@@ -12721,7 +12746,7 @@ def machine.Reference.span
   | some row => machine.Reference.singleton self (machine.Product.Closed row)
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::binary]:
-    Source: 'certificate/src/machine.rs', lines 248:4-259:5 -/
+    Source: 'certificate/src/machine.rs', lines 262:4-273:5 -/
 def machine.Reference.binary
   (self : machine.Reference) (visit : machine.Visit)
   (operation : machine.Binary) (left : Std.Usize) (right : Std.Usize) :
@@ -12738,7 +12763,7 @@ def machine.Reference.binary
   ok (machine.Step.Pending, { self1 with frames := v1 })
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::visit]:
-    Source: 'certificate/src/machine.rs', lines 293:4-337:5 -/
+    Source: 'certificate/src/machine.rs', lines 307:4-351:5 -/
 def machine.Reference.visit
   (self : machine.Reference) (visit : machine.Visit) :
   Result (machine.Step × machine.Reference)
@@ -12789,7 +12814,7 @@ def machine.Reference.visit
           ok (machine.Step.Pending, self1)
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::normalize]:
-    Source: 'certificate/src/machine.rs', lines 506:4-520:5 -/
+    Source: 'certificate/src/machine.rs', lines 520:4-534:5 -/
 def machine.Reference.normalize
   (self : machine.Reference) : Result (machine.Step × machine.Reference) := do
   let b ← alloc.vec.Vec.is_empty self.frames
@@ -12821,7 +12846,7 @@ def machine.Reference.normalize
     | machine.Frame.Cross pair => machine.Reference.cross self pair
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::append_row]:
-    Source: 'certificate/src/machine.rs', lines 468:4-493:5 -/
+    Source: 'certificate/src/machine.rs', lines 482:4-507:5 -/
 def machine.Reference.append_row
   (self : machine.Reference) (how : machine.ReadFor) (row : machine.Row) :
   Result (machine.Step × machine.Reference)
@@ -12876,7 +12901,7 @@ def machine.Reference.append_row
     machine.Reference.commit { self with rows := v } pair (some product)
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::read_step]:
-    Source: 'certificate/src/machine.rs', lines 495:4-504:5 -/
+    Source: 'certificate/src/machine.rs', lines 509:4-518:5 -/
 def machine.Reference.read_step
   (self : machine.Reference) (reader : readback.Readback)
   (how : machine.ReadFor) :
@@ -12900,7 +12925,7 @@ def machine.Reference.read_step
     ok (machine.Step.Malformed, { self with nodes := v, guards := v1 })
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::match_step]:
-    Source: 'certificate/src/machine.rs', lines 444:4-466:5 -/
+    Source: 'certificate/src/machine.rs', lines 458:4-480:5 -/
 def machine.Reference.match_step
   (self : machine.Reference) (job : rwlog_term.direct.Unifier)
   (input : machine.MatchInput) :
@@ -12932,7 +12957,7 @@ def machine.Reference.match_step
   | rwlog_term.direct.Status.Malformed => ok (machine.Step.Malformed, self)
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::step]:
-    Source: 'certificate/src/machine.rs', lines 558:4-575:5
+    Source: 'certificate/src/machine.rs', lines 572:4-589:5
     Visibility: public -/
 def machine.Reference.step
   (self : machine.Reference) : Result (machine.Step × machine.Reference) := do
@@ -13072,7 +13097,7 @@ def gate.Query.answer
   else ok none
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::nodes]:
-    Source: 'certificate/src/machine.rs', lines 215:4-217:5
+    Source: 'certificate/src/machine.rs', lines 229:4-231:5
     Visibility: public -/
 def machine.Reference.impl.nodes
   (self : machine.Reference) : Result (Slice rwlog_term.view.Node) := do
@@ -13086,7 +13111,7 @@ def gate.Query.nodes
   machine.Reference.impl.nodes self.reference
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::guards]:
-    Source: 'certificate/src/machine.rs', lines 218:4-220:5
+    Source: 'certificate/src/machine.rs', lines 232:4-234:5
     Visibility: public -/
 def machine.Reference.impl.guards
   (self : machine.Reference) : Result (Slice Std.Usize) := do

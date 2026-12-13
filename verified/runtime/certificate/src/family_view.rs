@@ -44,12 +44,13 @@ impl<'a> GroundRows<'a> {
         let Some(entry) = self.rows.get(index) else {
             return None;
         };
-        let (RowValue::Span(id), Some(arena)) = (entry.value, self.arena) else {
+        let (RowValue::Span(id, reverse), Some(arena)) = (entry.value, self.arena) else {
             return None;
         };
         let Some(row) = arena.spans.get(id) else {
             return None;
         };
+        let row = row.oriented(reverse);
         let Some(guards) = arena.guards.get(row.first_guard..row.end_guard) else {
             return None;
         };
