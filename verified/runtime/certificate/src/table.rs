@@ -771,6 +771,8 @@ pub(crate) enum Scan {
     Closure(usize),
     RefuteSeed(usize, usize, usize, PatternPair, Option<PatternPair>),
     RefuteSort(usize, SortProbe),
+    ReadSeedGuards(usize, usize, SpanWork),
+    ReduceSeedGuards(usize, SpanRow, RowSortReduction),
     Copy {
         demand: usize,
         source: usize,
@@ -1366,7 +1368,47 @@ fn check_sort_refutation(scope: Scope<'_>, demand: usize, probe: SortProbe) -> S
     }
 }
 
-fn begin_closure(scope: Scope<'_>, snapshot: &TableClaim, demand: usize) -> Scan {
+fn begin_seed_guards(scope: Scope<'_>, key: DemandKey, demand: usize, replay: &Replay) -> Scan {
+    match SpanWork::source(scope.input, key.instruction, replay.guards.len()) {
+        Some(work) => Scan::ReadSeedGuards(demand, replay.nodes.len(), work),
+        None => Scan::Rejected,
+    }
+}
+
+fn read_seed_guards(
+    scope: Scope<'_>,
+    replay: &mut Replay,
+    demand: usize,
+    first_node: usize,
+    work: SpanWork,
+) -> Scan {
+    match replay.step(scope.input, work) {
+        SpanWorkStep::Pending(work) => Scan::ReadSeedGuards(demand, first_node, work),
+        SpanWorkStep::Ready(row) => {
+            match RowSortReduction::new(row, first_node, replay.nodes.len()) {
+                Some(work) => Scan::ReduceSeedGuards(demand, row, work),
+                None => Scan::Rejected,
+            }
+        }
+        _ => Scan::Rejected,
+    }
+}
+
+fn reduce_seed_guards(
+    scope: Scope<'_>,
+    replay: &Replay,
+    demand: usize,
+    row: SpanRow,
+    mut work: RowSortReduction,
+) -> Scan {
+    match work.step(scope, &replay.nodes, &replay.guards) {
+        ReductionStep::Pending => Scan::ReduceSeedGuards(demand, row, work),
+        ReductionStep::Refuted => Scan::Closure(demand + 1),
+        ReductionStep::Possible => Scan::Rejected,
+    }
+}
+
+fn begin_closure(scope: Scope<'_>, snapshot: &TableClaim, demand: usize, replay: &Replay) -> Scan {
     let Some(entry) = snapshot.demands.get(demand) else {
         return Scan::Accepted;
     };
@@ -1390,6 +1432,9 @@ fn begin_closure(scope: Scope<'_>, snapshot: &TableClaim, demand: usize) -> Scan
                         value: RowValue::Span(_, false),
                         ..
                     }) => Scan::Closure(demand + 1),
+                    None if find_seed_clash(&snapshot.clashes, key).is_none() => {
+                        begin_seed_guards(scope, key, demand, replay)
+                    }
                     _ => begin_seed_refutation(scope, snapshot, demand),
                 },
                 _ => begin_seed_refutation(scope, snapshot, demand),
@@ -2004,11 +2049,17 @@ fn check_scan(scope: Scope<'_>, snapshot: &TableClaim, state: Scan, replay: &mut
         }
         Scan::Row(demand, row) => check_row(scope, snapshot, demand, row),
         Scan::RowsDone => Scan::Closure(0),
-        Scan::Closure(demand) => begin_closure(scope, snapshot, demand),
+        Scan::Closure(demand) => begin_closure(scope, snapshot, demand, replay),
         Scan::RefuteSeed(demand, clash, position, pair, first) => {
             check_seed_refutation(scope, snapshot, demand, clash, position, pair, first)
         }
         Scan::RefuteSort(demand, probe) => check_sort_refutation(scope, demand, probe),
+        Scan::ReadSeedGuards(demand, first_node, work) => {
+            read_seed_guards(scope, replay, demand, first_node, work)
+        }
+        Scan::ReduceSeedGuards(demand, row, work) => {
+            reduce_seed_guards(scope, replay, demand, row, work)
+        }
         Scan::Copy {
             demand,
             source,

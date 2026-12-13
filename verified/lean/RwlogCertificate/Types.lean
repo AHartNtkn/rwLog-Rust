@@ -747,7 +747,7 @@ inductive ground.Seed where
 | Pair : Std.Usize → Std.Usize → ground.Seed
 
 /-- [rwlog_certificate::table::ProductCursor]
-    Source: 'certificate/src/table.rs', lines 830:0-847:1 -/
+    Source: 'certificate/src/table.rs', lines 832:0-849:1 -/
 @[discriminant isize]
 inductive table.ProductCursor where
 | Meet :
@@ -985,7 +985,7 @@ structure family_spans.SpanWork where
   job : family_spans.Job
 
 /-- [rwlog_certificate::table::Scan]
-    Source: 'certificate/src/table.rs', lines 750:0-827:1 -/
+    Source: 'certificate/src/table.rs', lines 750:0-829:1 -/
 @[discriminant isize]
 inductive table.Scan where
 | Initial : table.Scan
@@ -1009,6 +1009,16 @@ inductive table.Scan where
   Option table.PatternPair →
   table.Scan
 | RefuteSort : Std.Usize → table.SortProbe → table.Scan
+| ReadSeedGuards :
+  Std.Usize →
+  Std.Usize →
+  family_spans.SpanWork →
+  table.Scan
+| ReduceSeedGuards :
+  Std.Usize →
+  machine.Row →
+  sort_reduction.RowSortReduction →
+  table.Scan
 | Copy :
   Std.Usize →
   Std.Usize →
@@ -1106,31 +1116,6 @@ inductive sort_reduction.ReductionStep where
 | Refuted : sort_reduction.ReductionStep
 | Possible : sort_reduction.ReductionStep
 
-/-- [rwlog_certificate::table::SortProbeStep]
-    Source: 'certificate/src/table.rs', lines 449:0-453:1
-    Visibility: public -/
-@[discriminant isize]
-inductive table.SortProbeStep where
-| Pending : table.SortProbe → table.SortProbeStep
-| Refuted : table.SortProbeStep
-| Possible : table.SortProbeStep
-
-/-- [rwlog_certificate::table::PatternStep]
-    Source: 'certificate/src/table.rs', lines 624:0-628:1
-    Visibility: public -/
-@[discriminant isize]
-inductive table.PatternStep where
-| Stop : table.PatternStep
-| Clash : table.PatternStep
-| Branch : table.PatternPair → table.PatternPair → table.PatternStep
-
-/-- [rwlog_certificate::table::EndpointGuards]
-    Source: 'certificate/src/table.rs', lines 327:0-330:1
-    Visibility: public -/
-structure table.EndpointGuards where
-  term : Std.Usize
-  window : source.Window
-
 /-- [rwlog_certificate::readback::ReadStep]
     Source: 'certificate/src/readback.rs', lines 208:0-212:1 -/
 @[discriminant isize]
@@ -1157,6 +1142,31 @@ inductive family_spans.SpanWorkStep where
 | Empty : family_spans.SpanWorkStep
 | Unavailable : family_spans.SpanWorkStep
 | DiscardReadback : family_spans.SpanWorkStep
+
+/-- [rwlog_certificate::table::SortProbeStep]
+    Source: 'certificate/src/table.rs', lines 449:0-453:1
+    Visibility: public -/
+@[discriminant isize]
+inductive table.SortProbeStep where
+| Pending : table.SortProbe → table.SortProbeStep
+| Refuted : table.SortProbeStep
+| Possible : table.SortProbeStep
+
+/-- [rwlog_certificate::table::PatternStep]
+    Source: 'certificate/src/table.rs', lines 624:0-628:1
+    Visibility: public -/
+@[discriminant isize]
+inductive table.PatternStep where
+| Stop : table.PatternStep
+| Clash : table.PatternStep
+| Branch : table.PatternPair → table.PatternPair → table.PatternStep
+
+/-- [rwlog_certificate::table::EndpointGuards]
+    Source: 'certificate/src/table.rs', lines 327:0-330:1
+    Visibility: public -/
+structure table.EndpointGuards where
+  term : Std.Usize
+  window : source.Window
 
 /-- [rwlog_certificate::family_cardinality::Cardinality]
     Source: 'certificate/src/family_cardinality.rs', lines 8:0-12:1

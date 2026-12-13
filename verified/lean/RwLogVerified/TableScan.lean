@@ -804,6 +804,13 @@ theorem sort_refutation_step {scope : ground.Scope} {snapshot : table.TableClaim
     exact .inr (.inr ⟨next, (Result.ok_injective accepted).symm, add.2.1,
       initial, started, certified⟩)
 
+/-- Checked guard reduction can establish that a source span has no witnesses. -/
+def SeedGuardRefutation (scope : ground.Scope) (demand : table.DemandKey) : Prop :=
+  ∀ {tape spell expr M}, DirectReference.LeafInputAt spell tape scope.input →
+    SourceCertificate.ExprAt tape demand.instruction expr → SortReductionAt scope spell M →
+    DisequalityAt scope spell M →
+    RwLog.denoteAt M (fun _ => ∅) (SourceCertificate.sourceRel expr) = ∅
+
 def Coverage (scope : ground.Scope) (snapshot : table.TableClaim)
     (demand : table.DemandKey) (output : Slice table.Row) : source.Instruction → Prop
   | .Zero => True
@@ -812,7 +819,8 @@ def Coverage (scope : ground.Scope) (snapshot : table.TableClaim)
       | .Unsupported => ∃ span, HasValue output.val (.Span span false)
       | .Empty => True
       | .Pair a b => Has output.val (a, b)) ∨
-    SeedRefutation scope.input snapshot.arena demand ∨ SeedSortRefutation scope snapshot.arena demand
+    SeedRefutation scope.input snapshot.arena demand ∨ SeedSortRefutation scope snapshot.arena demand ∨
+    SeedGuardRefutation scope demand
   | .Conv body => ∃ child, selected snapshot ⟨body, demand.right, demand.left⟩ = some child ∧
       ∀ value, HasValue child.val value → HasValue output.val (reversedValue value)
   | .Call definition => ∃ body child, scope.input.bodies.val[definition.val]? = some body ∧

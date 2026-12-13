@@ -1416,16 +1416,14 @@ impl Saturation {
                 next_guard,
             } => {
                 if next_guard == publication.row.end_guard {
-                    if publication.product.is_some() {
-                        if let Some(reduction) =
-                            RowSortReduction::new(publication.row, first_node, end_node)
-                        {
-                            request.work.push_front(Work::ReduceSpan {
-                                publication,
-                                reduction: Box::new(reduction),
-                            });
-                            return Some(());
-                        }
+                    if let Some(reduction) =
+                        RowSortReduction::new(publication.row, first_node, end_node)
+                    {
+                        request.work.push_front(Work::ReduceSpan {
+                            publication,
+                            reduction: Box::new(reduction),
+                        });
+                        return Some(());
                     }
                     self.publish_span(request, scope.input, publication)
                 } else {

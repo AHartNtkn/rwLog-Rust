@@ -513,6 +513,62 @@ fn singleton_sort_guards_refute_fused_disequality() {
 }
 
 #[test]
+fn singleton_sort_guards_refute_a_source_leaf() {
+    let apply = |f, x| SourceTerm::App(Box::new(f), Box::new(x));
+    let guard = |name, x| apply(symbol(name), x);
+    let atom_sort = |root: &str| SourceSortDef {
+        cases: vec![(root.into(), vec![])],
+        rest: None,
+    };
+    for (wrapped, compatible) in [(false, false), (false, true), (true, false), (true, true)] {
+        let x = SourceTerm::Var(0);
+        let y = SourceTerm::Var(1);
+        let leaf = Expr::Span(Span {
+            l: symbol("a"),
+            r: symbol("b"),
+            c: vec![
+                guard("A", x.clone()),
+                guard(if compatible { "B" } else { "A" }, y.clone()),
+                apply(guard("!=", x), y),
+            ],
+        });
+        let source = SourceProgram {
+            defs: vec![("p".into(), Expr::Or(Box::new(leaf), Box::new(call("p"))))],
+            sorts: vec![("A".into(), atom_sort("a")), ("B".into(), atom_sort("b"))],
+        };
+        let root = if wrapped {
+            Expr::Conv(Box::new(call("p")))
+        } else {
+            call("p")
+        };
+        let mut query = start(source, root, Default::default()).expect("well-formed source");
+        let finished = (0..8_000)
+            .map(|_| query.advance(1))
+            .find(|advance| advance.status != EngineStatus::Pending)
+            .expect("the native exact table should settle the source leaf");
+        assert_eq!(finished.status, EngineStatus::Complete);
+        let answers = query.answers();
+        let exact_rows = finished
+            .emitted
+            .filter_map(|position| {
+                let Answer::Family(id) = answers.get(position)? else {
+                    return None;
+                };
+                let FamilyView::Table(rows) = answers.materialize(id, 1)? else {
+                    return None;
+                };
+                Some(rows.len())
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            exact_rows,
+            if compatible { vec![1] } else { vec![] },
+            "wrapped={wrapped}, compatible={compatible}"
+        );
+    }
+}
+
+#[test]
 fn fused_sort_context_refutation_produces_an_empty_exact_table() {
     let span = |l, r, c| Expr::Span(Span { l, r, c });
     let app = |name, arg| SourceTerm::App(Box::new(symbol(name)), Box::new(arg));

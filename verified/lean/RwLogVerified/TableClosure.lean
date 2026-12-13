@@ -1,4 +1,5 @@
 import RwLogVerified.TableProductKernel
+import RwLogVerified.TableSeedGuards
 
 /-! Coverage preserved by the retained cursors of the extracted table closure checker. -/
 namespace RwLogVerified.TableClosure
@@ -200,17 +201,33 @@ private def ProductAt (scope : ground.Scope) (snapshot : table.TableClaim) (repl
     (ProductCovered scope snapshot.arena output op first second →
       ∀ after, cursor.resume = .ok after → ScanAt scope snapshot after)
 
-/-- Only live closure cursors carry coverage or a continuation for a native product. -/
+private def SeedGuardsAt (scope : ground.Scope) (snapshot : table.TableClaim)
+    (replay : table.Replay) (demand : Usize) (scan : table.Scan) : Prop :=
+  Prefix scope snapshot demand ∧
+    RefutingSeed scope snapshot demand (fun key => TableSeedGuards.At scope key demand replay scan)
+
+/-- Live closure cursors retain coverage and any pending native check. -/
 def At (scope : ground.Scope) (snapshot : table.TableClaim) (replay : table.Replay)
     (scan : table.Scan) : Prop :=
   match scan with
   | .CloseProduct .. | .CompareProduct .. | .RefuteProduct .. | .CompareGuard .. | .ReduceProductSort .. =>
       ProductAt scope snapshot replay scan
+  | .ReadSeedGuards demand .. | .ReduceSeedGuards demand .. =>
+      SeedGuardsAt scope snapshot replay demand scan
   | _ => ScanAt scope snapshot scan
 
 private theorem scan_at {scope snapshot replay scan} (checked : ScanAt scope snapshot scan) :
     At scope snapshot replay scan := by
   cases scan <;> first | exact checked | exact checked.elim
+
+private theorem guards_at {scope snapshot replay demand scan}
+    (checked : SeedGuardsAt scope snapshot replay demand scan) : At scope snapshot replay scan := by
+  rcases checked with ⟨prior, entry, left, right, window, stored, declared, running⟩
+  cases scan <;> try exact running.elim
+  all_goals
+    have same := running.1
+    subst demand
+    exact ⟨prior, entry, left, right, window, stored, declared, running⟩
 
 theorem initial (scope : ground.Scope) (snapshot : table.TableClaim) (replay : table.Replay) :
     At scope snapshot replay (.Closure 0#usize) :=
@@ -263,7 +280,7 @@ private theorem check_sort_refutation {scope : ground.Scope} {snapshot : table.T
     rfl | ⟨nextProbe, rfl, traced⟩ | ⟨next, rfl, moved, refuted⟩
   · trivial
   · exact ⟨done, entry, left, right, window, stored, declared, traced⟩
-  · exact extend_prefix done stored ⟨.Span left right window, declared, .inr (.inr refuted)⟩ moved
+  · exact extend_prefix done stored ⟨.Span left right window, declared, .inr (.inr (.inl refuted))⟩ moved
 
 private theorem check_seed_refutation {scope : ground.Scope} {snapshot : table.TableClaim}
     {demand clash position : Usize} {pair : table.PatternPair} {first : Option table.PatternPair}
@@ -687,8 +704,9 @@ private theorem two_sources {scope : ground.Scope} {snapshot : table.TableClaim}
 
 private theorem begin_closure {scope : ground.Scope} {snapshot : table.TableClaim}
     (rowsAt : RowsAt snapshot) {position : Usize} (prior : Prefix scope snapshot position)
-    {after : table.Scan} (called : table.begin_closure scope snapshot position = .ok after) :
-    ScanAt scope snapshot after := by
+    {replay : table.Replay} (replayAt : TableReplay.ReplayAt scope snapshot replay)
+    {after : table.Scan} (called : table.begin_closure scope snapshot position replay = .ok after) :
+    At scope snapshot replay after := by
   simp only [table.begin_closure, read_vec, bind_ok] at called
   cases stored : snapshot.demands.val[position.val]? with
   | none =>
@@ -707,7 +725,7 @@ private theorem begin_closure {scope : ground.Scope} {snapshot : table.TableClai
       rw [declared] at called
       dsimp only at called
       cases instruction with
-      | Zero => exact advance_demand prior stored ⟨.Zero, declared, trivial⟩ called
+      | Zero => exact scan_at (advance_demand prior stored ⟨.Zero, declared, trivial⟩ called)
       | Span a b guards =>
         have arena_at : (match snapshot.arena with
             | none => ok (none, none)
@@ -717,36 +735,49 @@ private theorem begin_closure {scope : ground.Scope} {snapshot : table.TableClai
         obtain ⟨⟨kept, arena⟩, borrowed, called⟩ := returnedBind called
         obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective (borrowed.symm.trans arena_at))
         obtain ⟨seed, computed, continuation⟩ := returnedBind called
+        have refute (ran : table.begin_seed_refutation scope snapshot position = .ok after) :
+            At scope snapshot replay after :=
+          scan_at (begin_seed_refutation prior stored declared ran)
         cases seed with
         | Unsupported =>
           cases first : output.rows.val[(0#usize).val]? with
           | none =>
             rw [first] at continuation
-            exact begin_seed_refutation prior stored declared continuation
+            obtain ⟨clash, _, checked⟩ := returnedBind continuation
+            cases clash with
+            | none =>
+              have opened : table.begin_seed_guards scope output.demand position replay = .ok after := by
+                with_unfolding_all exact checked
+              rcases TableSeedGuards.opened replayAt opened with tracked | rfl
+              · exact guards_at ⟨prior, output, a, b, guards, stored, declared, tracked⟩
+              · trivial
+            | some _ =>
+              exact refute (by with_unfolding_all exact checked)
           | some row =>
             rw [first] at continuation
             cases value : row.value with
             | Ground pair =>
               simp only [value] at continuation
-              exact begin_seed_refutation prior stored declared continuation
+              exact refute continuation
             | Span span reverseSpan =>
               cases reverseSpan
               · simp only [value] at continuation
-                exact advance_demand prior stored ⟨.Span a b guards, declared, .inl ⟨.Unsupported,
+                exact scan_at (advance_demand prior stored ⟨.Span a b guards, declared, .inl ⟨.Unsupported,
                   computed, span, row, by simpa only [Runtime.Term.deref_list] using List.mem_of_getElem? first,
-                  value⟩⟩ continuation
+                  value⟩⟩ continuation)
               · simp only [value] at continuation
-                exact begin_seed_refutation prior stored declared continuation
+                exact refute continuation
         | Empty =>
-          exact advance_demand prior stored
-            ⟨.Span a b guards, declared, .inl ⟨.Empty, computed, trivial⟩⟩ continuation
+          exact scan_at (advance_demand prior stored
+            ⟨.Span a b guards, declared, .inl ⟨.Empty, computed, trivial⟩⟩ continuation)
         | Pair x y =>
           obtain ⟨covered, tested, next⟩ := returnedBind continuation
           cases covered with
-          | false => exact begin_seed_refutation prior stored declared next
-          | true => exact advance_demand prior stored ⟨.Span a b guards, declared, .inl ⟨
-              .Pair x y, computed, (contains_at (sorted_rows rowsAt stored) tested).mp rfl⟩⟩ next
+          | false => exact refute next
+          | true => exact scan_at (advance_demand prior stored ⟨.Span a b guards, declared, .inl ⟨
+              .Pair x y, computed, (contains_at (sorted_rows rowsAt stored) tested).mp rfl⟩⟩ next)
       | Conv body =>
+        apply scan_at
         simp only [table.DemandKey.converse_at, bind_ok] at called
         apply begin_copy rowsAt prior stored declared (called := called)
         intro input selectedAt scanned
@@ -755,6 +786,7 @@ private theorem begin_closure {scope : ground.Scope} {snapshot : table.TableClai
             simpa only [oriented, ite_true] using
               copy_has scanned (by simpa only [Runtime.Term.deref_list] using seen)⟩
       | Call definition =>
+        apply scan_at
         dsimp only at called
         cases bodyAt : scope.input.bodies.val[definition.val]? with
         | none =>
@@ -769,6 +801,7 @@ private theorem begin_closure {scope : ground.Scope} {snapshot : table.TableClai
           exact ⟨body, input.rows.deref, bodyAt, selectedAt, fun _ seen =>
             copy_has scanned (by simpa only [Runtime.Term.deref_list] using seen)⟩
       | Or left right =>
+        apply scan_at
         simp only [table.DemandKey.at, bind_ok] at called
         apply two_sources (scope := scope) (left := ⟨left, output.demand.left, output.demand.right⟩)
           (right := ⟨right, output.demand.left, output.demand.right⟩)
@@ -784,6 +817,7 @@ private theorem begin_closure {scope : ground.Scope} {snapshot : table.TableClai
         · exact copy_has firstScan (by simpa only [Runtime.Term.deref_list] using fromFirst)
         · exact copy_has secondScan (by simpa only [Runtime.Term.deref_list] using fromSecond)
       | And left right =>
+        apply scan_at
         simp only [table.DemandKey.at, bind_ok] at called
         apply two_sources (scope := scope) (left := ⟨left, output.demand.left, output.demand.right⟩)
           (right := ⟨right, output.demand.left, output.demand.right⟩) called
@@ -826,6 +860,7 @@ private theorem begin_closure {scope : ground.Scope} {snapshot : table.TableClai
           · exact product (by with_unfolding_all exact next)
           · exact ground (by with_unfolding_all exact next)
       | Seq left right =>
+        apply scan_at
         obtain ⟨reverse, _, selectedSide⟩ := returnedBind called
         have resume (tested : (do
             let found ← table.find_demand snapshot.demands.deref
@@ -852,6 +887,19 @@ private theorem begin_closure {scope : ground.Scope} {snapshot : table.TableClai
         apply resume
         cases reverse <;> simp [sequence_start_eval, bind_ok] at selectedSide ⊢ <;>
           with_unfolding_all exact selectedSide
+
+private theorem advance_seed_guards {scope snapshot replay written before after demand}
+    (replayAt : TableReplay.ReplayAt scope snapshot replay)
+    (prior : SeedGuardsAt scope snapshot replay demand before)
+    (executed : table.check_scan scope snapshot before replay = .ok (after, written)) :
+    At scope snapshot written after ∧ TableReplay.ReplayAt scope snapshot written := by
+  obtain ⟨done, entry, left, right, window, stored, declared, running⟩ := prior
+  obtain ⟨kept, next | rfl | ⟨resumed, advanced, rfl, refuted⟩⟩ :=
+    TableSeedGuards.step replayAt running executed
+  · exact ⟨guards_at ⟨done, entry, left, right, window, stored, declared, next⟩, kept⟩
+  · exact ⟨trivial, kept⟩
+  · exact ⟨extend_prefix done stored ⟨.Span left right window, declared, .inr (.inr (.inr refuted))⟩
+      (add_one advanced), kept⟩
 
 private theorem advance_product {scope snapshot replay written before after}
     (replayAt : TableReplay.ReplayAt scope snapshot replay)
@@ -880,7 +928,7 @@ theorem step_preserves {scope : ground.Scope} {snapshot : table.TableClaim}
   | Initial | Fact _ | Produce _ _ _ _ | Compare _ _ _ | Record _ _ _ | Row _ _ | RowsDone => exact prior.elim
   | Closure position =>
     obtain ⟨run, rfl⟩ := read_result executed
-    exact ⟨scan_at (begin_closure rowsAt (position := position) prior run), replayAt⟩
+    exact ⟨begin_closure rowsAt (position := position) prior replayAt run, replayAt⟩
   | RefuteSeed demand clash position pair first =>
     obtain ⟨run, rfl⟩ := read_result executed
     exact ⟨scan_at (check_seed_refutation (demand := demand) (clash := clash)
@@ -888,6 +936,8 @@ theorem step_preserves {scope : ground.Scope} {snapshot : table.TableClaim}
   | RefuteSort demand probe =>
     obtain ⟨run, rfl⟩ := read_result executed
     exact ⟨scan_at (check_sort_refutation (demand := demand) (probe := probe) prior run), replayAt⟩
+  | ReadSeedGuards demand _ _ | ReduceSeedGuards demand _ _ =>
+    exact advance_seed_guards (demand := demand) replayAt prior executed
   | Copy demand source row next converse =>
     obtain ⟨run, rfl⟩ := read_result executed
     exact ⟨scan_at (check_copy rowsAt (demand := demand) (source := source) (row := row) (next := next)

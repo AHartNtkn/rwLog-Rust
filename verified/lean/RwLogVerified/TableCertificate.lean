@@ -1232,7 +1232,7 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
   | span instruction shape =>
     have read := address.symm ▸ (groundAt.expressions ▸ instruction)
     intro point ⟨member, matched⟩
-    rcases verified.closure _ _ _ selectedHere read with ⟨candidate, tested, covered⟩ | refuted | refuted
+    rcases verified.closure _ _ _ selectedHere read with ⟨candidate, tested, covered⟩ | refuted | refuted | refuted
     · cases candidate with
       | Unsupported =>
         obtain ⟨span, evidence⟩ := covered
@@ -1270,6 +1270,11 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
         · cases impossible
     · exact (refuted_span groundAt read shape matched member refuted).elim
     · exact (refuted_sort_span groundAt automaton read shape matched member refuted).elim
+    · have typed := address.symm ▸ ExprAt.span instruction shape
+      have empty := refuted sourceInput typed sortReduction groundAt.disequality
+      simp only [sourceRel, denoteAt] at empty member
+      rw [empty] at member
+      exact member.elim
   | or instruction _ _ _ _ left right =>
     obtain ⟨a, b, aAt, bAt, covered⟩ :=
       verified.closure _ _ _ selectedHere (address.symm ▸ (groundAt.expressions ▸ instruction))
