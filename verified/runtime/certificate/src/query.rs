@@ -52,6 +52,11 @@ fn check_rows(
     progress
 }
 
+fn without_facts(mut snapshot: table::TableClaim) -> table::TableClaim {
+    snapshot.facts = Vec::new();
+    snapshot
+}
+
 pub struct Advance {
     pub report: ProtectedAdvance,
     pub optimizer_slots: usize,
@@ -111,9 +116,15 @@ impl Query {
             return;
         };
         match admission {
-            Admission::Exact(claim, progress) => {
+            Admission::Exact(mut claim, progress) => {
                 match family::check(self.scope(), &claim, progress, slots) {
-                    family::CheckState::Accepted => self.family = Some(claim),
+                    family::CheckState::Accepted => {
+                        claim.table = match claim.table {
+                            Some(snapshot) => Some(without_facts(snapshot)),
+                            None => None,
+                        };
+                        self.family = Some(claim);
+                    }
                     family::CheckState::Rejected => (),
                     next => self.admission = Some(Admission::Exact(claim, next)),
                 }
@@ -157,7 +168,7 @@ impl Query {
         if self.ledger.record_family(FamilyId(index)).is_some() {
             self.partial.push(FamilyClaim {
                 entries,
-                table: Some(snapshot),
+                table: Some(without_facts(snapshot)),
             });
         }
     }

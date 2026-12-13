@@ -239,19 +239,53 @@ def Coverage (scope : ground.Scope) (snapshot : table.TableClaim)
         selected snapshot (sequenceFollow demand (if reverse then left else right) x reverse) = some b ∧
         ∀ y, Has b.val y → Has output.val (sequencePair x y reverse)
 
+def CheckedFacts (scope : ground.Scope) (facts : alloc.vec.Vec table.Fact) : Prop :=
+  ∀ (i : Usize) fact, facts.val[i.val]? = some fact →
+    table.derived scope facts.deref i fact = .ok true
+
+def eraseFacts (snapshot : table.TableClaim) : table.TableClaim :=
+  { snapshot with facts := alloc.vec.Vec.new table.Fact }
+
+@[simp] theorem selected_eraseFacts (snapshot : table.TableClaim) (demand : table.DemandKey) :
+    selected (eraseFacts snapshot) demand = selected snapshot demand := by rfl
+
+/-- Retained rows have checked derivations. The fact vector is a proof witness
+and does not have to remain in the admitted table. -/
 structure DerivationsAt (scope : ground.Scope) (snapshot : table.TableClaim) : Prop where
-  facts : ∀ i fact, snapshot.facts.val[i.val]? = some fact →
-    table.derived scope snapshot.facts.deref i fact = .ok true
+  provenance : ∃ facts : alloc.vec.Vec table.Fact, CheckedFacts scope facts ∧
+    ∀ demand body, selected snapshot demand = some body →
+      ∀ row ∈ body.val, RowProof facts.val demand row
   ordered : TableLookup.Sorted snapshot.demands.val
-  rows : ∀ demand body, selected snapshot demand = some body →
-    Sorted body.val ∧ ∀ row ∈ body.val, RowProof snapshot.facts.val demand row
+  sorted : ∀ demand body, selected snapshot demand = some body → Sorted body.val
   matching : ∀ demand body, selected snapshot demand = some body →
     ∀ row ∈ body.val, table.DemandKey.accepts demand row.pair = .ok true
+
+theorem DerivationsAt.rows {scope : ground.Scope} {snapshot : table.TableClaim}
+    (checked : DerivationsAt scope snapshot) (demand : table.DemandKey) (body : Slice table.Row)
+    (found : selected snapshot demand = some body) :
+    Sorted body.val ∧ ∃ facts : alloc.vec.Vec table.Fact, CheckedFacts scope facts ∧
+      ∀ row ∈ body.val, RowProof facts.val demand row := by
+  obtain ⟨facts, valid, checkedRows⟩ := checked.provenance
+  exact ⟨checked.sorted demand body found, facts, valid, checkedRows demand body found⟩
+
+theorem DerivationsAt.eraseFacts {scope : ground.Scope} {snapshot : table.TableClaim}
+    (checked : DerivationsAt scope snapshot) : DerivationsAt scope (eraseFacts snapshot) := by
+  exact ⟨by simpa only [selected_eraseFacts] using checked.provenance, checked.ordered,
+    by simpa only [selected_eraseFacts] using checked.sorted,
+    by simpa only [selected_eraseFacts] using checked.matching⟩
 
 structure Accepted (scope : ground.Scope) (snapshot : table.TableClaim) : Prop
     extends DerivationsAt scope snapshot where
   closure : ∀ demand body instruction, selected snapshot demand = some body →
     scope.input.instructions.val[demand.instruction.val]? = some instruction → Coverage scope snapshot demand body instruction
+
+theorem Accepted.eraseFacts {scope : ground.Scope} {snapshot : table.TableClaim}
+    (checked : Accepted scope snapshot) : Accepted scope (eraseFacts snapshot) := by
+  refine ⟨checked.toDerivationsAt.eraseFacts, ?_⟩
+  intro demand body instruction found read
+  have covered := checked.closure demand body instruction
+    (by simpa only [selected_eraseFacts] using found) read
+  cases instruction <;> exact covered
 
 /-- Accepted sparse tables resolve exactly the demand keys present in the certificate. -/
 theorem checked_lookup {scope : ground.Scope} {snapshot : table.TableClaim}

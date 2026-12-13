@@ -88,15 +88,15 @@ private theorem push_readout {α : Type} {before after : alloc.vec.Vec α} {valu
     rw [alloc.vec.Vec.from_val, List.concat_eq_append]
   · simp at pushed
 
-/-- A successful partial publication stores exactly the checked table at its
-new public family address and appends the matching ledger slot. -/
+/-- A successful partial publication retains the checked rows at their new
+public family address and appends the matching ledger slot. -/
 theorem publish_partial_at {scope : ground.Scope} {snapshot : table.TableClaim}
     {before after : query.Query} (scopeAt : query.Query.scope before = .ok scope)
     (checked : DerivationsAt scope snapshot)
     (executed : query.Query.publish_partial before snapshot = .ok after) :
     Frame before after ∧ (after = before ∨
       ∃ claim id, after.partial.val = before.partial.val ++ [claim] ∧
-        claim.table = some snapshot ∧ PartialAt scope claim ∧
+        claim.table = some (TableScan.eraseFacts snapshot) ∧ PartialAt scope claim ∧
         (id : Usize).val = (before.partial.val.length + 1) * scope.input.instructions.val.length ∧
         before.ledger.record_family id = .ok (some (), after.ledger)) := by
   simp only [query.Query.scope, gate.Query.input, machine.Reference.impl.input, bind_ok] at scopeAt
@@ -173,11 +173,13 @@ theorem publish_partial_at {scope : ground.Scope} {snapshot : table.TableClaim}
             exact ⟨unchanged same, .inl same⟩
           | some marker =>
             cases marker
+            simp only [query.without_facts, bind_ok] at checkedLedger
             obtain ⟨updated, retained, returned⟩ := returnedBind checkedLedger
             obtain rfl := (Result.ok_injective returned).symm
-            let claim : family.FamilyClaim := ⟨entries, some snapshot⟩
+            let claim : family.FamilyClaim := ⟨entries, some (TableScan.eraseFacts snapshot)⟩
             have claimAt : PartialAt ⟨before.protected.reference.input, before.automaton⟩ claim :=
-              ⟨rootShape, snapshot, rfl, checked, rows, selected, nonempty⟩
+              ⟨rootShape, TableScan.eraseFacts snapshot, rfl, checked.eraseFacts, rows,
+                by simpa only [TableScan.selected_eraseFacts] using selected, nonempty⟩
             exact ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, .inr
               ⟨claim, id, push_readout retained, rfl, claimAt, idValue, added⟩⟩
 

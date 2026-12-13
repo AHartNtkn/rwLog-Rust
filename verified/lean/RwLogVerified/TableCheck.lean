@@ -164,7 +164,8 @@ theorem initial (scope : ground.Scope) (snapshot : table.TableClaim) :
 
 private theorem derivations_of_rows {scope : ground.Scope} {snapshot : table.TableClaim}
     (facts : FactsAt scope snapshot) (rows : RowsAt snapshot) : TableScan.DerivationsAt scope snapshot :=
-  ⟨facts, rows.ordered, fun _ _ found => rows.lookup found, fun _ _ found => rows.matching found⟩
+  ⟨⟨snapshot.facts, facts, fun _ _ found => (rows.lookup found).2⟩, rows.ordered,
+    fun _ _ found => (rows.lookup found).1, fun _ _ found => rows.matching found⟩
 
 theorem derivations {scope : ground.Scope} {snapshot : table.TableClaim}
     (checked : At scope snapshot .RowsDone) : TableScan.DerivationsAt scope snapshot :=

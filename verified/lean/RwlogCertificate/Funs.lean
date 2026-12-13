@@ -12106,8 +12106,14 @@ def query.check_rows
   := do
   query.check_rows_loop scope.input scope.automaton snapshot progress slots
 
+/-- [rwlog_certificate::query::without_facts]:
+    Source: 'certificate/src/query.rs', lines 55:0-58:1 -/
+def query.without_facts
+  (snapshot : table.TableClaim) : Result table.TableClaim := do
+  ok { snapshot with facts := (alloc.vec.Vec.new table.Fact) }
+
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::new]:
-    Source: 'certificate/src/query.rs', lines 73:4-83:5
+    Source: 'certificate/src/query.rs', lines 78:4-88:5
     Visibility: public -/
 def query.Query.new (source : gate.AdmittedSource) : Result query.Query := do
   let l ← publication.Ledger.new
@@ -12123,14 +12129,14 @@ def query.Query.new (source : gate.AdmittedSource) : Result query.Query := do
     }
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::scope]:
-    Source: 'certificate/src/query.rs', lines 85:4-90:5
+    Source: 'certificate/src/query.rs', lines 90:4-95:5
     Visibility: public -/
 def query.Query.scope (self : query.Query) : Result ground.Scope := do
   let i ← gate.Query.input self.protected
   ok { input := i, automaton := self.automaton }
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::stage]:
-    Source: 'certificate/src/query.rs', lines 92:4-104:5 -/
+    Source: 'certificate/src/query.rs', lines 97:4-109:5 -/
 def query.Query.stage
   (self : query.Query) (work : Std.Usize) (proposal : Option query.Offer) :
   Result query.Query
@@ -12174,7 +12180,7 @@ def query.Query.stage
   else ok self
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::publish_partial]:
-    Source: 'certificate/src/query.rs', lines 131:4-163:5 -/
+    Source: 'certificate/src/query.rs', lines 142:4-174:5 -/
 def query.Query.publish_partial
   (self : query.Query) (snapshot : table.TableClaim) : Result query.Query := do
   let input ← gate.Query.input self.protected
@@ -12209,14 +12215,15 @@ def query.Query.publish_partial
           let b1 := core.option.Option.is_some o3
           if b1
           then
+            let tc ← query.without_facts snapshot
             let v ←
-              alloc.vec.Vec.push self.partial
-                ({ entries, table := (some snapshot) } : family.FamilyClaim)
+              alloc.vec.Vec.push self.partial ({ entries, table := (some tc) }
+                : family.FamilyClaim)
             ok { self with «partial» := v, ledger := l }
           else ok { self with ledger := l }
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::check_offer]:
-    Source: 'certificate/src/query.rs', lines 106:4-129:5 -/
+    Source: 'certificate/src/query.rs', lines 111:4-140:5 -/
 def query.Query.check_offer
   (self : query.Query) (slots : Std.Usize) : Result query.Query := do
   if slots = 0#usize
@@ -12244,7 +12251,17 @@ def query.Query.check_offer
         | family.CheckState.Entries _ =>
           ok { self with admission := (some (query.Admission.Exact claim cs)) }
         | family.CheckState.Accepted =>
-          ok { self with family := (some claim), admission := o1 }
+          match claim.table with
+          | none => ok { self with family := (some claim), admission := o1 }
+          | some snapshot =>
+            let tc ← query.without_facts snapshot
+            ok
+              {
+                self
+                  with
+                  family := (some { claim with table := (some tc) }),
+                  admission := o1
+              }
         | family.CheckState.Rejected => ok { self with admission := o1 }
       | query.Admission.Partial snapshot progress =>
         let s ← query.Query.scope { self with admission := o1 }
@@ -12319,7 +12336,7 @@ def query.Query.check_offer
         | table.CheckState.Rejected => ok { self with admission := o1 }
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::service]:
-    Source: 'certificate/src/query.rs', lines 206:4-236:5 -/
+    Source: 'certificate/src/query.rs', lines 217:4-247:5 -/
 def query.Query.service
   (self : query.Query) (work : Std.Usize) (graph_available : Bool) :
   Result (gate.Advance × query.Query)
@@ -12384,7 +12401,7 @@ def query.Query.service
        }, self)
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::record_public]:
-    Source: 'certificate/src/query.rs', lines 194:4-204:5 -/
+    Source: 'certificate/src/query.rs', lines 205:4-215:5 -/
 def query.Query.record_public
   (self : query.Query) (active : Bool) (report : gate.Advance) :
   Result query.Query
@@ -12405,7 +12422,7 @@ def query.Query.record_public
   else ok self
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::advance]:
-    Source: 'certificate/src/query.rs', lines 165:4-192:5
+    Source: 'certificate/src/query.rs', lines 176:4-203:5
     Visibility: public -/
 def query.Query.advance
   (self : query.Query) (work : Std.Usize) (graph_available : Bool)
@@ -12471,7 +12488,7 @@ def query.Query.advance
        }, self4)
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::status]:
-    Source: 'certificate/src/query.rs', lines 238:4-244:5
+    Source: 'certificate/src/query.rs', lines 249:4-255:5
     Visibility: public -/
 def query.Query.status (self : query.Query) : Result gate.Status := do
   let b := core.option.Option.is_some self.exact
@@ -12480,13 +12497,13 @@ def query.Query.status (self : query.Query) : Result gate.Status := do
   else gate.Query.impl.status self.protected
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::published_len]:
-    Source: 'certificate/src/query.rs', lines 246:4-248:5
+    Source: 'certificate/src/query.rs', lines 257:4-259:5
     Visibility: public -/
 def query.Query.published_len (self : query.Query) : Result Std.U128 := do
   publication.Ledger.len self.ledger
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::read_answer]:
-    Source: 'certificate/src/query.rs', lines 250:4-259:5
+    Source: 'certificate/src/query.rs', lines 261:4-270:5
     Visibility: public -/
 def query.Query.read_answer
   (self : query.Query) (index : Std.U128) :
@@ -12505,7 +12522,7 @@ def query.Query.read_answer
     | publication.Slot.Family id => ok (some (query.ExactAnswer.Family id))
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::family_at]:
-    Source: 'certificate/src/query.rs', lines 261:4-277:5 -/
+    Source: 'certificate/src/query.rs', lines 272:4-288:5 -/
 def query.Query.family_at
   (self : query.Query) (id : family.FamilyId) :
   Result (Option (family.FamilyClaim × family.FamilyId))
@@ -12537,7 +12554,7 @@ def query.Query.family_at
                       ok (some (claim, i2))
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::family_node]:
-    Source: 'certificate/src/query.rs', lines 279:4-287:5
+    Source: 'certificate/src/query.rs', lines 290:4-298:5
     Visibility: public -/
 def query.Query.family_node
   (self : query.Query) (id : family.FamilyId) :
@@ -12557,7 +12574,7 @@ def query.Query.family_node
     | some entry => ok (some entry.node)
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::ground_pair]:
-    Source: 'certificate/src/query.rs', lines 289:4-294:5
+    Source: 'certificate/src/query.rs', lines 300:4-305:5
     Visibility: public -/
 def query.Query.ground_pair
   (self : query.Query) (id : family.FamilyId) (index : Std.Usize) :
@@ -12571,7 +12588,7 @@ def query.Query.ground_pair
     family.ground_pair claim «local» index
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::materialize]:
-    Source: 'certificate/src/query.rs', lines 296:4-307:5
+    Source: 'certificate/src/query.rs', lines 307:4-318:5
     Visibility: public -/
 def query.Query.materialize
   (self : query.Query) (id : family.FamilyId) (work : Std.Usize) :
@@ -12596,7 +12613,7 @@ def query.Query.materialize
         family_view.read i claim entry.node
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::contains]:
-    Source: 'certificate/src/query.rs', lines 309:4-320:5
+    Source: 'certificate/src/query.rs', lines 320:4-331:5
     Visibility: public -/
 def query.Query.contains
   (self : query.Query) (id : family.FamilyId)
@@ -12614,7 +12631,7 @@ def query.Query.contains
     family_membership.contains s claim nodes «local» i i1 fuel
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::cardinality]:
-    Source: 'certificate/src/query.rs', lines 322:4-327:5
+    Source: 'certificate/src/query.rs', lines 333:4-338:5
     Visibility: public -/
 def query.Query.cardinality
   (self : query.Query) (id : family.FamilyId) :
@@ -12628,7 +12645,7 @@ def query.Query.cardinality
     family_cardinality.FamilyCount.new claim «local»
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::source_node]:
-    Source: 'certificate/src/query.rs', lines 329:4-331:5
+    Source: 'certificate/src/query.rs', lines 340:4-342:5
     Visibility: public -/
 def query.Query.source_node
   (self : query.Query) (id : Std.Usize) :
@@ -12639,7 +12656,7 @@ def query.Query.source_node
   source_index.node_at s id
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::nodes]:
-    Source: 'certificate/src/query.rs', lines 333:4-335:5
+    Source: 'certificate/src/query.rs', lines 344:4-346:5
     Visibility: public -/
 def query.Query.nodes
   (self : query.Query) : Result (Slice rwlog_term.view.Node) := do

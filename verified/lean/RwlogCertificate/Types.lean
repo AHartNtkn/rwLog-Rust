@@ -1276,7 +1276,7 @@ inductive query.Admission where
 | Partial : table.TableClaim → table.CheckState → query.Admission
 
 /-- [rwlog_certificate::query::Advance]
-    Source: 'certificate/src/query.rs', lines 55:0-60:1
+    Source: 'certificate/src/query.rs', lines 60:0-65:1
     Visibility: public -/
 structure query.Advance where
   report : gate.Advance
@@ -1285,7 +1285,7 @@ structure query.Advance where
   «end» : Std.U128
 
 /-- [rwlog_certificate::query::Query]
-    Source: 'certificate/src/query.rs', lines 62:0-70:1
+    Source: 'certificate/src/query.rs', lines 67:0-75:1
     Visibility: public -/
 structure query.Query where
   «protected» : gate.Query

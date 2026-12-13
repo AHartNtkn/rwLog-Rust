@@ -144,20 +144,20 @@ private def GroundPair (input : machine.Input) (pair : Pair) : Prop :=
   input.term_ground.val[pair.1.val]? = some true ∧
     input.term_ground.val[pair.2.val]? = some true
 
-private theorem fact_ground {scope : ground.Scope} {snapshot : table.TableClaim}
-    (verified : DerivationsAt scope snapshot) (index : Usize) (fact : table.Fact)
-    (found : snapshot.facts.val[index.val]? = some fact) :
+private theorem fact_ground {scope : ground.Scope} {facts : alloc.vec.Vec table.Fact}
+    (verified : TableScan.CheckedFacts scope facts) (index : Usize) (fact : table.Fact)
+    (found : facts.val[index.val]? = some fact) :
     GroundPair scope.input fact.pair := by
   generalize size : index.val = rank
   induction rank using Nat.strong_induction_on generalizing index fact with
   | h rank ih =>
     have fromEarlier {premise : Usize} {child : table.Fact}
-        (earlier : table.earlier snapshot.facts.deref index premise = .ok (some child)) :
+        (earlier : table.earlier facts.deref index premise = .ok (some child)) :
         GroundPair scope.input child.pair := by
       obtain ⟨before, read⟩ := earlier_read earlier
       rw [Runtime.Term.deref_list] at read
       exact ih premise.val (by omega) premise child read rfl
-    have checked := verified.facts index fact found
+    have checked := verified index fact found
     unfold table.derived at checked
     obtain ⟨matched, _, checked⟩ := returnedBind checked
     cases matched
@@ -263,27 +263,28 @@ theorem row_ground {scope : ground.Scope} {snapshot : table.TableClaim} {demand 
     scope.input.term_ground.val[pair.1.val]? = some true ∧
       scope.input.term_ground.val[pair.2.val]? = some true := by
   obtain ⟨row, stored, rfl⟩ := present
-  obtain ⟨fact, placed, _, same⟩ := (verified.rows _ _ selectedHere).2 row stored
-  exact same ▸ fact_ground verified row.fact fact placed
+  obtain ⟨_, facts, checked, proofs⟩ := verified.rows _ _ selectedHere
+  obtain ⟨fact, placed, _, same⟩ := proofs row stored
+  exact same ▸ fact_ground checked row.fact fact placed
 
 private theorem instruction_at {tape : source.SourceTape} {position : Usize} {expr : RawExpr}
     (typed : ExprAt tape position expr) : ∃ instruction, tape.expressions.val[position.val]? = some instruction := by
   cases typed <;> exact ⟨_, by assumption⟩
 
 private theorem fact_sound {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
-    {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym} {key : Nat → GTerm}
-    (sourceAt : SourceAt raw query tape) (verified : DerivationsAt scope snapshot)
+    {scope : ground.Scope} {facts : alloc.vec.Vec table.Fact} {spell : Nat → Sym} {key : Nat → GTerm}
+    (sourceAt : SourceAt raw query tape) (verified : TableScan.CheckedFacts scope facts)
     (groundAt : GroundCertificate.ScopeAt tape scope spell key (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val)
-    (index : Usize) (fact : table.Fact) (found : snapshot.facts.val[index.val]? = some fact)
+    (index : Usize) (fact : table.Fact) (found : facts.val[index.val]? = some fact)
     {expr : RawExpr} (typed : ExprAt tape fact.demand.instruction expr) :
     decode key fact.pair ∈ (sourceProgram raw).pairs (sourceRel expr) := by
   generalize size : index.val = rank
   induction rank using Nat.strong_induction_on generalizing index fact expr with
   | h rank ih =>
-    have checked := verified.facts index fact found
+    have checked := verified index fact found
     have fromEarlier {premise : Usize} {child : table.Fact} {rel : RawExpr}
-        (earlier : table.earlier snapshot.facts.deref index premise = .ok (some child))
+        (earlier : table.earlier facts.deref index premise = .ok (some child))
         (typed : ExprAt tape child.demand.instruction rel) :
         decode key child.pair ∈ (sourceProgram raw).pairs (sourceRel rel) := by
       obtain ⟨before, read⟩ := earlier_read earlier
@@ -593,8 +594,9 @@ theorem lower_restricted_pairs {raw : RawProgram} {query expr : RawExpr} {tape :
   | some rows =>
     rw [pairs, found]
     rintro point ⟨pair, ⟨row, member, rfl⟩, rfl⟩
-    obtain ⟨fact, placed, atDemand, same⟩ := (checked.rows _ _ found).2 row member
-    exact ⟨same ▸ fact_sound sourceAt checked groundAt bodies row.fact fact placed
+    obtain ⟨_, facts, verified, proofs⟩ := checked.rows _ _ found
+    obtain ⟨fact, placed, atDemand, same⟩ := proofs row member
+    exact ⟨same ▸ fact_sound sourceAt verified groundAt bodies row.fact fact placed
       (atDemand.symm ▸ typed), matching_point key (checked.matching _ _ found row member)⟩
 
 /-- A partial table can publish its checked query rows before closure. -/

@@ -769,6 +769,31 @@ def CheckedPrefix (scope : ground.Scope) (claim : family.FamilyClaim) : family.C
   | .Accepted => TableChecked scope claim ∧ EntriesChecked scope claim claim.entries.val.length ∧
       LastRoot scope claim
 
+def eraseFacts (claim : family.FamilyClaim) : family.FamilyClaim :=
+  { claim with table := claim.table.map TableScan.eraseFacts }
+
+private theorem entry_valid_eraseFacts (scope : ground.Scope) (claim : family.FamilyClaim)
+    (index : Usize) (entry : family.ClaimEntry) :
+    family.entry_valid scope (eraseFacts claim) index entry =
+      family.entry_valid scope claim index entry := by
+  obtain ⟨_, table⟩ := claim
+  cases table <;> rfl
+
+theorem accepted_eraseFacts {scope : ground.Scope} {claim : family.FamilyClaim}
+    (accepted : CheckedPrefix scope claim .Accepted) :
+    CheckedPrefix scope (eraseFacts claim) .Accepted := by
+  refine ⟨?_, ?_, accepted.2.2⟩
+  · intro snapshot held
+    cases present : claim.table with
+    | none => simp [eraseFacts, present] at held
+    | some original =>
+      have same : TableScan.eraseFacts original = snapshot := by
+        simpa [eraseFacts, present] using held
+      exact same ▸ (accepted.1 present).eraseFacts
+  · intro index entry inside found
+    rw [entry_valid_eraseFacts]
+    exact accepted.2.1 inside found
+
 theorem checked_table {scope : ground.Scope} {claim : family.FamilyClaim} {snapshot : table.TableClaim}
     (accepted : CheckedPrefix scope claim .Accepted) (held : claim.table = some snapshot) :
     TableScan.Accepted scope snapshot := accepted.1 held

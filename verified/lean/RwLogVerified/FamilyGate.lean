@@ -275,11 +275,24 @@ theorem Finish.preserves {before after : query.Query} {out : query.Advance} {sco
           have verified := FamilyCertificate.check_preserves received.2 checked
           cases progress with
           | Accepted =>
-            obtain rfl := (Result.ok_injective kept).symm
+            have saved : ok { before with family := some (FamilyCertificate.eraseFacts claim), admission := none } =
+                ok after := by
+              cases found : claim.table with
+              | none =>
+                have same : FamilyCertificate.eraseFacts claim = claim := by
+                  obtain ⟨_, table⟩ := claim
+                  change table = none at found
+                  subst table
+                  rfl
+                simpa only [found, same] using kept
+              | some snapshot =>
+                simpa only [found, FamilyCertificate.eraseFacts, TableScan.eraseFacts, query.without_facts,
+                  Option.map, bind_ok] using kept
+            obtain rfl := (Result.ok_injective saved).symm
             refine ⟨rfl, rfl, rfl, ⟨?_, by simp, certified.2.2⟩, by simp [received.1], .unchanged rfl rfl⟩
             intro claim stored
             obtain rfl := Option.some.inj stored
-            exact verified
+            exact FamilyCertificate.accepted_eraseFacts verified
           | Rejected =>
             obtain rfl := (Result.ok_injective kept).symm
             exact ⟨rfl, rfl, rfl, cleared, fun _ same => same, .unchanged rfl rfl⟩

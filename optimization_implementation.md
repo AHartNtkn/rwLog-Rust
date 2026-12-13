@@ -51,6 +51,8 @@ remaining backend capabilities are tracked below.
 - [x] Publish fresh root rows in multiple certified previews while one table
   is still saturating. Resume the same queue and fact indices after each
   preview.
+- [x] Release derivation vectors after exact or partial table admission.
+  Published tables retain the checked rows and demand index.
 - [x] Store and export only reached finite-table demands. Validate their
   order and resolve closure dependencies by binary search in the checker.
 - [x] Carry ground endpoint restrictions on table demands. Start a sequence
