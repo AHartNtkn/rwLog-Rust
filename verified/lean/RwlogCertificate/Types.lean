@@ -823,20 +823,6 @@ inductive family_membership.Step where
   family_membership.Step
 | Value : Bool → family_membership.Step
 
-/-- [rwlog_certificate::span_match::StateTask]
-    Source: 'certificate/src/span_match.rs', lines 261:0-264:1 -/
-@[discriminant isize]
-inductive span_match.StateTask where
-| Argument : family_membership.Port → span_match.StateTask
-| Apply : Std.Usize → span_match.StateTask
-
-/-- [rwlog_certificate::span_match::Binding]
-    Source: 'certificate/src/span_match.rs', lines 44:0-48:1 -/
-structure span_match.Binding where
-  even : Std.Usize
-  odd : Std.Usize
-  value : Option family_membership.Port
-
 /-- [rwlog_certificate::span_match::Comparison]
     Source: 'certificate/src/span_match.rs', lines 111:0-115:1 -/
 @[discriminant isize]
@@ -848,12 +834,33 @@ inductive span_match.Comparison where
   (family_membership.Port × family_membership.Port) →
   span_match.Comparison
 
+/-- [rwlog_certificate::span_match::PatternArena]
+    Source: 'certificate/src/span_match.rs', lines 118:0-121:1 -/
+@[discriminant isize]
+inductive span_match.PatternArena where
+| Source : Slice (Std.U8 × Std.Usize × Std.Usize) → span_match.PatternArena
+| Generated : Slice rwlog_term.view.Node → span_match.PatternArena
+
 /-- [rwlog_certificate::span_match::Task]
     Source: 'certificate/src/span_match.rs', lines 106:0-109:1 -/
 @[discriminant isize]
 inductive span_match.Task where
 | Match : Std.Usize → family_membership.Port → span_match.Task
 | Equal : family_membership.Port → family_membership.Port → span_match.Task
+
+/-- [rwlog_certificate::span_match::Binding]
+    Source: 'certificate/src/span_match.rs', lines 44:0-48:1 -/
+structure span_match.Binding where
+  even : Std.Usize
+  odd : Std.Usize
+  value : Option family_membership.Port
+
+/-- [rwlog_certificate::span_match::StateTask]
+    Source: 'certificate/src/span_match.rs', lines 278:0-281:1 -/
+@[discriminant isize]
+inductive span_match.StateTask where
+| Argument : family_membership.Port → span_match.StateTask
+| Apply : Std.Usize → span_match.StateTask
 
 /-- [rwlog_certificate::readback::Root]
     Source: 'certificate/src/readback.rs', lines 187:0-193:1 -/

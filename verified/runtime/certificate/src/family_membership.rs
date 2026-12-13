@@ -298,7 +298,20 @@ fn step(
             right: b,
             key: Some(key),
         } => return combine(demand, (a, b), (Port::Key(key), Port::Key(key)), false),
-        FamilyNode::Join { key: None, .. } => return None,
+        FamilyNode::Join { key: None, .. } => {
+            let Some(arena) = &claim.arena else {
+                return None;
+            };
+            let Some(row) = arena.row(demand.family) else {
+                return None;
+            };
+            let Some(value) =
+                span_match::contains_generated(input, nodes, arena, row, left, right, fuel)
+            else {
+                return None;
+            };
+            Step::Value(value)
+        }
     };
     Some(next)
 }

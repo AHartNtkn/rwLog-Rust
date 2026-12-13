@@ -1,5 +1,5 @@
 import RwLogVerified.FamilySpanView
-import RwLogVerified.FamilyMembership
+import RwLogVerified.FamilyGate
 
 /-! Borrowed materialization through the extracted public family lookup. -/
 namespace RwLogVerified.FamilyViews
@@ -143,7 +143,7 @@ theorem public_partial_table {state : query.Query} {id work : Usize} {slot : Nat
     ∃ rows : Slice table.Row, state.materialize id work = .ok (some (.Table ⟨rows⟩)) ∧
       TableScan.Sorted rows.val := by
   obtain ⟨snapshot, held, verified, rows, read, _⟩ := checked.table
-  refine ⟨rows, materialize_table available (FamilyMembership.partial_family_at stored positive encoded)
+  refine ⟨rows, materialize_table available (FamilyGate.partial_family_at stored positive encoded)
     (entry := PartialAdmission.rootEntry (FamilyGate.scopeOf state).input.root)
     ?_ rfl held verified ((TableScan.rows_eval _ _).trans (congrArg Result.ok read))⟩
   simp [checked.entries]

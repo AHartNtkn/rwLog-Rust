@@ -3,7 +3,7 @@
 use crate::family_membership::Port;
 use crate::ground::{self, Scope};
 use crate::machine::Input;
-use crate::source::{Instruction, Window};
+use crate::source::{Instruction, TermRecord, Window};
 use crate::source_index;
 use rwlog_graph::lowering::{stack_pop, stack_push, Stack};
 use rwlog_term::{read, Head, Node, View};
@@ -114,6 +114,22 @@ enum Comparison {
     Children((Port, Port), (Port, Port)),
 }
 
+#[derive(Clone, Copy)]
+enum PatternArena<'a> {
+    Source(&'a [TermRecord]),
+    Generated(&'a [Node]),
+}
+
+fn pattern_node(arena: PatternArena<'_>, handle: usize) -> Option<Node> {
+    match arena {
+        PatternArena::Source(terms) => source_index::node_at(terms, handle),
+        PatternArena::Generated(terms) => match terms.get(handle) {
+            Some(&node) => Some(node),
+            None => None,
+        },
+    }
+}
+
 fn compare_heads(left: Port, right: Port, a: Node, b: Node) -> Option<Comparison> {
     match (a, b) {
         (Node::Var(_), _) | (_, Node::Var(_)) => None,
@@ -129,6 +145,7 @@ fn compare_heads(left: Port, right: Port, a: Node, b: Node) -> Option<Comparison
 fn match_ports(
     input: &Input,
     nodes: &[Node],
+    patterns: PatternArena<'_>,
     left: (usize, Port),
     right: (usize, Port),
     bindings: &mut Vec<Binding>,
@@ -146,7 +163,7 @@ fn match_ports(
         }
         match task {
             Task::Match(pattern, value) => {
-                let Some(pattern) = source_index::node_at(&input.terms, pattern) else {
+                let Some(pattern) = pattern_node(patterns, pattern) else {
                     return None;
                 };
                 let Some(actual) = port_node(input, nodes, value) else {
@@ -414,6 +431,7 @@ pub(crate) fn contains(
     match match_ports(
         scope.input,
         nodes,
+        PatternArena::Source(&scope.input.terms),
         (lhs, left),
         (rhs, right),
         &mut bindings,
@@ -422,4 +440,29 @@ pub(crate) fn contains(
         Some(true) => bound_guards(scope, nodes, guards, &mut bindings, fuel),
         other => other,
     }
+}
+
+pub(crate) fn contains_generated(
+    input: &Input,
+    nodes: &[Node],
+    arena: &crate::family_spans::SpanArena,
+    row: crate::machine::Row,
+    left: Port,
+    right: Port,
+    fuel: &mut usize,
+) -> Option<bool> {
+    if row.first_guard != row.end_guard {
+        return None;
+    }
+    let mut bindings = Vec::new();
+    bindings.push(Binding::empty());
+    match_ports(
+        input,
+        nodes,
+        PatternArena::Generated(&arena.nodes),
+        (row.left, left),
+        (row.right, right),
+        &mut bindings,
+        fuel,
+    )
 }

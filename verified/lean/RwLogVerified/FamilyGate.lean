@@ -658,4 +658,37 @@ theorem read_table_pair {state : query.Query} {exact : query.PublishedFamily}
   simp [query.Query.ground_pair, exact_family_at published stored bound, family.ground_pair,
     TableScan.read_vec, entryAt, node, tableAt, TableScan.row_at found read]
 
+/-- A partial family ID addresses its retained slot and the singleton circuit's local root. -/
+theorem partial_family_at {state : query.Query} {id : family.FamilyId} {slot : Nat}
+    {claim : family.FamilyClaim} (stored : state.partial.val[slot]? = some claim)
+    (positive : 0 < state.protected.reference.input.instructions.val.length)
+    (encoded : id.val = (slot + 1) * state.protected.reference.input.instructions.val.length) :
+    state.family_at id = .ok (some (claim, 0#usize)) := by
+  let width := state.protected.reference.input.instructions.len
+  have widthPositive : 0 < width.val := positive
+  have widthNonzero : width.val ≠ 0 := Nat.ne_of_gt widthPositive
+  have widthNotZero : width ≠ 0#usize := by scalar_tac
+  have verified : state.family_at id ⦃ found => found = some (claim, 0#usize) ⦄ := by
+    simp only [query.Query.family_at, gate.Query.input, machine.Reference.impl.input, bind_ok]
+    rw [ite_eq_right widthNotZero]
+    step with Usize.div_spec id (y := width) widthNonzero as ⟨decoded, quotient⟩
+    have slotAt : decoded.val = slot + 1 := by
+      rw [quotient, encoded]
+      exact Nat.mul_div_cancel _ widthPositive
+    have decodedNotZero : decoded ≠ 0#usize := by scalar_tac
+    rw [ite_eq_right decodedNotZero]
+    step with Usize.sub_spec (x := decoded) (y := 1#usize) (by scalar_tac) as ⟨index, shifted⟩
+    have indexAt : index.val = slot := by omega
+    simp only [TableScan.read_vec, bind_ok, indexAt, stored]
+    step with Usize.rem_spec id (y := width) widthNonzero as ⟨localId, remainder⟩
+    have localAt : localId.val = 0 := by rw [remainder, encoded]; exact Nat.mul_mod_left _ _
+    have zero : localId = 0#usize := UScalar.eq_of_val_eq localAt
+    exact congrArg (fun id : Usize => some (claim, id)) zero
+  cases returned : state.family_at id using Result.cases with
+  | ret found =>
+    rw [returned, WP.spec_ok] at verified
+    exact congrArg Result.ok verified
+  | vis effect resume => simp [returned] at verified
+  | div => simp [returned] at verified
+
 end RwLogVerified.FamilyGate

@@ -652,6 +652,35 @@ private theorem compiled_at (ctx : Context) {done : Bool} {compiler : family_spa
     exact empty_arena_at ctx
   | step _ executed ih => exact compiler_step ih executed
 
+/-- Every row retained by the native compiler is exact for its typed entry. -/
+def CompiledRowsAt (tape : source.SourceTape) (M : Interp) (spell : Nat → Sym)
+    (decode : Nat → GTerm) (claim : family.FamilyClaim) : Prop :=
+  ∀ {arena id row entry expr}, claim.arena = some arena → arena.row id = .ok (some row) →
+    claim.entries.val[id.val]? = some entry → SourceCertificate.ExprAt tape entry.instruction expr →
+    ∃ dense, RowSpanAt arena.nodes.deref spell arena.guards.val row dense ∧
+      dense.denAt M = FamilyCertificate.pairs tape M spell decode claim.table claim.entries.val id.val
+
+theorem compiled_rows {started after : query.Query} {credits : Nat} {tape : source.SourceTape}
+    {raw : SourceCertificate.RawProgram} {queryExpr : SourceCertificate.RawExpr}
+    {spell : Nat → Sym} {decode : Nat → GTerm} {claim : family.FamilyClaim}
+    (trace : FamilyGate.Run started credits after)
+    (noFamily : started.family = none) (unpublished : started.exact = none)
+    (noAdmission : started.admission = none) (emptyPartial : started.partial.val = [])
+    (sourceAt : SourceCertificate.SourceAt raw queryExpr tape)
+    (groundAt : GroundCertificate.ScopeAt tape (FamilyGate.scopeOf started) spell decode
+      (DirectReference.sourceProgram raw).sorts)
+    (bodies : tape.bodies.val = (FamilyGate.scopeOf started).input.bodies.val)
+    (stored : after.family = some claim) :
+    CompiledRowsAt tape (DirectReference.sourceProgram raw).sorts.interp spell decode claim := by
+  obtain ⟨_, verified, _, _⟩ := trace.protected_service noFamily unpublished noAdmission emptyPartial
+  obtain ⟨compiler, storedArena, executed⟩ := trace.compiled_family noFamily unpublished noAdmission emptyPartial stored
+  let ctx : Context := ⟨tape, FamilyGate.scopeOf started, claim, raw, queryExpr, spell, decode,
+    sourceAt, groundAt, bodies, verified claim stored⟩
+  have compiled := compiled_at ctx executed.ticks
+  intro arena id row entry expr arenaAt returned found typed
+  obtain rfl := Option.some.inj (arenaAt.symm.trans storedArena)
+  exact compiled.1 (row_value returned) found typed
+
 /-- A generated span observed through the public family view denotes exactly
 the typed source subexpression, including all retained variable constraints. -/
 theorem checked_compiled_span {started after : query.Query} {credits : Nat}

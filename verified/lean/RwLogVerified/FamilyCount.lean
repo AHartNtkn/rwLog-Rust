@@ -246,7 +246,7 @@ theorem public_start_partial {state : query.Query} {tape : source.SourceTape} {S
     (ran : state.cardinality id = .ok (some cursor)) :
     cursor.claim = claim ∧ cursor.root = 0#usize ∧
       Ready (FamilyGate.scopeOf state) tape S.interp spell decode cursor := by
-  refine ready_from_selected (FamilyMembership.partial_family_at stored positive encoded)
+  refine ready_from_selected (FamilyGate.partial_family_at stored positive encoded)
     ⟨groundAt.key_injective, ?_, ?_⟩ ran
   · intro snapshot held
     obtain ⟨_, actual, rowsAt, _, _⟩ := checked.table
