@@ -96,7 +96,9 @@ remaining backend capabilities are tracked below.
   Reject self-disequality even when its variable is absent from both endpoints.
 - [x] Decide residual unary guards whose checked sort column is constant.
   Charge each column entry read against the membership budget.
-- [ ] Solve joint residual constraints on variables left free by both endpoints.
+- [x] Refute conjunctive sort requirements on the same residual argument
+  when no checked automaton state satisfies them together.
+- [ ] Solve residual constraints that relate distinct partially bound terms.
 - [x] Resume cardinality and emptiness observations across budgets on
   published family circuits. Count distinct pairs when checked column
   restrictions justify sums or products, and report unknown otherwise.

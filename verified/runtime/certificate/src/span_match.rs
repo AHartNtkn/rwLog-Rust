@@ -502,6 +502,144 @@ fn bound_guards(
     }
 }
 
+fn sort_requirement(
+    automaton: &Automaton,
+    pattern: PatternArena<'_>,
+    guard: usize,
+) -> Option<(usize, usize)> {
+    let Some(Node::App(function, argument)) = pattern_node(pattern, guard) else {
+        return None;
+    };
+    let Some(Node::Sym(name)) = pattern_node(pattern, function) else {
+        return None;
+    };
+    if !ground::knows_symbol(automaton, name) {
+        return None;
+    }
+    match ground::sort_column(automaton, name) {
+        Some(column) => Some((argument, column)),
+        None => None,
+    }
+}
+
+fn rejected_state(
+    automaton: &Automaton,
+    pattern: PatternArena<'_>,
+    guards: &[usize],
+    window: Window,
+    argument: usize,
+    state: usize,
+    fuel: &mut usize,
+) -> Option<bool> {
+    let mut index = window.first;
+    let mut verdict = Some(false);
+    while index < window.end {
+        if !spend(fuel) {
+            verdict = None;
+            break;
+        }
+        if let Some((guarded, column)) = sort_requirement(automaton, pattern, guards[index]) {
+            if guarded == argument
+                && matches!(ground::column_member(automaton, column, state), Some(false))
+            {
+                verdict = Some(true);
+                break;
+            }
+        }
+        index += 1;
+    }
+    verdict
+}
+
+fn rejected_argument(
+    automaton: &Automaton,
+    pattern: PatternArena<'_>,
+    guards: &[usize],
+    window: Window,
+    argument: usize,
+    column: usize,
+    fuel: &mut usize,
+) -> Option<bool> {
+    let Some(limit) = ground::column_size(automaton, column) else {
+        return None;
+    };
+    let mut state = 0;
+    let mut verdict = Some(true);
+    while state < limit {
+        if !spend(fuel) {
+            verdict = None;
+            break;
+        }
+        match rejected_state(automaton, pattern, guards, window, argument, state, fuel) {
+            Some(true) => state += 1,
+            other => {
+                verdict = other;
+                break;
+            }
+        }
+    }
+    verdict
+}
+
+/// A shared residual term must have one state that satisfies all of its sorts.
+fn contradictory_sorts(
+    automaton: &Automaton,
+    pattern: PatternArena<'_>,
+    guards: &[usize],
+    window: Window,
+    fuel: &mut usize,
+) -> Option<()> {
+    if window.first > window.end || window.end > guards.len() {
+        return None;
+    }
+    let mut index = window.first;
+    let mut contradiction = None;
+    while index < window.end {
+        if !spend(fuel) {
+            break;
+        }
+        if let Some((argument, column)) = sort_requirement(automaton, pattern, guards[index]) {
+            match rejected_argument(automaton, pattern, guards, window, argument, column, fuel) {
+                Some(true) => {
+                    contradiction = Some(());
+                    break;
+                }
+                Some(false) => (),
+                None => break,
+            }
+        }
+        index += 1;
+    }
+    contradiction
+}
+
+fn observe_guards(
+    scope: Scope<'_>,
+    nodes: &[Node],
+    pattern: PatternArena<'_>,
+    guards: &[usize],
+    window: Window,
+    bindings: &mut Vec<Binding>,
+    fuel: &mut usize,
+) -> Option<bool> {
+    match bound_guards(
+        scope.input,
+        scope.automaton,
+        nodes,
+        pattern,
+        guards,
+        window,
+        bindings,
+        fuel,
+    ) {
+        Some(answer) => Some(answer),
+        None => match contradictory_sorts(scope.automaton, pattern, guards, window, fuel) {
+            Some(()) => Some(false),
+            None => None,
+        },
+    }
+}
+
 fn source_guards(
     scope: Scope<'_>,
     nodes: &[Node],
@@ -511,9 +649,8 @@ fn source_guards(
 ) -> Option<bool> {
     match ground::guards_hold(scope, window) {
         Some(result) => Some(result),
-        None => bound_guards(
-            scope.input,
-            scope.automaton,
+        None => observe_guards(
+            scope,
             nodes,
             PatternArena::Source(&scope.input.terms),
             &scope.input.guards,
@@ -579,9 +716,8 @@ pub(crate) fn contains_generated(
         &mut bindings,
         fuel,
     ) {
-        Some(true) => bound_guards(
-            scope.input,
-            scope.automaton,
+        Some(true) => observe_guards(
+            scope,
             nodes,
             pattern,
             guards,

@@ -1053,19 +1053,19 @@ inductive family_membership.Resolution where
 | Absent : family_membership.Resolution
 | Interned : Std.Usize → family_membership.Resolution
 
-/-- [rwlog_certificate::span_match::GuardPort]
-    Source: 'certificate/src/span_match.rs', lines 221:0-224:1 -/
-@[discriminant isize]
-inductive span_match.GuardPort where
-| Pattern : Std.Usize → span_match.GuardPort
-| Bound : family_membership.Port → span_match.GuardPort
-
 /-- [rwlog_certificate::span_match::PatternArena]
     Source: 'certificate/src/span_match.rs', lines 118:0-121:1 -/
 @[discriminant isize]
 inductive span_match.PatternArena where
 | Source : Slice (Std.U8 × Std.Usize × Std.Usize) → span_match.PatternArena
 | Generated : Slice rwlog_term.view.Node → span_match.PatternArena
+
+/-- [rwlog_certificate::span_match::GuardPort]
+    Source: 'certificate/src/span_match.rs', lines 221:0-224:1 -/
+@[discriminant isize]
+inductive span_match.GuardPort where
+| Pattern : Std.Usize → span_match.GuardPort
+| Bound : family_membership.Port → span_match.GuardPort
 
 /-- [rwlog_certificate::span_match::StateTask]
     Source: 'certificate/src/span_match.rs', lines 327:0-330:1 -/

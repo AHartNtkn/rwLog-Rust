@@ -261,6 +261,13 @@ pub(crate) fn column_member(automaton: &Automaton, column: usize, state: usize) 
     }
 }
 
+pub(crate) fn column_size(automaton: &Automaton, column: usize) -> Option<usize> {
+    match automaton.members.get(column) {
+        Some(members) => Some(members.len()),
+        None => None,
+    }
+}
+
 /// Decide a guard independent of its argument when every state agrees.
 pub(crate) fn uniform_member(
     automaton: &Automaton,

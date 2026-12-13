@@ -969,7 +969,7 @@ private theorem guards_loop_exact {pattern tape scope nodes spell key S σ env s
         exact ⟨Nat.le_refl _, trivial⟩
 
 /-- A guard window respects its budget even if it cannot reach a decision. -/
-theorem window_observation {pattern tape scope nodes spell key S σ env handles}
+private theorem bound_window_observation {pattern tape scope nodes spell key S σ env handles}
     {bindings after : Vec Binding} {fuel remaining : Usize} {result : Option Bool}
     {guards : List Pat} {window : source.Window}
     (known : GroundCertificate.ScopeAt tape scope spell key S)
@@ -1008,6 +1008,367 @@ theorem window_observation {pattern tape scope nodes spell key S σ env handles}
       intro pat read
       exact permitted pat (List.mem_of_getElem? read)
 
+private abbrev ScanCursor := Usize × Usize
+
+private def ScanAt {α : Type} (meaning : Usize → Option α → Prop)
+    (start : ScanCursor) (answer : Option α × Usize) : Prop :=
+  answer.2.val ≤ start.1.val ∧ meaning start.2 answer.1
+
+private def ScanStep {α : Type} (valid : Usize → Prop) (meaning : Usize → Option α → Prop)
+    (start : ScanCursor) : ControlFlow ScanCursor (Option α × Usize) → Prop
+  | .done answer => ScanAt meaning start answer
+  | .cont next =>
+    next.1.val < start.1.val ∧ valid next.2 ∧ ∀ answer, ScanAt meaning next answer → ScanAt meaning start answer
+
+private theorem metered_scan {α : Type} {body : ScanCursor → Result (ControlFlow ScanCursor (Option α × Usize))}
+    {valid : Usize → Prop} {meaning : Usize → Option α → Prop}
+    (progress : ∀ current, valid current.2 → ∀ event, body current = .ok event → ScanStep valid meaning current event)
+    {start : ScanCursor} {answer : Option α × Usize} (eligible : valid start.2)
+    (ran : loop body start = .ok answer) : ScanAt meaning start answer := by
+  generalize rank : start.1.val = credits
+  induction credits using Nat.strong_induction_on generalizing start with
+  | h credits ih =>
+    rw [loop.eq_1] at ran
+    obtain ⟨event, stepped, rest⟩ := returnedBind ran
+    have checked := progress start eligible event stepped
+    cases event with
+    | done value =>
+      obtain rfl := (Result.ok_injective rest).symm
+      exact checked
+    | cont next =>
+      exact checked.2.2 answer (ih next.1.val (rank ▸ checked.1) checked.2.1 rest rfl)
+
+private theorem stop_scan {α : Type} {valid : Usize → Prop} {meaning : Usize → Option α → Prop}
+    {start : ScanCursor} {event : ControlFlow ScanCursor (Option α × Usize)}
+    {result : Option α} {left : Usize}
+    (spent : left.val ≤ start.1.val) (proved : meaning start.2 result)
+    (ran : ok (done (result, left)) = .ok event) :
+    ScanStep valid meaning start event := by
+  obtain rfl := (Result.ok_injective ran).symm
+  exact ⟨spent, proved⟩
+
+private theorem next_scan {α : Type} {valid : Usize → Prop} {meaning : Usize → Option α → Prop}
+    {start : ScanCursor} {event : ControlFlow ScanCursor (Option α × Usize)} {left : Usize}
+    (spent : left.val < start.1.val)
+    (validNext : ∀ i, i.val = start.2.val + 1 → valid i)
+    (prior : ∀ i, i.val = start.2.val + 1 → ∀ answer, meaning i answer → meaning start.2 answer)
+    (ran : (do let i ← start.2 + 1#usize; ok (cont (left, i))) = .ok event) :
+    ScanStep valid meaning start event := by
+  obtain ⟨i, added, done⟩ := returnedBind ran
+  obtain rfl := (Result.ok_injective done).symm
+  have advanced := UScalar.add_equiv start.2 1#usize
+  rw [added] at advanced
+  exact ⟨spent, validNext i advanced.2.1,
+    fun answer checked => ⟨checked.1.trans spent.le, prior i advanced.2.1 answer.1 checked.2⟩⟩
+
+private theorem window_pattern {pattern tape spell handles window guards} {i id : Usize}
+    (typed : WindowAt pattern tape spell handles window guards)
+    (fromStart : window.first.val ≤ i.val) (within : i.val < window.end.val)
+    (read : Slice.index_usize handles i = .ok id) :
+    ∃ pat ∈ guards, PatternAt tape spell pattern id pat := by
+  let offset := i.val - window.first.val
+  have sum : window.first.val + offset = i.val := by omega
+  have count := typed.count
+  have inside : offset < guards.length := by omega
+  have stored : guards[offset]? = some guards[offset] := List.getElem?_eq_getElem inside
+  obtain ⟨handle, found, shape⟩ := typed.read offset guards[offset] stored
+  rw [sum, TableScan.row_read read] at found
+  obtain rfl := (Option.some.inj found).symm
+  exact ⟨_, List.mem_of_getElem? stored, shape⟩
+
+private theorem sort_requirement_at {pattern tape scope spell key S stateAt handle pat argument column}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (model : GroundAutomaton.ModelAt tape scope.automaton spell S stateAt)
+    (typed : PatternAt tape spell pattern handle pat)
+    (ran : span_match.sort_requirement scope.automaton pattern handle = .ok (some (argument, column))) :
+    ∃ (code : Usize) (label : Sym) (arg : Pat), PatternAt tape spell pattern argument arg ∧
+      tape.symbols.val[code.val]? = some label ∧
+      ground.sort_column scope.automaton code = .ok (some column) ∧
+      pat = (Term.sym label).app arg := by
+  obtain ⟨_, root, shape⟩ := SpanEndpoints.pattern_head known typed
+  simp only [span_match.sort_requirement, root, bind_ok] at ran
+  cases shape with
+  | var _ | sym _ => simp at ran
+  | app lhs rhs =>
+    obtain ⟨_, named, nameAt⟩ := SpanEndpoints.pattern_head known lhs
+    simp only [named, bind_ok] at ran
+    cases nameAt with
+    | var _ | app _ _ => simp at ran
+    | sym code =>
+      obtain ⟨seen, knownName, read⟩ := returnedBind ran
+      cases seen with
+      | false => simp at read
+      | true =>
+        obtain ⟨selected, readColumn, done⟩ := returnedBind read
+        cases selected with
+        | none => simp at done
+        | some selected =>
+          obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (Result.ok_injective done))
+          obtain ⟨label, spelling⟩ := model.known_symbol knownName
+          exact ⟨code, label, _, rhs, spelling, readColumn, by rw [known.spells code label spelling]⟩
+
+private theorem column_limit {automaton : ground.Automaton} {column state limit : Usize} {answer : Bool}
+    (sized : ground.column_size automaton column = .ok (some limit))
+    (read : ground.column_member automaton column state = .ok (some answer)) :
+    state.val < limit.val := by
+  simp only [ground.column_size, ground.column_member, TableScan.read_vec, bind_ok] at sized read
+  cases atColumn : automaton.members.val[column.val]? with
+  | none => simp [atColumn] at sized
+  | some bits =>
+    simp only [atColumn] at sized
+    obtain rfl := (Option.some.inj (Result.ok_injective sized)).symm
+    simp only [atColumn] at read
+    cases bitAt : bits.val[state.val]? with
+    | none => simp [bitAt] at read
+    | some bit => exact (List.getElem?_eq_some_iff.mp bitAt).choose
+
+private theorem blocked_guard {pattern tape scope spell key S σ stateAt handles window guards}
+    {argument state index handle column : Usize} {arg : Pat}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (model : GroundAutomaton.ModelAt tape scope.automaton spell S stateAt)
+    (typed : WindowAt pattern tape spell handles window guards)
+    (argAt : PatternAt tape spell pattern argument arg) (stateAtArg : stateAt state (arg.bind σ))
+    (fromStart : window.first.val ≤ index.val) (within : index.val < window.end.val)
+    (read : Slice.index_usize handles index = .ok handle)
+    (recognized : span_match.sort_requirement scope.automaton pattern handle = .ok (some (argument, column)))
+    (refuted : ground.column_member scope.automaton column state = .ok (some false)) :
+    ¬ ∀ guard ∈ guards, guard.bind σ ∈ S.interp := by
+  obtain ⟨pat, member, shape⟩ := window_pattern typed fromStart within read
+  obtain ⟨code, label, other, typedArg, spelling, selected, rfl⟩ :=
+    sort_requirement_at known model shape recognized
+  have same := PatternAt.functional typedArg argAt
+  subst other
+  intro holds
+  have accepted := holds _ member
+  have listed : S.Mem label (arg.bind σ) := by
+    simpa only [Term.bind, Sorts.sort_mem_interp] using accepted
+  exact Bool.false_ne_true ((model.column spelling selected stateAtArg refuted).mpr listed)
+
+private theorem rejected_state_exact {pattern tape scope spell key S σ stateAt handles window guards}
+    {argument state fuel remaining : Usize} {arg : Pat} {out : Option Bool}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (model : GroundAutomaton.ModelAt tape scope.automaton spell S stateAt)
+    (typed : WindowAt pattern tape spell handles window guards)
+    (argAt : PatternAt tape spell pattern argument arg)
+    (ran : span_match.rejected_state scope.automaton pattern handles window argument state fuel =
+      .ok (out, remaining)) :
+    remaining.val ≤ fuel.val ∧ (out = some true → stateAt state (arg.bind σ) →
+      ¬ ∀ guard ∈ guards, guard.bind σ ∈ S.interp) := by
+  let valid (i : Usize) := window.first.val ≤ i.val
+  let meaning (_ : Usize) (verdict : Option Bool) :=
+    verdict = some true → stateAt state (arg.bind σ) →
+      ¬ ∀ guard ∈ guards, guard.bind σ ∈ S.interp
+  unfold span_match.rejected_state span_match.rejected_state_loop at ran
+  suffices checked : ScanAt meaning (fuel, window.first) (out, remaining) from checked
+  refine metered_scan (valid := valid) ?_ le_rfl ran
+  rintro ⟨start, i⟩ fromStart event executed
+  change window.first.val ≤ i.val at fromStart
+  simp only [span_match.rejected_state_loop.body] at executed
+  split at executed
+  · rename_i inWindow
+    obtain ⟨⟨paid, balance⟩, spent, working⟩ := returnedBind executed
+    have used := spend_exact spent
+    cases paid with
+    | false => exact stop_scan used.1 (by simp [meaning]) working
+    | true =>
+      obtain ⟨handle, read, working⟩ := returnedBind working
+      obtain ⟨requirement, recognized, working⟩ := returnedBind working
+      have advance (step : (do let j ← i + 1#usize; ok (cont (balance, j))) = .ok event) :
+          ScanStep valid meaning (start, i) event := by
+        refine next_scan (used.2 rfl) ?_ (fun _ _ _ later => later) step
+        intro j added
+        change j.val = i.val + 1 at added
+        exact fromStart.trans (by omega)
+      cases requirement with
+      | none => exact advance working
+      | some required =>
+        obtain ⟨guarded, column⟩ := required
+        by_cases same : guarded = argument
+        · simp [same] at working
+          subst guarded
+          obtain ⟨bit, checked, working⟩ := returnedBind working
+          cases bit with
+          | none =>
+            conv at working => lhs; simp [bind_ok]
+            exact advance working
+          | some bit =>
+            cases bit with
+            | true =>
+              conv at working => lhs; simp [bind_ok]
+              exact advance working
+            | false =>
+              conv at working => lhs; simp [bind_ok]
+              refine stop_scan used.1 ?_ working
+              intro _ stateAtArg
+              exact blocked_guard known model typed argAt stateAtArg fromStart inWindow read recognized checked
+        · simp [same] at working
+          exact advance working
+  · exact stop_scan le_rfl (by simp [meaning]) executed
+
+private theorem rejected_argument_scan {pattern tape scope spell key S σ stateAt handles window guards}
+    {argument actual limit fuel remaining : Usize} {arg : Pat} {out : Option Bool}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (model : GroundAutomaton.ModelAt tape scope.automaton spell S stateAt)
+    (typed : WindowAt pattern tape spell handles window guards)
+    (argAt : PatternAt tape spell pattern argument arg) (typedState : stateAt actual (arg.bind σ))
+    (inside : actual.val < limit.val)
+    (ran : span_match.rejected_argument_loop scope.automaton pattern handles window argument fuel limit 0#usize =
+      .ok (out, remaining)) :
+    remaining.val ≤ fuel.val ∧ (out = some true → ¬ ∀ guard ∈ guards, guard.bind σ ∈ S.interp) := by
+  let meaning (state : Usize) (verdict : Option Bool) :=
+    state.val ≤ actual.val → verdict = some true → ¬ ∀ guard ∈ guards, guard.bind σ ∈ S.interp
+  unfold span_match.rejected_argument_loop at ran
+  suffices checked : ScanAt meaning (fuel, 0#usize) (out, remaining) from
+    ⟨checked.1, checked.2 (Nat.zero_le _)⟩
+  refine metered_scan (valid := fun _ => True) ?_ trivial ran
+  rintro ⟨start, state⟩ _ event executed
+  simp only [span_match.rejected_argument_loop.body] at executed
+  split at executed
+  · obtain ⟨⟨paid, balance⟩, spent, working⟩ := returnedBind executed
+    have used := spend_exact spent
+    cases paid with
+    | false => exact stop_scan used.1 (by simp [meaning]) working
+    | true =>
+      obtain ⟨⟨verdict, left⟩, tested, working⟩ := returnedBind working
+      obtain ⟨spentHere, rulesOut⟩ := rejected_state_exact (σ := σ) known model typed argAt tested
+      have budget := spentHere.trans_lt (used.2 rfl)
+      cases verdict with
+      | none => exact stop_scan budget.le (by simp [meaning]) working
+      | some verdict =>
+        cases verdict with
+        | false => exact stop_scan budget.le (by simp [meaning]) working
+        | true =>
+          refine next_scan budget (by intros; trivial) ?_ working
+          intro j added verdict later fromStart answer
+          change j.val = state.val + 1 at added
+          change state.val ≤ actual.val at fromStart
+          by_cases comparable : state.val = actual.val
+          · have same : state = actual := UScalar.eq_of_val_eq comparable
+            exact rulesOut rfl (by rwa [same])
+          · exact later (by omega) answer
+  · rename_i exhausted
+    have past : ¬ state.val < limit.val := exhausted
+    refine stop_scan le_rfl ?_ executed
+    intro before
+    change state.val ≤ actual.val at before
+    omega
+
+private theorem rejected_argument_exact {pattern tape scope spell key S σ stateAt handles window guards}
+    {argument column fuel remaining : Usize} {pat : Pat} {out : Option Bool}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (model : GroundAutomaton.ModelAt tape scope.automaton spell S stateAt)
+    (typed : WindowAt pattern tape spell handles window guards)
+    (recognized : ∃ (code : Usize) (label : Sym) (arg : Pat), PatternAt tape spell pattern argument arg ∧
+      tape.symbols.val[code.val]? = some label ∧
+      ground.sort_column scope.automaton code = .ok (some column) ∧
+      pat = (Term.sym label).app arg)
+    (ran : span_match.rejected_argument scope.automaton pattern handles window argument column fuel =
+      .ok (out, remaining)) :
+    remaining.val ≤ fuel.val ∧ (out = some true → ¬ ∀ guard ∈ guards, guard.bind σ ∈ S.interp) := by
+  unfold span_match.rejected_argument at ran
+  obtain ⟨sized, measured, working⟩ := returnedBind ran
+  cases sized with
+  | none =>
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective working)
+    simp
+  | some limit =>
+    obtain ⟨code, label, arg, argAt, named, columnAt, _⟩ := recognized
+    obtain ⟨actual, _, typedState, read⟩ := model.column_total named columnAt (arg.bind σ)
+    exact rejected_argument_scan known model typed argAt typedState (column_limit measured read) working
+
+private theorem contradictory_sorts_exact {pattern tape scope spell key S σ stateAt handles window guards}
+    {fuel remaining : Usize} {out : Option Unit}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (model : GroundAutomaton.ModelAt tape scope.automaton spell S stateAt)
+    (typed : WindowAt pattern tape spell handles window guards)
+    (ran : span_match.contradictory_sorts scope.automaton pattern handles window fuel = .ok (out, remaining)) :
+    remaining.val ≤ fuel.val ∧ (out = some () → ¬ ∀ guard ∈ guards, guard.bind σ ∈ S.interp) := by
+  let valid (i : Usize) := window.first.val ≤ i.val
+  let meaning (_ : Usize) (verdict : Option Unit) :=
+    verdict = some () → ¬ ∀ guard ∈ guards, guard.bind σ ∈ S.interp
+  have count := typed.count
+  have ordered : window.first.val ≤ window.end.val := by omega
+  unfold span_match.contradictory_sorts at ran
+  rw [ite_eq_right (show ¬ window.end < window.first from Nat.not_lt_of_ge ordered)] at ran
+  rw [ite_eq_right (show ¬ handles.len < window.end from Nat.not_lt_of_ge typed.bound)] at ran
+  unfold span_match.contradictory_sorts_loop at ran
+  suffices checked : ScanAt meaning (fuel, window.first) (out, remaining) from checked
+  refine metered_scan (valid := valid) ?_ le_rfl ran
+  rintro ⟨start, i⟩ fromStart event executed
+  change window.first.val ≤ i.val at fromStart
+  simp only [span_match.contradictory_sorts_loop.body] at executed
+  split at executed
+  · rename_i inWindow
+    obtain ⟨⟨paid, balance⟩, spent, working⟩ := returnedBind executed
+    have used := spend_exact spent
+    cases paid with
+    | false => exact stop_scan used.1 (by simp [meaning]) working
+    | true =>
+      obtain ⟨handle, read, working⟩ := returnedBind working
+      obtain ⟨requirement, recognized, working⟩ := returnedBind working
+      have advance {left : Usize} (spent : left.val < start.val)
+          (step : (do let j ← i + 1#usize; ok (cont (left, j))) = .ok event) :
+          ScanStep valid meaning (start, i) event := by
+        refine next_scan spent ?_ (fun _ _ _ later => later) step
+        intro j added
+        change j.val = i.val + 1 at added
+        exact fromStart.trans (by omega)
+      cases requirement with
+      | none => exact advance (used.2 rfl) working
+      | some requirement =>
+        obtain ⟨argument, column⟩ := requirement
+        obtain ⟨⟨verdict, left⟩, tested, working⟩ := returnedBind working
+        obtain ⟨_, _, guardAt⟩ := window_pattern typed fromStart inWindow read
+        obtain ⟨spentHere, refuted⟩ := rejected_argument_exact (σ := σ) known model typed
+          (sort_requirement_at known model guardAt recognized) tested
+        have strict := spentHere.trans_lt (used.2 rfl)
+        cases verdict with
+        | none => exact stop_scan strict.le (by simp [meaning]) working
+        | some verdict =>
+          cases verdict with
+          | false => exact advance strict working
+          | true =>
+            refine stop_scan strict.le ?_ working
+            intro _
+            exact refuted rfl
+  · exact stop_scan le_rfl (by simp [meaning]) executed
+
+/-- The native observation respects its budget and every verdict is exact. -/
+theorem window_observation {pattern tape scope nodes spell key S σ env handles}
+    {bindings after : Vec Binding} {fuel remaining : Usize} {result : Option Bool}
+    {guards : List Pat} {window : source.Window}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (automaton : GroundAutomaton.AutomatonAt tape scope.automaton spell S)
+    (typed : WindowAt pattern tape spell handles window guards)
+    (bound : SpanBindings.At bindings env)
+    (realizes : Realizes scope nodes spell key env σ)
+    (ran : span_match.observe_guards scope nodes pattern handles window bindings fuel =
+      .ok (result, after, remaining)) :
+    remaining.val ≤ fuel.val ∧
+      ∀ out, result = some out → (out = true ↔ ∀ c ∈ guards, c.bind σ ∈ S.interp) := by
+  unfold span_match.observe_guards at ran
+  obtain ⟨⟨verdict, next, balance⟩, tested, working⟩ := returnedBind ran
+  have prior := bound_window_observation known automaton typed bound realizes tested
+  cases verdict with
+  | some answer =>
+    obtain ⟨rfl, _, rfl⟩ := Prod.mk.inj (Result.ok_injective working)
+    exact prior
+  | none =>
+    obtain ⟨⟨contradiction, left⟩, refuted, finished⟩ := returnedBind working
+    obtain ⟨stateAt, model⟩ := automaton
+    have checked := contradictory_sorts_exact (σ := σ) known model typed refuted
+    cases contradiction with
+    | none =>
+      obtain ⟨rfl, _, rfl⟩ := Prod.mk.inj (Result.ok_injective finished)
+      exact ⟨checked.1.trans prior.1, by simp⟩
+    | some witness =>
+      cases witness
+      obtain ⟨rfl, _, rfl⟩ := Prod.mk.inj (Result.ok_injective finished)
+      refine ⟨checked.1.trans prior.1, ?_⟩
+      intro answer returned
+      obtain rfl := (Option.some.inj returned).symm
+      simp [checked.2 rfl]
+
 /-- A returned Boolean is exact for every assignment extending the bindings. -/
 theorem window_exact {pattern tape scope nodes spell key S σ env handles}
     {bindings after : Vec Binding} {fuel remaining : Usize} {out : Bool}
@@ -1017,7 +1378,7 @@ theorem window_exact {pattern tape scope nodes spell key S σ env handles}
     (typed : WindowAt pattern tape spell handles window guards)
     (bound : SpanBindings.At bindings env)
     (realizes : Realizes scope nodes spell key env σ)
-    (ran : span_match.bound_guards scope.input scope.automaton nodes pattern handles window bindings fuel =
+    (ran : span_match.observe_guards scope nodes pattern handles window bindings fuel =
       .ok (some out, after, remaining)) :
     remaining.val ≤ fuel.val ∧ (out = true ↔ ∀ c ∈ guards, c.bind σ ∈ S.interp) := by
   obtain ⟨budget, decided⟩ := window_observation known automaton typed bound realizes ran
