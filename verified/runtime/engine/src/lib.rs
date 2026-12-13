@@ -13,7 +13,8 @@ pub use validation::{ValidationBudget, ValidationError};
 use rwlog_certificate::answer::SpanReadout;
 use rwlog_certificate::gate::{AdmittedSource, Status};
 use rwlog_driver::Cursor;
-use rwlog_relational::demand::Execution;
+mod ports;
+use ports::Execution;
 
 struct PlanTape(AdmittedSource);
 
@@ -24,6 +25,13 @@ impl rwlog_relational::planner::Source for PlanTape {
 }
 
 impl rwlog_relational::demand::Patterns for PlanTape {
+    fn terms(&self) -> &[rwlog_family::Record] {
+        &self.0.scope().input.terms
+    }
+    fn guards(&self) -> &[usize] {
+        &self.0.scope().input.guards
+    }
+
     fn inhabited(&self, origin: usize) -> Option<bool> {
         use rwlog_certificate::ground::{seed, Seed};
         match seed(self.0.scope(), origin) {

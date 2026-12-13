@@ -1,25 +1,29 @@
-//! Demand-driven finite factors for the scoped planner. A region is solved
+//! Demand-driven finite and symbolic factors for the scoped planner. A region is solved
 //! once per checked query. A parent consumes projected rows through its own
 //! port map. Unsupported obligations never become proofs of emptiness.
 
 use crate::index::{Index, Radix};
 use crate::join::{self, Join};
 use crate::planner::{Planner, Predicate, Region, Source};
+use crate::product::{Alternative, Candidate, Layout, Product, Record, Span, Union};
 use crate::trie::Trie;
 
 /// The protected unit already classifies a pattern in its fixed sort scope.
 /// None leaves the factor open, false denotes the empty relation.
 pub trait Patterns {
     fn inhabited(&self, origin: usize) -> Option<bool>;
+    fn terms(&self) -> &[Record];
+    fn guards(&self) -> &[usize];
 }
 
-struct Rows {
+pub(crate) struct AnswerFamily {
     key: Trie,
     seen: Radix,
-    delta: Vec<Vec<usize>>,
+    pub(crate) delta: Vec<Vec<usize>>,
+    pub(crate) spans: Vec<Span>,
 }
 
-impl Rows {
+impl AnswerFamily {
     fn new() -> Self {
         let mut key = Trie::new();
         key.root();
@@ -27,6 +31,7 @@ impl Rows {
             key,
             seen: Radix::new(),
             delta: Vec::new(),
+            spans: Vec::new(),
         }
     }
 
@@ -69,6 +74,7 @@ struct Input {
     order: Vec<usize>,
     pending: Vec<Edge>,
     offset: usize,
+    alternatives: Union,
 }
 
 impl Input {
@@ -79,6 +85,7 @@ impl Input {
             order: Vec::new(),
             pending: Vec::new(),
             offset: 0,
+            alternatives: Union::new(),
         }
     }
 
@@ -91,13 +98,31 @@ impl Input {
         }
     }
 
+    fn remember(&mut self, terms: &[usize], first: usize, end: usize) {
+        self.alternatives
+            .items
+            .push(Alternative::Source(terms[0], terms[1], first, end));
+    }
+
     fn include<P: Patterns>(&mut self, patterns: &P, predicate: &Predicate) -> bool {
         match predicate {
             Predicate::Empty => (),
-            Predicate::Pattern { origin, terms, .. } => match patterns.inhabited(*origin) {
-                Some(true) => self.feed(terms),
+            Predicate::Pattern {
+                origin,
+                terms,
+                first_guard,
+                end_guard,
+            } => match patterns.inhabited(*origin) {
+                Some(true) => {
+                    self.feed(terms);
+                    self.remember(terms, *first_guard, *end_guard);
+                }
                 Some(false) => (),
-                None => return false,
+                None => {
+                    self.remember(terms, *first_guard, *end_guard);
+                    self.alternatives.symbolic = true;
+                    return false;
+                }
             },
             Predicate::Choice(ids) => {
                 let mut i = ids.len();
@@ -118,7 +143,9 @@ impl Input {
     }
 }
 
-struct Task {
+struct Task<F> {
+    layout: Layout,
+    candidate: Option<Candidate<F>>,
     region: usize,
     factor: usize,
     input: Input,
@@ -134,20 +161,20 @@ enum State {
     Unsupported,
 }
 
-struct Table {
+pub(crate) struct Table {
     state: State,
-    rows: Rows,
+    pub(crate) family: AnswerFamily,
 }
 
-pub struct Execution {
+pub struct Execution<F> {
     plan: Planner,
     table_at: Radix,
     tables: Vec<Table>,
-    stack: Vec<Option<Task>>,
+    stack: Vec<Option<Task<F>>>,
     height: usize,
 }
 
-impl Execution {
+impl<F> Execution<F> {
     pub fn new(root: usize) -> Self {
         Self {
             plan: Planner::new(root),
@@ -166,9 +193,11 @@ impl Execution {
         self.table_at.insert(region, self.tables.len());
         self.tables.push(Table {
             state: State::Active,
-            rows: Rows::new(),
+            family: AnswerFamily::new(),
         });
         let task = Some(Task {
+            layout: Layout::new(),
+            candidate: None,
             region,
             factor: 0,
             input: Input::new(),
@@ -206,7 +235,10 @@ impl Execution {
         true
     }
 
-    fn tick<P: Patterns>(&mut self, patterns: &P) -> (bool, bool) {
+    fn tick<P: Patterns>(&mut self, patterns: &P) -> (bool, bool)
+    where
+        F: Product<P>,
+    {
         if self.height == 0 {
             self.demand(0);
             return (false, false);
@@ -227,7 +259,7 @@ impl Execution {
             };
             if Self::inline(edge, child) {
                 task.input.pending.resize(count - 1, edge);
-                task.supported &= task.input.include(patterns, &child.factors[0].predicate);
+                task.input.include(patterns, &child.factors[0].predicate);
                 return (false, false);
             }
             let Some(index) = self.table_at.get(id) else {
@@ -238,8 +270,24 @@ impl Execution {
             match table.state {
                 State::Active | State::Unsupported => task.supported = false,
                 State::Sealed => {
-                    if task.input.offset < table.rows.delta.len() {
-                        task.input.feed(&table.rows.delta[task.input.offset]);
+                    let offset = task.input.offset;
+                    let family = &table.family;
+                    if offset < family.delta.len() {
+                        task.input.feed(&family.delta[offset]);
+                        task.input
+                            .alternatives
+                            .items
+                            .push(Alternative::Finite(index, offset));
+                        task.input.offset += 1;
+                        return (false, false);
+                    }
+                    let span = offset - family.delta.len();
+                    if span < family.spans.len() {
+                        task.input
+                            .alternatives
+                            .items
+                            .push(Alternative::Scoped(index, span));
+                        task.input.alternatives.symbolic = true;
                         task.input.offset += 1;
                         return (false, false);
                     }
@@ -249,12 +297,17 @@ impl Execution {
             task.input.pending.resize(count - 1, edge);
             return (false, false);
         }
+        if task.layout.unions.len() < task.factor {
+            let union = std::mem::replace(&mut task.input.alternatives, Union::new());
+            task.layout.mixed |= union.symbolic;
+            task.layout.unions.push(union);
+        }
         if task.factor < region.factors.len() {
             let factor = &region.factors[task.factor];
             task.input.order = column_order(&factor.arguments);
             task.input.root = task.input.arena.root();
             task.join.add_factor(task.input.root);
-            task.supported &= task.input.include(patterns, &factor.predicate);
+            task.input.include(patterns, &factor.predicate);
             task.factor += 1;
             return (false, false);
         }
@@ -262,12 +315,40 @@ impl Execution {
             return (false, false);
         };
         if task.supported {
-            match task.join.step(region, &task.input.arena) {
+            if let Some(candidate) = &mut task.candidate {
+                match candidate.step(patterns, &task.layout, region, &self.tables) {
+                    0 => return (false, false),
+                    1 => {
+                        if let Some(done) = std::mem::replace(&mut task.candidate, None) {
+                            self.tables[table].family.spans.push(done.finish::<P>());
+                        }
+                    }
+                    2 => task.candidate = None,
+                    _ => task.supported = false,
+                }
+                return (false, false);
+            }
+            let layout = &mut task.layout;
+            let step = if layout.mixed {
+                if !layout.prepare(region, &mut task.input.arena, &mut task.join) {
+                    return (false, false);
+                }
+                task.join
+                    .step(&layout.incidence, &layout.projection, &task.input.arena)
+            } else {
+                task.join
+                    .step(&region.incidence, &region.interface, &task.input.arena)
+            };
+            match step {
                 join::JoinStep::Pending => return (false, false),
                 join::JoinStep::Probe => return (true, false),
                 join::JoinStep::Reuse => return (false, true),
                 join::JoinStep::Row(row) => {
-                    self.tables[table].rows.insert(row);
+                    if layout.mixed {
+                        task.candidate = Some(Candidate::new::<P>(row));
+                    } else {
+                        self.tables[table].family.insert(row);
+                    }
                     return (false, false);
                 }
                 join::JoinStep::Exhausted => self.tables[table].state = State::Sealed,
@@ -281,7 +362,10 @@ impl Execution {
     }
 
     /// The counters measure candidate probes and separator reuses on this grant.
-    pub fn advance<S: Source + Patterns>(&mut self, source: &S, credits: usize) -> (usize, usize) {
+    pub fn advance<S: Source + Patterns>(&mut self, source: &S, credits: usize) -> (usize, usize)
+    where
+        F: Product<S>,
+    {
         let mut spent = 0;
         let mut probes = 0;
         let mut reuses = 0;

@@ -205,3 +205,83 @@ impl Unifier {
         self.state.bindings
     }
 }
+
+/// A region builds one equation system over all its ports. Dense variables
+/// are allocated here, independently of the spelling of each source variable.
+/// All views have offset zero because the arena already owns the joint scope.
+pub struct System {
+    nodes: Vec<Node>,
+    solver: Unifier,
+}
+
+impl System {
+    pub fn new() -> Self {
+        Self {
+            nodes: Vec::new(),
+            solver: Unifier::new(0, Vec::new()),
+        }
+    }
+
+    pub fn fresh(&mut self) -> usize {
+        let id = self.nodes.len();
+        self.nodes.push(Node::Var(self.solver.width));
+        self.solver.width += 1;
+        id
+    }
+
+    pub fn symbol(&mut self, name: usize) -> usize {
+        let id = self.nodes.len();
+        self.nodes.push(Node::Sym(name));
+        id
+    }
+
+    pub fn apply(&mut self, left: usize, right: usize) -> usize {
+        let id = self.nodes.len();
+        self.nodes.push(Node::App(left, right));
+        id
+    }
+
+    pub fn equate(&mut self, left: usize, right: usize) {
+        self.solver.state.pending.push((
+            View {
+                term: left,
+                offset: 0,
+            },
+            View {
+                term: right,
+                offset: 0,
+            },
+        ));
+    }
+
+    /// None denotes a pending match. Malformed arenas cannot refute a demand.
+    pub fn solve(&mut self) -> u8 {
+        match self.solver.step(&self.nodes) {
+            Status::Pending => 0,
+            Status::Solved => 1,
+            Status::NoSolution => 2,
+            Status::Malformed => 3,
+        }
+    }
+
+    /// A single dereference. Tag 3 is a link in the solved bindings.
+    pub fn inspect(&self, term: usize) -> Option<(u8, usize, usize)> {
+        match hop(
+            &self.nodes,
+            self.solver.bindings(),
+            View { term, offset: 0 },
+        ) {
+            Ok(Hop::Link(next)) => Some((3, next.term, 0)),
+            Ok(Hop::Ready(Head::Var(slot))) => Some((0, slot, 0)),
+            Ok(Hop::Ready(Head::Sym(name))) => Some((1, name, 0)),
+            Ok(Hop::Ready(Head::App(left, right))) => Some((2, left.term, right.term)),
+            Err(_) => None,
+        }
+    }
+}
+
+impl Default for System {
+    fn default() -> Self {
+        Self::new()
+    }
+}

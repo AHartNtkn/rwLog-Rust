@@ -11,3 +11,4 @@ rwlog_certificate = { path = "../certificate" }
 rwlog_sorts = { path = "../sorts" }
 rwlog_relational = { path = "../relational" }
 rwlog_driver = { path = "../driver" }
+rwlog_family = { path = "../family" }

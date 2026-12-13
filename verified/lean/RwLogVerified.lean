@@ -1,3 +1,12 @@
+import RwLogVerified.FiniteFamilies
+import RwLogVerified.OccursFamily
+import RwLogVerified.ScopeFamily
+import RwLogVerified.IdentityFamily
+import RwLogVerified.FamilyScope
+import RwLogVerified.FamilyGuards
+import RwLogVerified.FamilyCandidate
+import RwLogVerified.RegionSolve
+import RwLogVerified.RegionArena
 import RwLogVerified.DirectReference.CrossPair
 import RwLogVerified.DirectReference.LeafVisit
 import RwLogVerified.DirectReference.PublicContract
@@ -213,3 +222,87 @@ import RwLogVerified.RelationalConverse
 
 /-- info: 'RwLogVerified.RelationalConverse.mixed_completed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalConverse.mixed_completed
+
+/-- info: 'RwLogVerified.RelationalPattern.include_symbolic' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalPattern.include_symbolic
+
+/-- info: 'RwLogVerified.RegionArena.fresh_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RegionArena.fresh_spec
+
+/-- info: 'RwLogVerified.RegionArena.equate_readback' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RegionArena.equate_readback
+
+/-- info: 'RwLogVerified.RegionArena.inspect_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RegionArena.inspect_spec
+
+/-- info: 'RwLogVerified.RegionSolve.solve_terminates' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RegionSolve.solve_terminates
+
+/-- info: 'RwLogVerified.FamilyCandidate.selected_terminates' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyCandidate.selected_terminates
+
+/-- info: 'RwLogVerified.FamilyGuards.decide_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGuards.decide_sound
+
+/-- info: 'RwLogVerified.FamilyScope.allocate_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyScope.allocate_exact
+
+/-- info: 'RwLogVerified.FamilyScope.include_done' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyScope.include_done
+
+/-- info: 'RwLogVerified.FamilyScope.include_ready_column' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyScope.include_ready_column
+
+/-- info: 'RwLogVerified.FamilyScope.include_ready_guard' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyScope.include_ready_guard
+
+/-- info: 'RwLogVerified.FamilyScope.import_fresh' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyScope.import_fresh
+
+/-- info: 'RwLogVerified.IdentityFamily.identity_symbolic' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.IdentityFamily.identity_symbolic
+
+/-- info: 'RwLogVerified.IdentityFamily.identity_completion' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.IdentityFamily.identity_completion
+
+/-- info: 'RwLogVerified.IdentityFamily.identity_readout' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.IdentityFamily.identity_readout
+
+/-- info: 'RwLogVerified.IdentityFamily.zero_completion' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.IdentityFamily.zero_completion
+
+/-- info: 'RwLogVerified.IdentityFamily.zero_no_rows' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.IdentityFamily.zero_no_rows
+
+/-- info: 'RwLogVerified.IdentityFamily.first_round_public' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.IdentityFamily.first_round_public
+
+/-- info: 'RwLogVerified.IdentityFamily.diagonal_infinite' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.IdentityFamily.diagonal_infinite
+
+/-- info: 'RwLogVerified.ScopeFamily.mixed_membership' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ScopeFamily.mixed_membership
+
+/-- info: 'RwLogVerified.ScopeFamily.mixed_completed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ScopeFamily.mixed_completed
+
+/-- info: 'RwLogVerified.ScopeFamily.mixed_independent_instances' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ScopeFamily.mixed_independent_instances
+
+/-- info: 'RwLogVerified.OccursFamily.checked_occurs_family' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.OccursFamily.checked_occurs_family
+
+/-- info: 'RwLogVerified.OccursFamily.round_zero' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.OccursFamily.round_zero
+
+/-- info: 'RwLogVerified.OccursFamily.compose_rejects' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.OccursFamily.compose_rejects
+
+/-- info: 'RwLogVerified.FiniteFamilies.checked_finite_families' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FiniteFamilies.checked_finite_families
+
+/-- info: 'RwLogVerified.FiniteFamilies.equal_projections' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FiniteFamilies.equal_projections
+
+/-- info: 'RwLogVerified.FiniteFamilies.split_witnesses' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FiniteFamilies.split_witnesses

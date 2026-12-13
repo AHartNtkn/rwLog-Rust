@@ -23,7 +23,11 @@ The relational unit uses reserved service slots to lower reached source
 instructions into scoped regions and join finite ground factors one
 variable at a time. It checks the smallest incident domain against the
 other factors, caches extensions by separator and reuses projected rows
-of shared calls. Unsupported patterns and recursion still require protected
+of shared calls. A mixed region uses the same join for finite restrictions
+and branch selection. A scoped product matches the selected factors,
+projects their shared bindings and retains unresolved constraints. The
+result is an indexed finite relation or a union of local DAG spans. A call
+can consume either representation. Recursive cycles still require protected
 service. Graph results currently feed other graph demands only.
 
 `Advance::graph_work` counts the slots reserved for the graph during this
@@ -42,8 +46,8 @@ cargo test --locked --manifest-path verified/runtime/Cargo.toml --workspace --al
 ## Verification
 
 Lean defines the source semantics and verifies the pinned reference.
-Stock Charon and Aeneas extract the driver, relational execution and
-protected gate in three separate units. The driver initializes the
+Stock Charon and Aeneas extract the driver, relational execution, scoped
+products and protected gate in four separate units. The driver initializes the
 relational state and hands it the budget granted by the protected gate. The gate checks source structure and validates the owned
 integer tape against the typed program and query. It checks sort
 admissibility against the ordered declarations read from that tape before
@@ -72,5 +76,5 @@ nix shell "$flake#aeneas" "$flake#charon" -c verified/extract-runtime.sh --check
 ```
 
 The check compares generated `Types.lean` and `Funs.lean` byte for byte.
-Select `driver`, `relational` or `gate` after `--check` to check one unit.
+Select `driver`, `family`, `relational` or `gate` after `--check` to check one unit.
 Omit `--check` to regenerate the selected files.

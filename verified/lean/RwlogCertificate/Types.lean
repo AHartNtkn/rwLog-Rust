@@ -490,6 +490,15 @@ structure rwlog_term.direct.Unifier where
   width : Std.Usize
   state : rwlog_term.direct.Kernel
 
+/-- [rwlog_term::direct::System]
+    Source: 'term/src/direct.rs', lines 212:0-212:17
+    Name pattern: [rwlog_term::direct::System]
+    Visibility: public -/
+@[rust_type "rwlog_term::direct::System"]
+structure rwlog_term.direct.System where
+  nodes : alloc.vec.Vec rwlog_term.view.Node
+  solver : rwlog_term.direct.Unifier
+
 /-- [rwlog_certificate::answer::SpanReadout]
     Source: 'certificate/src/answer.rs', lines 8:0-14:1
     Visibility: public -/

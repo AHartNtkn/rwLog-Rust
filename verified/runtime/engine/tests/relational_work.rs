@@ -92,3 +92,143 @@ fn path_reuses_restrictions_outside_the_separator() {
         }
     }
 }
+
+fn apply(f: SourceTerm, x: SourceTerm) -> SourceTerm {
+    SourceTerm::App(Box::new(f), Box::new(x))
+}
+
+fn symbol(s: &str) -> SourceTerm {
+    SourceTerm::Sym(s.into())
+}
+
+fn span(l: SourceTerm, r: SourceTerm, c: Vec<SourceTerm>) -> Expr {
+    Expr::Span(Span { l, r, c })
+}
+
+// Exercise the actual graph grant. The independent reference can finish
+// before the graph drains, so these checks concern work and dispatch only.
+#[test]
+fn symbolic_work_is_independent_of_variable_spelling() {
+    for reverse in [false, true] {
+        let run = |slot| {
+            let x = SourceTerm::Var(slot);
+            let pair = |a, b| apply(apply(symbol("pair"), a), b);
+            let y = SourceTerm::Var(0);
+            let first = span(symbol("start"), pair(x.clone(), x), vec![]);
+            let second = span(
+                pair(y.clone(), apply(symbol("f"), y)),
+                symbol("end"),
+                vec![],
+            );
+            let query = Expr::Seq(Box::new(first), Box::new(second));
+            measure(
+                Default::default(),
+                if reverse {
+                    Expr::Conv(Box::new(query))
+                } else {
+                    query
+                },
+                512,
+            )
+        };
+        let dense = run(0);
+        assert!(dense.1 >= 2);
+        assert_eq!(run(usize::MAX), dense);
+    }
+}
+
+#[test]
+fn scoped_calls_and_guards_use_indexed_candidates() {
+    let x = SourceTerm::Var(17);
+    let y = SourceTerm::Var(23);
+    let not_equal = apply(apply(symbol("!="), x.clone()), y.clone());
+    let filter = span(x, y, vec![not_equal]);
+    let program = SourceProgram {
+        defs: vec![("filter".into(), filter)],
+        ..Default::default()
+    };
+    for n in [8, 32] {
+        let rows = relation(n, |i| edge(i / 2, i / 2 + i % 2));
+        let query = Expr::And(Box::new(rows), Box::new(Expr::Call("filter".into())));
+        for root in [query.clone(), Expr::Conv(Box::new(query))] {
+            let (_, probes, _) = measure(program.clone(), root, 256 * n + 128);
+            assert!((n..=4 * n).contains(&probes), "{probes} probes for {n}");
+        }
+    }
+}
+
+#[test]
+fn sorted_identity_and_empty_query_fit_small_grants() {
+    let program = SourceProgram {
+        sorts: vec![(
+            "Any".into(),
+            rwlog::SourceSortDef {
+                cases: vec![],
+                rest: Some((vec![], None)),
+            },
+        )],
+        ..Default::default()
+    };
+    let x = SourceTerm::Var(0);
+    let identity = span(x.clone(), x.clone(), vec![apply(symbol("Any"), x)]);
+    for root in [identity.clone(), Expr::Conv(Box::new(identity)), Expr::Zero] {
+        let mut query = start(program.clone(), root, Default::default()).unwrap();
+        let mut probes = 0;
+        for _ in 0..256 {
+            let step = query.advance(1);
+            probes += step.join_probes;
+            if step.status == EngineStatus::Complete {
+                break;
+            }
+        }
+        assert_eq!(query.status(), EngineStatus::Complete);
+        assert!(probes <= 1);
+    }
+}
+
+#[test]
+fn shared_middle_and_correlated_products_bound_candidate_probes() {
+    let x = SourceTerm::Var(0);
+    let choose = Expr::Or(
+        Box::new(span(x.clone(), symbol("0"), vec![])),
+        Box::new(span(x.clone(), symbol("1"), vec![])),
+    );
+    let fact = |left: &str, right: &str| Box::new(span(symbol(left), symbol(right), vec![]));
+    let fixed = Expr::And(fact("0", "end"), fact("1", "end"));
+    let shared = Expr::Seq(Box::new(choose), Box::new(fixed));
+    let y = SourceTerm::Var(1);
+    let neq = span(x.clone(), y.clone(), vec![apply(apply(symbol("!="), x), y)]);
+    let diagonal = Expr::Or(fact("0", "0"), fact("1", "1"));
+    let off_diagonal = Expr::Or(fact("0", "1"), fact("1", "0"));
+    let square = Expr::Or(Box::new(diagonal.clone()), Box::new(off_diagonal));
+    for region in [
+        shared,
+        Expr::And(Box::new(diagonal), Box::new(neq.clone())),
+        Expr::And(Box::new(square), Box::new(neq)),
+    ] {
+        for root in [region.clone(), Expr::Conv(Box::new(region))] {
+            let (_, probes, _) = measure(Default::default(), root, 640);
+            assert!((1..=12).contains(&probes));
+        }
+    }
+}
+
+// The result of a shared call must be imported into separate branch scopes.
+// Vary the term depth to check that a projected DAG can feed another region.
+#[test]
+fn shared_templates_have_linear_graph_work() {
+    for depth in [2, 8, 32] {
+        let x = SourceTerm::Var(3);
+        let wrapped = (0..depth).fold(x.clone(), |v, _| apply(symbol("f"), v));
+        let program = SourceProgram {
+            defs: vec![("wrap".into(), span(x, wrapped, vec![]))],
+            ..Default::default()
+        };
+        let call = || Box::new(Expr::Call("wrap".into()));
+        let query = Expr::Seq(call(), call());
+        for root in [query.clone(), Expr::Conv(Box::new(query))] {
+            let (work, probes, _) = measure(program.clone(), root, 128 * depth + 256);
+            assert!(probes >= 3 && work <= 128 * depth + 256);
+        }
+    }
+}

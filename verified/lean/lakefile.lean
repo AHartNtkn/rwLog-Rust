@@ -14,6 +14,9 @@ lean_lib RwlogCertificate where
 lean_lib RwlogDriver where
   globs := #[.submodules `RwlogDriver]
 
+lean_lib RwlogFamily where
+  globs := #[.submodules `RwlogFamily]
+
 lean_lib RwlogRelational where
   globs := #[.submodules `RwlogRelational]
 

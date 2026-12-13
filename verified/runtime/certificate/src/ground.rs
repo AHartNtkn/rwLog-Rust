@@ -74,14 +74,14 @@ pub(crate) fn source_state(automaton: &Automaton, term: usize) -> Option<usize> 
     }
 }
 
-pub(crate) fn atom_state(automaton: &Automaton, symbol: usize) -> Option<usize> {
+pub fn atom_state(automaton: &Automaton, symbol: usize) -> Option<usize> {
     match automaton.atoms.get(symbol) {
         Some(&state) => Some(state),
         None => None,
     }
 }
 
-pub(crate) fn application_state(automaton: &Automaton, left: usize, right: usize) -> Option<usize> {
+pub fn application_state(automaton: &Automaton, left: usize, right: usize) -> Option<usize> {
     let Some(row) = left.checked_mul(automaton.width) else {
         return None;
     };
@@ -263,14 +263,14 @@ pub fn knows_symbol(automaton: &Automaton, name: usize) -> bool {
     name < automaton.names.len()
 }
 
-pub(crate) fn sort_column(automaton: &Automaton, name: usize) -> Option<usize> {
+pub fn sort_column(automaton: &Automaton, name: usize) -> Option<usize> {
     match automaton.names.get(name) {
         Some(&column) => column,
         None => None,
     }
 }
 
-pub(crate) fn column_member(automaton: &Automaton, column: usize, state: usize) -> Option<bool> {
+pub fn column_member(automaton: &Automaton, column: usize, state: usize) -> Option<bool> {
     let Some(members) = automaton.members.get(column) else {
         return None;
     };

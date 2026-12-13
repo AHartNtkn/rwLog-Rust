@@ -51,11 +51,13 @@ def scope (admitted : gate.AdmittedSource) : ground.Scope :=
 /-- The native adapter forwards the extracted seed decision. The planner
 already retains the checked pattern's term handles and origin. -/
 def patternReader : demand.Patterns gate.AdmittedSource :=
-  ⟨fun admitted origin => do
+  ⟨(fun admitted origin => do
     let seed ← ground.seed (scope admitted) origin
     match seed with
     | .Unsupported => ok none
     | .Empty => ok (some false)
-    | .Pair _ _ => ok (some true)⟩
+    | .Pair _ _ => ok (some true)),
+    (fun admitted => ok (scope admitted).input.terms.deref),
+    (fun admitted => ok (scope admitted).input.guards.deref)⟩
 
 end RwLogVerified.RelationalSource

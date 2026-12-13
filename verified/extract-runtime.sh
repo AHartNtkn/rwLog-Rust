@@ -11,8 +11,8 @@ if [[ "${1:-}" == --check ]]; then
   shift
 fi
 unit="${1:-all}"
-if [[ $# -gt 1 || ( "$unit" != all && "$unit" != gate && "$unit" != relational && "$unit" != driver ) ]]; then
-  echo "usage: $0 [--check] [all|gate|relational|driver]" >&2
+if [[ $# -gt 1 || ( "$unit" != all && "$unit" != gate && "$unit" != relational && "$unit" != family && "$unit" != driver ) ]]; then
+  echo "usage: $0 [--check] [all|gate|relational|family|driver]" >&2
   exit 2
 fi
 
@@ -72,6 +72,13 @@ if [[ "$unit" == all || "$unit" == gate ]]; then
     --include rwlog_graph::lowering \
     --include rwlog_sorts \
     --include rwlog_certificate \
+    --start-from rwlog_certificate::system::new \
+    --start-from rwlog_certificate::system::fresh \
+    --start-from rwlog_certificate::system::symbol \
+    --start-from rwlog_certificate::system::apply \
+    --start-from rwlog_certificate::system::equate \
+    --start-from rwlog_certificate::system::solve \
+    --start-from rwlog_certificate::system::inspect \
     --start-from rwlog_certificate::gate::Query::start_with_names \
     --start-from rwlog_certificate::gate::check_structure \
     --start-from rwlog_certificate::gate::PendingStartup::sorts \
@@ -104,4 +111,9 @@ fi
 # This unit links the two verified services without re-extracting either.
 if [[ "$unit" == all || "$unit" == driver ]]; then
   extract driver rwlog_driver RwlogDriver --include rwlog_driver
+fi
+
+# Scoped multi-variable products share the gate's solver via numeric handles.
+if [[ "$unit" == all || "$unit" == family ]]; then
+  extract family rwlog_family RwlogFamily --include rwlog_family
 fi

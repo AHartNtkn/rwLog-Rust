@@ -1,3 +1,4 @@
+import RwLogVerified.FamilyPorts
 import RwLogVerified.RelationalSource
 import RwLogVerified.DirectReference.AdvancePrefix
 
@@ -9,7 +10,7 @@ open Aeneas Aeneas.Std Result rwlog_certificate rwlog_relational
 open SourceCertificate (returnedBind)
 open RelationalSource (Record admittedReader patternReader)
 
-abbrev State := demand.Execution
+abbrev State := demand.Execution FamilyPorts.Joint
 abbrev keyIndex := index.Radix.Insts.Rwlog_relationalIndexIndex
 abbrev workQueue := queue.Queue.Insts.Rwlog_relationalQueueFifo planner.Work.Insts.CoreMarkerCopy
 
@@ -28,7 +29,7 @@ inductive Run (source : gate.AdmittedSource) : State → Nat → Nat → Nat →
   | tick {start middle final : State} {probe reuse : Bool} {used probes reuses : Nat}
       (available : start.available = .ok true)
       (requested : planner.Planner.request keyIndex workQueue start.plan = .ok none)
-      (stepped : start.tick patternReader source = .ok ((probe, reuse), middle))
+      (stepped : start.tick patternReader FamilyPorts.jointProduct source = .ok ((probe, reuse), middle))
       (remaining : Run source middle used probes reuses final) :
       Run source start (used + 1) (probes + probe.toNat) (reuses + reuse.toNat) final
 
@@ -58,7 +59,7 @@ private theorem counter_value {before after : Usize} {flag : Bool}
 
 private theorem loop_trace (source : gate.AdmittedSource) (credits : Usize) {start final : State}
     {spent probes reuses finalProbes finalReuses : Usize} (within : spent.val ≤ credits.val)
-    (executed : demand.Execution.advance_loop admittedReader patternReader start source credits
+    (executed : demand.Execution.advance_loop admittedReader patternReader FamilyPorts.jointProduct start source credits
       spent probes reuses = .ok (final, finalProbes, finalReuses)) :
     ∃ used observedProbes observedReuses, Run source start used observedProbes observedReuses final ∧
       spent.val + used ≤ credits.val ∧ finalProbes.val = probes.val + observedProbes ∧
@@ -69,7 +70,7 @@ private theorem loop_trace (source : gate.AdmittedSource) (credits : Usize) {sta
     unfold demand.Execution.advance_loop at executed
     rw [loop.eq_1] at executed
     obtain ⟨outcome, step, finish⟩ := returnedBind executed
-    change demand.Execution.advance_loop.body admittedReader patternReader source credits
+    change demand.Execution.advance_loop.body admittedReader patternReader FamilyPorts.jointProduct source credits
       start spent probes reuses = .ok outcome at step
     unfold demand.Execution.advance_loop.body at step
     split at step
@@ -93,7 +94,7 @@ private theorem loop_trace (source : gate.AdmittedSource) (credits : Usize) {sta
           have stepCount := increment_value clock
           have probeCount := counter_value countedProbes
           have reuseCount := counter_value countedReuses
-          change demand.Execution.advance_loop admittedReader patternReader middle source credits
+          change demand.Execution.advance_loop admittedReader patternReader FamilyPorts.jointProduct middle source credits
             charged nextProbes nextReuses = .ok (final, finalProbes, finalReuses) at finish
           obtain ⟨used, p, r, trace, bounds, pAt, rAt⟩ :=
             ih (credits.val - charged.val) (by omega) (by omega) finish rfl
@@ -111,7 +112,7 @@ private theorem loop_trace (source : gate.AdmittedSource) (credits : Usize) {sta
             obtain ⟨charged, clock, step⟩ := returnedBind step
             obtain rfl := (Result.ok_injective step).symm
             have stepCount := increment_value clock
-            change demand.Execution.advance_loop admittedReader patternReader
+            change demand.Execution.advance_loop admittedReader patternReader FamilyPorts.jointProduct
               { start with plan } source credits charged probes reuses = .ok (final, finalProbes, finalReuses) at finish
             obtain ⟨used, p, r, trace, bounds, pAt, rAt⟩ :=
               ih (credits.val - charged.val) (by omega) (by omega) finish rfl
@@ -122,7 +123,7 @@ private theorem loop_trace (source : gate.AdmittedSource) (credits : Usize) {sta
 
 theorem advance_trace (source : gate.AdmittedSource) (credits : Usize) {start final : State}
     {probes reuses : Usize}
-    (executed : demand.Execution.advance admittedReader patternReader start source credits =
+    (executed : demand.Execution.advance admittedReader patternReader FamilyPorts.jointProduct start source credits =
       .ok ((probes, reuses), final)) :
     ∃ used, Run source start used probes.val reuses.val final ∧ used ≤ credits.val := by
   unfold demand.Execution.advance at executed
@@ -138,7 +139,7 @@ theorem advance_from_grant {source : gate.AdmittedSource} {gateAfter : gate.Quer
     {work : Usize} {available : Bool} {report : gate.Advance} {start final : State}
     {probes reuses : Usize}
     (granted : source.protected.advance work available = .ok (report, gateAfter))
-    (planned : demand.Execution.advance admittedReader patternReader start
+    (planned : demand.Execution.advance admittedReader patternReader FamilyPorts.jointProduct start
       { source with «protected» := gateAfter } report.graph_slots = .ok ((probes, reuses), final)) :
     ∃ used, Run { source with «protected» := gateAfter } start used probes.val reuses.val final ∧
       used ≤ report.graph_slots.val ∧ probes.val ≤ report.graph_slots.val ∧

@@ -22,21 +22,21 @@ def protectedPort : Protected PlanTape gate.Advance where
     ok (report, ⟨{ tape.admitted with «protected» := next }⟩)
   slots report := ok report.graph_slots
 
-def relationalPort : Relational demand.Execution PlanTape where
-  new := demand.Execution.new
+def relationalPort : Relational RelationalAdvance.State PlanTape where
+  new := demand.Execution.new FamilyPorts.Joint
   available := demand.Execution.available
   advance execution tape slots :=
-    demand.Execution.advance RelationalSource.admittedReader RelationalSource.patternReader
+    demand.Execution.advance RelationalSource.admittedReader RelationalSource.patternReader FamilyPorts.jointProduct
       execution tape.admitted slots
 
-abbrev State := Cursor PlanTape demand.Execution
+abbrev State := Cursor PlanTape RelationalAdvance.State
 
 def protectedState (state : State) : gate.Query := state.gate.admitted.protected
 
 theorem start_receipt {admitted : gate.AdmittedSource} {started : State}
     (actual : Cursor.start protectedPort relationalPort ⟨admitted⟩ = .ok started) :
     started.gate = ⟨admitted⟩ ∧
-      demand.Execution.new admitted.protected.reference.input.root = .ok started.graph := by
+      demand.Execution.new FamilyPorts.Joint admitted.protected.reference.input.root = .ok started.graph := by
   simp only [Cursor.start, protectedPort, relationalPort, bind_ok] at actual
   obtain ⟨graph, initialized, result⟩ := returnedBind actual
   obtain rfl := (Result.ok_injective result).symm
@@ -59,7 +59,7 @@ theorem start_total (admitted : gate.AdmittedSource) :
   obtain ⟨radix, indexed, _, _⟩ := RelationalIndex.new_at
   have atRoot : planner.PlannerRadixQueueWork.new admitted.protected.reference.input.root = .ok plan := planned
   refine ⟨⟨⟨admitted⟩, ⟨plan, radix, alloc.vec.Vec.new demand.Table,
-    alloc.vec.Vec.new (Option demand.Task), 0#usize⟩⟩, ?_⟩
+    alloc.vec.Vec.new (Option (demand.Task FamilyPorts.Joint)), 0#usize⟩⟩, ?_⟩
   simp only [Cursor.start, protectedPort, relationalPort, demand.Execution.new, atRoot, indexed, bind_ok]
 
 /-- The two jobs in one successful driver advance run in order. The gate
@@ -69,7 +69,7 @@ structure Phases (before after : State) (work : Usize) (report : gate.Advance)
   gated : ∃ available, before.graph.available = .ok available ∧
     (protectedState before).advance work available = .ok (report, protectedState after)
   sameAutomaton : after.gate.admitted.automaton = before.gate.admitted.automaton
-  executed : demand.Execution.advance RelationalSource.admittedReader RelationalSource.patternReader
+  executed : demand.Execution.advance RelationalSource.admittedReader RelationalSource.patternReader FamilyPorts.jointProduct
     before.graph after.gate.admitted report.graph_slots = .ok ((probes, reuses), after.graph)
 
 theorem advance_phases {before after : State} {work : Usize} {report : gate.Advance}
@@ -210,7 +210,7 @@ theorem checked_combined_service {Reader : Type} {view : source.NameBytes Reader
     (initialized : Cursor.start protectedPort relationalPort ⟨admitted⟩ = .ok started) :
     ∃ spell,
       DirectReference.CheckedGate raw query (Gate.inputTape input claims) spell (protectedState started) ∧
-      demand.Execution.new admitted.protected.reference.input.root = .ok started.graph ∧
+      demand.Execution.new FamilyPorts.Joint admitted.protected.reference.input.root = .ok started.graph ∧
       (DirectReference.GateRoom (protectedState started) →
         PublicContract (DirectReference.sourceProgram raw) (SourceCertificate.sourceRel query)
           Gate.BudgetRun (fun state => DirectReference.publishedPairs spell state

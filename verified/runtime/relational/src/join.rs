@@ -2,7 +2,7 @@
 //! the ordered vector of current prefixes of exactly its incident factors.
 
 use crate::index::{Index, Radix};
-use crate::planner::Region;
+
 use crate::trie::Trie;
 
 /// Choose the shortest enumeration, including the empty projection.
@@ -125,8 +125,10 @@ impl Join {
         }
     }
 
-    pub fn add_factor(&mut self, root: usize) {
+    pub fn add_factor(&mut self, root: usize) -> usize {
+        let id = self.tips.len();
         self.tips.push(root);
+        id
     }
 
     fn open(&mut self, arena: &Trie, variable: usize, incident: &[usize]) -> JoinStep {
@@ -155,14 +157,19 @@ impl Join {
 
     /// One demand opening, candidate probe, descent or backtrack. At
     /// variable d, only the factors incident on d can change their tips.
-    pub fn step(&mut self, region: &Region, arena: &Trie) -> JoinStep {
+    pub fn step(
+        &mut self,
+        incidence: &[Vec<usize>],
+        interface: &[usize],
+        arena: &Trie,
+    ) -> JoinStep {
         let depth = self.values.len();
-        if depth == region.incidence.len() {
-            let row = gather(&region.interface, &self.values);
+        if depth == incidence.len() {
+            let row = gather(interface, &self.values);
             self.values.resize(depth - 1, 0);
             return JoinStep::Row(row);
         }
-        let incident = &region.incidence[depth];
+        let incident = &incidence[depth];
         if self.stack.len() == depth {
             return self.open(arena, depth, incident);
         }

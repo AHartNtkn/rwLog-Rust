@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "rwlog_certificate",
  "rwlog_driver",
+ "rwlog_family",
  "rwlog_graph",
  "rwlog_relational",
  "rwlog_sorts",
@@ -25,6 +26,10 @@ dependencies = [
 
 [[package]]
 name = "rwlog_driver"
+version = "0.1.0"
+
+[[package]]
+name = "rwlog_family"
 version = "0.1.0"
 
 [[package]]

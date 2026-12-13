@@ -3946,6 +3946,17 @@ def rwlog_term.direct.Unifier.step
     | rwlog_term.direct.Phase.Done status =>
       ok (status, { self with state := k })
 
+/-- [rwlog_term::direct::{rwlog_term::direct::Unifier}::bindings]:
+    Source: 'term/src/direct.rs', lines 200:4-200:45
+    Name pattern: [rwlog_term::direct::{rwlog_term::direct::Unifier}::bindings]
+    Visibility: public -/
+@[rust_fun "rwlog_term::direct::{rwlog_term::direct::Unifier}::bindings"]
+def rwlog_term.direct.Unifier.bindings
+  (self : rwlog_term.direct.Unifier) :
+  Result (Slice (Option rwlog_term.view.View))
+  := do
+  ok (alloc.vec.Vec.deref self.state.bindings)
+
 /-- [rwlog_term::direct::{rwlog_term::direct::Unifier}::into_bindings]:
     Source: 'term/src/direct.rs', lines 204:4-204:42
     Name pattern: [rwlog_term::direct::{rwlog_term::direct::Unifier}::into_bindings]
@@ -3957,6 +3968,121 @@ def rwlog_term.direct.Unifier.into_bindings
   := do
   ok self.state.bindings
 
+/-- [rwlog_term::direct::{rwlog_term::direct::System}::new]:
+    Source: 'term/src/direct.rs', lines 218:4-218:24
+    Name pattern: [rwlog_term::direct::{rwlog_term::direct::System}::new]
+    Visibility: public -/
+@[rust_fun "rwlog_term::direct::{rwlog_term::direct::System}::new"]
+def rwlog_term.direct.System.new : Result rwlog_term.direct.System := do
+  let u ←
+    rwlog_term.direct.Unifier.new 0#usize (alloc.vec.Vec.new
+      (rwlog_term.view.View × rwlog_term.view.View))
+  ok { nodes := (alloc.vec.Vec.new rwlog_term.view.Node), solver := u }
+
+/-- [rwlog_term::direct::{rwlog_term::direct::System}::fresh]:
+    Source: 'term/src/direct.rs', lines 225:4-225:36
+    Name pattern: [rwlog_term::direct::{rwlog_term::direct::System}::fresh]
+    Visibility: public -/
+@[rust_fun "rwlog_term::direct::{rwlog_term::direct::System}::fresh"]
+def rwlog_term.direct.System.fresh
+  (self : rwlog_term.direct.System) :
+  Result (Std.Usize × rwlog_term.direct.System)
+  := do
+  let id := alloc.vec.Vec.len self.nodes
+  let v ←
+    alloc.vec.Vec.push self.nodes (rwlog_term.view.Node.Var self.solver.width)
+  let i ← self.solver.width + 1#usize
+  ok (id, { nodes := v, solver := { self.solver with width := i } })
+
+/-- [rwlog_term::direct::{rwlog_term::direct::System}::symbol]:
+    Source: 'term/src/direct.rs', lines 232:4-232:50
+    Name pattern: [rwlog_term::direct::{rwlog_term::direct::System}::symbol]
+    Visibility: public -/
+@[rust_fun "rwlog_term::direct::{rwlog_term::direct::System}::symbol"]
+def rwlog_term.direct.System.symbol
+  (self : rwlog_term.direct.System) («name» : Std.Usize) :
+  Result (Std.Usize × rwlog_term.direct.System)
+  := do
+  let id := alloc.vec.Vec.len self.nodes
+  let v ← alloc.vec.Vec.push self.nodes (rwlog_term.view.Node.Sym «name»)
+  ok (id, { self with nodes := v })
+
+/-- [rwlog_term::direct::{rwlog_term::direct::System}::apply]:
+    Source: 'term/src/direct.rs', lines 238:4-238:63
+    Name pattern: [rwlog_term::direct::{rwlog_term::direct::System}::apply]
+    Visibility: public -/
+@[rust_fun "rwlog_term::direct::{rwlog_term::direct::System}::apply"]
+def rwlog_term.direct.System.apply
+  (self : rwlog_term.direct.System) (left : Std.Usize) (right : Std.Usize) :
+  Result (Std.Usize × rwlog_term.direct.System)
+  := do
+  let id := alloc.vec.Vec.len self.nodes
+  let v ← alloc.vec.Vec.push self.nodes (rwlog_term.view.Node.App left right)
+  ok (id, { self with nodes := v })
+
+/-- [rwlog_term::direct::{rwlog_term::direct::System}::equate]:
+    Source: 'term/src/direct.rs', lines 244:4-244:55
+    Name pattern: [rwlog_term::direct::{rwlog_term::direct::System}::equate]
+    Visibility: public -/
+@[rust_fun "rwlog_term::direct::{rwlog_term::direct::System}::equate"]
+def rwlog_term.direct.System.equate
+  (self : rwlog_term.direct.System) (left : Std.Usize) (right : Std.Usize) :
+  Result rwlog_term.direct.System
+  := do
+  let v ←
+    alloc.vec.Vec.push self.solver.state.pending
+      (({ term := left, offset := 0#usize } : rwlog_term.view.View),
+      ({ term := right, offset := 0#usize } : rwlog_term.view.View))
+  ok
+    {
+      self
+        with
+        solver :=
+          { self.solver with state := { self.solver.state with pending := v } }
+    }
+
+/-- [rwlog_term::direct::{rwlog_term::direct::System}::solve]:
+    Source: 'term/src/direct.rs', lines 258:4-258:33
+    Name pattern: [rwlog_term::direct::{rwlog_term::direct::System}::solve]
+    Visibility: public -/
+@[rust_fun "rwlog_term::direct::{rwlog_term::direct::System}::solve"]
+def rwlog_term.direct.System.solve
+  (self : rwlog_term.direct.System) :
+  Result (Std.U8 × rwlog_term.direct.System)
+  := do
+  let s := alloc.vec.Vec.deref self.nodes
+  let (s1, u) ← rwlog_term.direct.Unifier.step self.solver s
+  match s1 with
+  | rwlog_term.direct.Status.Solved => ok (1#u8, { self with solver := u })
+  | rwlog_term.direct.Status.NoSolution => ok (2#u8, { self with solver := u })
+  | rwlog_term.direct.Status.Pending => ok (0#u8, { self with solver := u })
+  | rwlog_term.direct.Status.Malformed => ok (3#u8, { self with solver := u })
+
+/-- [rwlog_term::direct::{rwlog_term::direct::System}::inspect]:
+    Source: 'term/src/direct.rs', lines 268:4-268:68
+    Name pattern: [rwlog_term::direct::{rwlog_term::direct::System}::inspect]
+    Visibility: public -/
+@[rust_fun "rwlog_term::direct::{rwlog_term::direct::System}::inspect"]
+def rwlog_term.direct.System.inspect
+  (self : rwlog_term.direct.System) (term : Std.Usize) :
+  Result (Option (Std.U8 × Std.Usize × Std.Usize))
+  := do
+  let s := alloc.vec.Vec.deref self.nodes
+  let s1 ← rwlog_term.direct.Unifier.bindings self.solver
+  let r ← rwlog_term.view.hop s s1 { term, offset := 0#usize }
+  match r with
+  | core.result.Result.Ok h =>
+    match h with
+    | rwlog_term.view.Hop.Ready h1 =>
+      match h1 with
+      | rwlog_term.view.Head.Var slot => ok (some (0#u8, slot, 0#usize))
+      | rwlog_term.view.Head.Sym «name» =>
+        ok (some (1#u8, «name», 0#usize))
+      | rwlog_term.view.Head.App left right =>
+        ok (some (2#u8, left.term, right.term))
+    | rwlog_term.view.Hop.Link next => ok (some (3#u8, next.term, 0#usize))
+  | core.result.Result.Err _ => ok none
+
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::PendingStartup}::sorts]:
     Source: 'certificate/src/gate.rs', lines 78:4-80:5
     Visibility: public -/
@@ -3965,7 +4091,8 @@ def gate.PendingStartup.sorts
   ok self.encoded
 
 /-- [rwlog_certificate::ground::column_member]:
-    Source: 'certificate/src/ground.rs', lines 273:0-281:1 -/
+    Source: 'certificate/src/ground.rs', lines 273:0-281:1
+    Visibility: public -/
 def ground.column_member
   (automaton : ground.Automaton) (column : Std.Usize) (state : Std.Usize) :
   Result (Option Bool)
@@ -3986,7 +4113,8 @@ def ground.column_member
     | some _ => ok o1
 
 /-- [rwlog_certificate::ground::sort_column]:
-    Source: 'certificate/src/ground.rs', lines 266:0-271:1 -/
+    Source: 'certificate/src/ground.rs', lines 266:0-271:1
+    Visibility: public -/
 def ground.sort_column
   (automaton : ground.Automaton) («name» : Std.Usize) :
   Result (Option Std.Usize)
@@ -4192,7 +4320,8 @@ def ground.guard_prefix
     (Std.Usize × Std.Usize)) 0#usize 0#usize 0#usize
 
 /-- [rwlog_certificate::ground::application_state]:
-    Source: 'certificate/src/ground.rs', lines 84:0-95:1 -/
+    Source: 'certificate/src/ground.rs', lines 84:0-95:1
+    Visibility: public -/
 def ground.application_state
   (automaton : ground.Automaton) (left : Std.Usize) (right : Std.Usize) :
   Result (Option Std.Usize)
@@ -4214,7 +4343,8 @@ def ground.application_state
       | some _ => ok o2
 
 /-- [rwlog_certificate::ground::atom_state]:
-    Source: 'certificate/src/ground.rs', lines 77:0-82:1 -/
+    Source: 'certificate/src/ground.rs', lines 77:0-82:1
+    Visibility: public -/
 def ground.atom_state
   (automaton : ground.Automaton) (symbol : Std.Usize) :
   Result (Option Std.Usize)
@@ -8201,5 +8331,65 @@ def source_index.find
   := do
   let «end» := Slice.len order
   source_index.find_loop terms order key fuel 0#usize «end»
+
+/-- [rwlog_certificate::system::new]:
+    Source: 'certificate/src/system.rs', lines 7:0-9:1
+    Visibility: public -/
+def system.new : Result rwlog_term.direct.System := do
+  rwlog_term.direct.System.new
+
+/-- [rwlog_certificate::system::fresh]:
+    Source: 'certificate/src/system.rs', lines 11:0-13:1
+    Visibility: public -/
+def system.fresh
+  (state : rwlog_term.direct.System) :
+  Result (Std.Usize × rwlog_term.direct.System)
+  := do
+  rwlog_term.direct.System.fresh state
+
+/-- [rwlog_certificate::system::symbol]:
+    Source: 'certificate/src/system.rs', lines 15:0-17:1
+    Visibility: public -/
+def system.symbol
+  (state : rwlog_term.direct.System) («name» : Std.Usize) :
+  Result (Std.Usize × rwlog_term.direct.System)
+  := do
+  rwlog_term.direct.System.symbol state «name»
+
+/-- [rwlog_certificate::system::apply]:
+    Source: 'certificate/src/system.rs', lines 19:0-21:1
+    Visibility: public -/
+def system.apply
+  (state : rwlog_term.direct.System) (left : Std.Usize) (right : Std.Usize) :
+  Result (Std.Usize × rwlog_term.direct.System)
+  := do
+  rwlog_term.direct.System.apply state left right
+
+/-- [rwlog_certificate::system::equate]:
+    Source: 'certificate/src/system.rs', lines 23:0-25:1
+    Visibility: public -/
+def system.equate
+  (state : rwlog_term.direct.System) (left : Std.Usize) (right : Std.Usize) :
+  Result rwlog_term.direct.System
+  := do
+  rwlog_term.direct.System.equate state left right
+
+/-- [rwlog_certificate::system::solve]:
+    Source: 'certificate/src/system.rs', lines 27:0-29:1
+    Visibility: public -/
+def system.solve
+  (state : rwlog_term.direct.System) :
+  Result (Std.U8 × rwlog_term.direct.System)
+  := do
+  rwlog_term.direct.System.solve state
+
+/-- [rwlog_certificate::system::inspect]:
+    Source: 'certificate/src/system.rs', lines 31:0-33:1
+    Visibility: public -/
+def system.inspect
+  (state : rwlog_term.direct.System) (term : Std.Usize) :
+  Result (Option (Std.U8 × Std.Usize × Std.Usize))
+  := do
+  rwlog_term.direct.System.inspect state term
 
 end rwlog_certificate

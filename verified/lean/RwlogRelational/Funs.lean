@@ -51,9 +51,9 @@ def trie.Trie.root (self : trie.Trie) : Result (Std.Usize × trie.Trie) := do
 def trie.Trie.new : Result trie.Trie := do
   ok { nodes := (alloc.vec.Vec.new trie.Branch) }
 
-/-- [rwlog_relational::demand::{rwlog_relational::demand::Rows}::new]:
-    Source: 'relational/src/demand.rs', lines 23:4-31:5 -/
-def demand.Rows.new : Result demand.Rows := do
+/-- [rwlog_relational::demand::{rwlog_relational::demand::AnswerFamily}::new]:
+    Source: 'relational/src/demand.rs', lines 27:4-36:5 -/
+def demand.AnswerFamily.new : Result demand.AnswerFamily := do
   let key ← trie.Trie.new
   let (_, key1) ← trie.Trie.root key
   let r ← index.Radix.new
@@ -61,7 +61,21 @@ def demand.Rows.new : Result demand.Rows := do
     {
       key := key1,
       seen := r,
-      delta := (alloc.vec.Vec.new (alloc.vec.Vec Std.Usize))
+      delta := (alloc.vec.Vec.new (alloc.vec.Vec Std.Usize)),
+      spans :=
+        (alloc.vec.Vec.new
+          ((alloc.vec.Vec
+          (Std.U8
+          ×
+          Std.Usize
+          ×
+          Std.Usize))
+          ×
+          (alloc.vec.Vec
+          Std.Usize)
+          ×
+          (alloc.vec.Vec
+          Std.Usize)))
     }
 
 /-- [rwlog_relational::index::{rwlog_relational::index::Node}::branch]:
@@ -293,11 +307,11 @@ def trie.Trie.path
   := do
   trie.Trie.path_loop self «at» labels 0#usize
 
-/-- [rwlog_relational::demand::{rwlog_relational::demand::Rows}::insert]:
-    Source: 'relational/src/demand.rs', lines 33:4-39:5 -/
-def demand.Rows.insert
-  (self : demand.Rows) (row : alloc.vec.Vec Std.Usize) :
-  Result demand.Rows
+/-- [rwlog_relational::demand::{rwlog_relational::demand::AnswerFamily}::insert]:
+    Source: 'relational/src/demand.rs', lines 38:4-44:5 -/
+def demand.AnswerFamily.insert
+  (self : demand.AnswerFamily) (row : alloc.vec.Vec Std.Usize) :
+  Result demand.AnswerFamily
   := do
   let s := alloc.vec.Vec.deref row
   let («at», t) ← trie.Trie.path self.key 0#usize s
@@ -309,11 +323,11 @@ def demand.Rows.insert
     let (_, r) ←
       index.Radix.Insts.Rwlog_relationalIndexIndex.insert self.seen «at» i
     let v ← alloc.vec.Vec.push self.delta row
-    ok { key := t, seen := r, delta := v }
+    ok { self with key := t, seen := r, delta := v }
   else ok { self with key := t }
 
 /-- [rwlog_relational::demand::column_order]: loop body 1:
-    Source: 'relational/src/demand.rs', lines 50:8-53:9 -/
+    Source: 'relational/src/demand.rs', lines 55:8-58:9 -/
 @[rust_loop_body]
 def demand.column_order_loop0_loop0.body
   (arguments : Slice Std.Usize) (i : Std.Usize)
@@ -343,7 +357,7 @@ def demand.column_order_loop0_loop0.body
   else ok (done (order, j))
 
 /-- [rwlog_relational::demand::column_order]: loop 1:
-    Source: 'relational/src/demand.rs', lines 50:8-53:9 -/
+    Source: 'relational/src/demand.rs', lines 55:8-58:9 -/
 @[rust_loop]
 def demand.column_order_loop0_loop0
   (arguments : Slice Std.Usize) (order : alloc.vec.Vec Std.Usize)
@@ -356,7 +370,7 @@ def demand.column_order_loop0_loop0
     (order, j)
 
 /-- [rwlog_relational::demand::column_order]: loop body 0:
-    Source: 'relational/src/demand.rs', lines 47:4-56:5 -/
+    Source: 'relational/src/demand.rs', lines 52:4-61:5 -/
 @[rust_loop_body]
 def demand.column_order_loop0.body
   (arguments : Slice Std.Usize) (order : alloc.vec.Vec Std.Usize)
@@ -378,7 +392,7 @@ def demand.column_order_loop0.body
   else ok (done order)
 
 /-- [rwlog_relational::demand::column_order]: loop 0:
-    Source: 'relational/src/demand.rs', lines 47:4-56:5 -/
+    Source: 'relational/src/demand.rs', lines 52:4-61:5 -/
 @[rust_loop]
 def demand.column_order_loop0
   (arguments : Slice Std.Usize) (order : alloc.vec.Vec Std.Usize)
@@ -390,48 +404,55 @@ def demand.column_order_loop0
     (order, i)
 
 /-- [rwlog_relational::demand::column_order]:
-    Source: 'relational/src/demand.rs', lines 44:0-58:1 -/
+    Source: 'relational/src/demand.rs', lines 49:0-63:1 -/
 @[reducible]
 def demand.column_order
   (arguments : Slice Std.Usize) : Result (alloc.vec.Vec Std.Usize) := do
   demand.column_order_loop0 arguments (alloc.vec.Vec.new Std.Usize) 0#usize
 
 /-- [rwlog_relational::demand::{impl core::clone::Clone for rwlog_relational::demand::Edge}::clone]:
-    Source: 'relational/src/demand.rs', lines 60:9-60:14
+    Source: 'relational/src/demand.rs', lines 65:9-65:14
     Visibility: public -/
 def demand.Edge.Insts.CoreCloneClone.clone
   (self : demand.Edge) : Result demand.Edge := do
   ok self
 
 /-- Trait implementation: [rwlog_relational::demand::{impl core::clone::Clone for rwlog_relational::demand::Edge}]
-    Source: 'relational/src/demand.rs', lines 60:9-60:14 -/
+    Source: 'relational/src/demand.rs', lines 65:9-65:14 -/
 @[reducible]
 def demand.Edge.Insts.CoreCloneClone : core.clone.Clone demand.Edge := {
   clone := demand.Edge.Insts.CoreCloneClone.clone
 }
 
 /-- Trait implementation: [rwlog_relational::demand::{impl core::marker::Copy for rwlog_relational::demand::Edge}]
-    Source: 'relational/src/demand.rs', lines 60:16-60:20 -/
+    Source: 'relational/src/demand.rs', lines 65:16-65:20 -/
 @[reducible]
 def demand.Edge.Insts.CoreMarkerCopy : core.marker.Copy demand.Edge := {
   cloneInst := demand.Edge.Insts.CoreCloneClone
 }
 
+/-- [rwlog_relational::product::{rwlog_relational::product::Union}::new]:
+    Source: 'relational/src/product.rs', lines 46:4-51:5 -/
+def product.Union.new : Result product.Union := do
+  ok { items := (alloc.vec.Vec.new product.Alternative), symbolic := false }
+
 /-- [rwlog_relational::demand::{rwlog_relational::demand::Input}::new]:
-    Source: 'relational/src/demand.rs', lines 75:4-83:5 -/
+    Source: 'relational/src/demand.rs', lines 81:4-90:5 -/
 def demand.Input.new : Result demand.Input := do
   let t ← trie.Trie.new
+  let u ← product.Union.new
   ok
     {
       arena := t,
       root := 0#usize,
       order := (alloc.vec.Vec.new Std.Usize),
       pending := (alloc.vec.Vec.new demand.Edge),
-      offset := 0#usize
+      offset := 0#usize,
+      alternatives := u
     }
 
 /-- [rwlog_relational::demand::{rwlog_relational::demand::Input}::feed]: loop body 0:
-    Source: 'relational/src/demand.rs', lines 88:8-91:9 -/
+    Source: 'relational/src/demand.rs', lines 95:8-98:9 -/
 @[rust_loop_body]
 def demand.Input.feed_loop.body
   (v : alloc.vec.Vec Std.Usize) (tuple : Slice Std.Usize) (t : trie.Trie)
@@ -450,7 +471,7 @@ def demand.Input.feed_loop.body
   else ok (done t)
 
 /-- [rwlog_relational::demand::{rwlog_relational::demand::Input}::feed]: loop 0:
-    Source: 'relational/src/demand.rs', lines 88:8-91:9 -/
+    Source: 'relational/src/demand.rs', lines 95:8-98:9 -/
 @[rust_loop]
 def demand.Input.feed_loop
   (t : trie.Trie) (v : alloc.vec.Vec Std.Usize) (tuple : Slice Std.Usize)
@@ -462,15 +483,29 @@ def demand.Input.feed_loop
     (t, «at», i)
 
 /-- [rwlog_relational::demand::{rwlog_relational::demand::Input}::feed]:
-    Source: 'relational/src/demand.rs', lines 85:4-92:5 -/
+    Source: 'relational/src/demand.rs', lines 92:4-99:5 -/
 def demand.Input.feed
   (self : demand.Input) (tuple : Slice Std.Usize) : Result demand.Input := do
   let t ←
     demand.Input.feed_loop self.arena self.order tuple self.root 0#usize
   ok { self with arena := t }
 
+/-- [rwlog_relational::demand::{rwlog_relational::demand::Input}::remember]:
+    Source: 'relational/src/demand.rs', lines 101:4-105:5 -/
+def demand.Input.remember
+  (self : demand.Input) (terms : Slice Std.Usize) (first : Std.Usize)
+  («end» : Std.Usize) :
+  Result demand.Input
+  := do
+  let i ← Slice.index_usize terms 0#usize
+  let i1 ← Slice.index_usize terms 1#usize
+  let v ←
+    alloc.vec.Vec.push self.alternatives.items (product.Alternative.Source i i1
+      first «end»)
+  ok { self with alternatives := { self.alternatives with items := v } }
+
 /-- [rwlog_relational::demand::{rwlog_relational::demand::Input}::include]: loop body 0:
-    Source: 'relational/src/demand.rs', lines 104:16-110:17 -/
+    Source: 'relational/src/demand.rs', lines 129:16-135:17 -/
 @[rust_loop_body]
 def demand.Input.include_loop.body
   (ids : alloc.vec.Vec Std.Usize) (self : demand.Input) (i : Std.Usize) :
@@ -489,7 +524,7 @@ def demand.Input.include_loop.body
   else ok (done self)
 
 /-- [rwlog_relational::demand::{rwlog_relational::demand::Input}::include]: loop 0:
-    Source: 'relational/src/demand.rs', lines 104:16-110:17 -/
+    Source: 'relational/src/demand.rs', lines 129:16-135:17 -/
 @[rust_loop]
 def demand.Input.include_loop
   (self : demand.Input) (ids : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
@@ -500,7 +535,7 @@ def demand.Input.include_loop
     (self, i)
 
 /-- [rwlog_relational::demand::{rwlog_relational::demand::Input}::include]:
-    Source: 'relational/src/demand.rs', lines 94:4-118:5 -/
+    Source: 'relational/src/demand.rs', lines 107:4-143:5 -/
 def demand.Input.include
   {P : Type _} (PatternsInst : demand.Patterns P) (self : demand.Input)
   (patterns : P) (predicate : planner.Predicate) :
@@ -508,16 +543,26 @@ def demand.Input.include
   := do
   match predicate with
   | planner.Predicate.Empty => ok (true, self)
-  | planner.Predicate.Pattern origin terms _ _ =>
+  | planner.Predicate.Pattern origin terms first_guard end_guard =>
     let o ← PatternsInst.inhabited patterns origin
     match o with
-    | none => ok (false, self)
+    | none =>
+      let s := alloc.vec.Vec.deref terms
+      let self1 ← demand.Input.remember self s first_guard end_guard
+      ok (false,
+        {
+          self1
+            with
+            alternatives := { self1.alternatives with symbolic := true }
+        })
     | some b =>
       if b
       then
         let s := alloc.vec.Vec.deref terms
         let self1 ← demand.Input.feed self s
-        ok (true, self1)
+        let s1 := alloc.vec.Vec.deref terms
+        let self2 ← demand.Input.remember self1 s1 first_guard end_guard
+        ok (true, self2)
       else ok (true, self)
   | planner.Predicate.Call id =>
     let v ←
@@ -764,10 +809,11 @@ def planner.PlannerRadixQueueWork.new
     (queue.Queue.Insts.Rwlog_relationalQueueFifo
     planner.Work.Insts.CoreMarkerCopy) root r q
 
-/-- [rwlog_relational::demand::{rwlog_relational::demand::Execution}::new]:
-    Source: 'relational/src/demand.rs', lines 151:4-159:5
+/-- [rwlog_relational::demand::{rwlog_relational::demand::Execution<F>}::new]:
+    Source: 'relational/src/demand.rs', lines 178:4-186:5
     Visibility: public -/
-def demand.Execution.new (root : Std.Usize) : Result demand.Execution := do
+def demand.Execution.new
+  (F : Type _) (root : Std.Usize) : Result (demand.Execution F) := do
   let p ← planner.PlannerRadixQueueWork.new root
   let r ← index.Radix.new
   ok
@@ -775,18 +821,36 @@ def demand.Execution.new (root : Std.Usize) : Result demand.Execution := do
       plan := p,
       table_at := r,
       tables := (alloc.vec.Vec.new demand.Table),
-      stack := (alloc.vec.Vec.new (Option demand.Task)),
+      stack := (alloc.vec.Vec.new (Option (demand.Task F))),
       height := 0#usize
     }
 
-/-- [rwlog_relational::demand::{rwlog_relational::demand::Execution}::available]:
-    Source: 'relational/src/demand.rs', lines 161:4-163:5
+/-- [rwlog_relational::demand::{rwlog_relational::demand::Execution<F>}::available]:
+    Source: 'relational/src/demand.rs', lines 188:4-190:5
     Visibility: public -/
-def demand.Execution.available (self : demand.Execution) : Result Bool := do
+def demand.Execution.available
+  {F : Type _} (self : demand.Execution F) : Result Bool := do
   let b ← alloc.vec.Vec.is_empty self.tables
   if b
   then ok true
   else ok (self.height > 0#usize)
+
+/-- [rwlog_relational::product::{rwlog_relational::product::Layout}::new]:
+    Source: 'relational/src/product.rs', lines 68:4-81:5 -/
+def product.Layout.new : Result product.Layout := do
+  ok
+    {
+      unions := (alloc.vec.Vec.new product.Union),
+      mixed := false,
+      incidence := (alloc.vec.Vec.new (alloc.vec.Vec Std.Usize)),
+      projection := (alloc.vec.Vec.new Std.Usize),
+      ports := (alloc.vec.Vec.new Std.Usize),
+      selectors := (alloc.vec.Vec.new Std.Usize),
+      slot := 0#usize,
+      factor := 0#usize,
+      label := 0#usize,
+      root := 0#usize
+    }
 
 /-- [rwlog_relational::join::{rwlog_relational::join::Join}::new]:
     Source: 'relational/src/join.rs', lines 115:4-126:5
@@ -805,19 +869,20 @@ def join.Join.new : Result join.Join := do
       values := (alloc.vec.Vec.new Std.Usize)
     }
 
-/-- [rwlog_relational::demand::{rwlog_relational::demand::Execution}::demand]:
-    Source: 'relational/src/demand.rs', lines 165:4-184:5 -/
+/-- [rwlog_relational::demand::{rwlog_relational::demand::Execution<F>}::demand]:
+    Source: 'relational/src/demand.rs', lines 192:4-213:5 -/
 def demand.Execution.demand
-  (self : demand.Execution) (region : Std.Usize) :
-  Result demand.Execution
+  {F : Type _} (self : demand.Execution F) (region : Std.Usize) :
+  Result (demand.Execution F)
   := do
   let i := alloc.vec.Vec.len self.tables
   let (_, r) ←
     index.Radix.Insts.Rwlog_relationalIndexIndex.insert self.table_at region i
-  let r1 ← demand.Rows.new
+  let af ← demand.AnswerFamily.new
   let v ←
     alloc.vec.Vec.push self.tables
-      ({ state := demand.State.Active, rows := r1 } : demand.Table)
+      ({ state := demand.State.Active, family := af } : demand.Table)
+  let l ← product.Layout.new
   let i1 ← demand.Input.new
   let j ← join.Join.new
   let i2 := alloc.vec.Vec.len self.stack
@@ -827,19 +892,33 @@ def demand.Execution.demand
       do
       let (_, index_mut_back) ←
         alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Option
-          demand.Task)) self.stack self.height
+          (demand.Task F))) self.stack self.height
       ok (index_mut_back (some
-        { region, factor := 0#usize, input := i1, join := j, supported := true
+        {
+          layout := l,
+          candidate := none,
+          region,
+          factor := 0#usize,
+          input := i1,
+          join := j,
+          supported := true
         }))
     else
       alloc.vec.Vec.push self.stack (some
-        ({ region, factor := 0#usize, input := i1, join := j, supported := true
-         } : demand.Task))
+        ({
+           layout := l,
+           candidate := none,
+           region,
+           factor := 0#usize,
+           input := i1,
+           join := j,
+           supported := true
+         } : demand.Task F))
   let i3 ← self.height + 1#usize
   ok { self with table_at := r, tables := v, stack := v1, height := i3 }
 
-/-- [rwlog_relational::demand::{rwlog_relational::demand::Execution}::inline]: loop body 0:
-    Source: 'relational/src/demand.rs', lines 200:8-207:5 -/
+/-- [rwlog_relational::demand::{rwlog_relational::demand::Execution<F>}::inline]: loop body 0:
+    Source: 'relational/src/demand.rs', lines 229:8-236:5 -/
 @[rust_loop_body]
 def demand.Execution.inline_loop.body
   (v : alloc.vec.Vec Std.Usize) (v1 : alloc.vec.Vec Std.Usize) (i : Std.Usize)
@@ -860,8 +939,8 @@ def demand.Execution.inline_loop.body
          ok (cont i4)
   else ok (done true)
 
-/-- [rwlog_relational::demand::{rwlog_relational::demand::Execution}::inline]: loop 0:
-    Source: 'relational/src/demand.rs', lines 200:8-207:5 -/
+/-- [rwlog_relational::demand::{rwlog_relational::demand::Execution<F>}::inline]: loop 0:
+    Source: 'relational/src/demand.rs', lines 229:8-236:5 -/
 @[rust_loop]
 def demand.Execution.inline_loop
   (v : alloc.vec.Vec Std.Usize) (v1 : alloc.vec.Vec Std.Usize) (i : Std.Usize)
@@ -872,10 +951,12 @@ def demand.Execution.inline_loop
     (fun i1 => demand.Execution.inline_loop.body v v1 i1)
     i
 
-/-- [rwlog_relational::demand::{rwlog_relational::demand::Execution}::inline]:
-    Source: 'relational/src/demand.rs', lines 188:4-207:5 -/
+/-- [rwlog_relational::demand::{rwlog_relational::demand::Execution<F>}::inline]:
+    Source: 'relational/src/demand.rs', lines 217:4-236:5 -/
 def demand.Execution.inline
-  (edge : demand.Edge) (region : planner.Region) : Result Bool := do
+  (F : Type _) (edge : demand.Edge) (region : planner.Region) :
+  Result Bool
+  := do
   if edge.inline
   then
     let i := alloc.vec.Vec.len region.factors
@@ -902,6 +983,246 @@ def demand.Execution.inline
           demand.Execution.inline_loop region.interface factor.arguments
             0#usize
   else ok false
+
+/-- [rwlog_relational::product::{rwlog_relational::product::Candidate<F>}::step]:
+    Source: 'relational/src/product.rs', lines 160:4-217:5 -/
+def product.Candidate.step
+  {F : Type _} {P : Type _} (demandPatternsInst : demand.Patterns P)
+  (ProductInst : product.Product F P) (self : product.Candidate F) (source : P)
+  (layout : product.Layout) (region : planner.Region)
+  (tables : Slice demand.Table) :
+  Result (Std.U8 × (product.Candidate F))
+  := do
+  let i := alloc.vec.Vec.len region.incidence
+  let (b, t) ← ProductInst.allocate self.product i
+  if b
+  then
+    let i1 := alloc.vec.Vec.len layout.ports
+    if self.offset < i1
+    then
+      let s ← demandPatternsInst.terms source
+      let s1 := alloc.vec.Vec.deref self.selected
+      let s2 ← demandPatternsInst.guards source
+      let s3 := alloc.vec.Vec.deref layout.ports
+      let (b1, t1) ← ProductInst.«include» t s s1 s2 0#usize 0#usize s3
+      if b1
+      then
+        let i2 := alloc.vec.Vec.len layout.ports
+        ok (0#u8, { self with product := t1, offset := i2 })
+      else ok (0#u8, { self with product := t1 })
+    else
+      let i2 := alloc.vec.Vec.len layout.ports
+      let pos ← self.offset - i2
+      let i3 := alloc.vec.Vec.len layout.selectors
+      if pos = i3
+      then
+        let s := alloc.vec.Vec.deref region.interface
+        let (i4, t1) ← ProductInst.step t source s
+        ok (i4, { self with product := t1 })
+      else
+        let factor ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+            layout.selectors pos
+        let f ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            planner.Factor) region.factors factor
+        let u ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            product.Union) layout.unions factor
+        let i4 ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+            self.selected self.offset
+        let branch ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            product.Alternative) u.items i4
+        let (t1, done1) ←
+          match branch with
+          | product.Alternative.Source x y first «end» =>
+            do
+            let s ← demandPatternsInst.terms source
+            let s1 ← lift (Array.to_slice (Array.make 2#usize [ x, y ]))
+            let s2 ← demandPatternsInst.guards source
+            let s3 := alloc.vec.Vec.deref f.arguments
+            let (done2, t2) ←
+              ProductInst.«include» t s s1 s2 first «end» s3
+            ok (t2, done2)
+          | product.Alternative.Finite table row =>
+            do
+            let s ← demandPatternsInst.terms source
+            let t2 ← Slice.index_usize tables table
+            let v ←
+              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                (alloc.vec.Vec Std.Usize)) t2.family.delta row
+            let s1 := alloc.vec.Vec.deref v
+            let s2 ← demandPatternsInst.guards source
+            let s3 := alloc.vec.Vec.deref f.arguments
+            let (done2, t3) ←
+              ProductInst.«include» t s s1 s2 0#usize 0#usize s3
+            ok (t3, done2)
+          | product.Alternative.Scoped table row =>
+            do
+            let t2 ← Slice.index_usize tables table
+            let (v, v1, v2) ←
+              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                ((alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize)) ×
+                (alloc.vec.Vec Std.Usize) × (alloc.vec.Vec Std.Usize)))
+                t2.family.spans row
+            let s := alloc.vec.Vec.deref v
+            let s1 := alloc.vec.Vec.deref v1
+            let s2 := alloc.vec.Vec.deref v2
+            let i5 := alloc.vec.Vec.len v2
+            let s3 := alloc.vec.Vec.deref f.arguments
+            let (done2, t3) ← ProductInst.«include» t s s1 s2 0#usize i5 s3
+            ok (t3, done2)
+        if done1
+        then
+          let i5 ← self.offset + 1#usize
+          ok (0#u8, { self with product := t1, offset := i5 })
+        else ok (0#u8, { self with product := t1 })
+  else ok (0#u8, { self with product := t })
+
+/-- [rwlog_relational::product::{rwlog_relational::product::Candidate<F>}::finish]:
+    Source: 'relational/src/product.rs', lines 151:4-156:5 -/
+def product.Candidate.finish
+  {F : Type _} {P : Type _} (ProductInst : product.Product F P)
+  (self : product.Candidate F) :
+  Result ((alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize)) × (alloc.vec.Vec
+    Std.Usize) × (alloc.vec.Vec Std.Usize))
+  := do
+  ProductInst.finish self.product
+
+/-- [rwlog_relational::product::{rwlog_relational::product::Candidate<F>}::new]:
+    Source: 'relational/src/product.rs', lines 140:4-149:5 -/
+def product.Candidate.new
+  {F : Type _} {P : Type _} (ProductInst : product.Product F P)
+  (selected : alloc.vec.Vec Std.Usize) :
+  Result (product.Candidate F)
+  := do
+  let t ← ProductInst.new
+  ok { product := t, selected, offset := 0#usize }
+
+/-- [rwlog_relational::product::{rwlog_relational::product::Layout}::expose]:
+    Source: 'relational/src/product.rs', lines 83:4-86:5 -/
+def product.Layout.expose
+  (self : product.Layout) (bucket : alloc.vec.Vec Std.Usize) :
+  Result product.Layout
+  := do
+  let i := alloc.vec.Vec.len self.incidence
+  let v ← alloc.vec.Vec.push self.projection i
+  let v1 ← alloc.vec.Vec.push self.incidence bucket
+  ok { self with incidence := v1, projection := v }
+
+/-- [rwlog_relational::join::{rwlog_relational::join::Join}::add_factor]:
+    Source: 'relational/src/join.rs', lines 128:4-132:5
+    Visibility: public -/
+def join.Join.add_factor
+  (self : join.Join) (root : Std.Usize) : Result (Std.Usize × join.Join) := do
+  let id := alloc.vec.Vec.len self.tips
+  let v ← alloc.vec.Vec.push self.tips root
+  ok (id, { self with tips := v })
+
+/-- [rwlog_relational::product::{rwlog_relational::product::Layout}::prepare]: loop body 0:
+    Source: 'relational/src/product.rs', lines 95:12-101:13 -/
+@[rust_loop_body]
+def product.Layout.prepare_loop.body
+  (v : alloc.vec.Vec product.Union) (bucket : alloc.vec.Vec Std.Usize)
+  (finite : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.Usize) × Std.Usize) (alloc.vec.Vec
+    Std.Usize))
+  := do
+  let i1 := alloc.vec.Vec.len bucket
+  if i < i1
+  then
+    let id ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        bucket i
+    let u ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice product.Union)
+        v id
+    let finite1 ←
+      if u.symbolic
+      then ok finite
+      else alloc.vec.Vec.push finite id
+    let i2 ← i + 1#usize
+    ok (cont (finite1, i2))
+  else ok (done finite)
+
+/-- [rwlog_relational::product::{rwlog_relational::product::Layout}::prepare]: loop 0:
+    Source: 'relational/src/product.rs', lines 95:12-101:13 -/
+@[rust_loop]
+def product.Layout.prepare_loop
+  (v : alloc.vec.Vec product.Union) (bucket : alloc.vec.Vec Std.Usize)
+  (finite : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.Usize)
+  := do
+  loop
+    (fun (finite1, i1) => product.Layout.prepare_loop.body v bucket finite1 i1)
+    (finite, i)
+
+/-- [rwlog_relational::product::{rwlog_relational::product::Layout}::prepare]:
+    Source: 'relational/src/product.rs', lines 90:4-130:5 -/
+def product.Layout.prepare
+  (self : product.Layout) (region : planner.Region) (arena : trie.Trie)
+  (cursor : join.Join) :
+  Result (Bool × product.Layout × trie.Trie × join.Join)
+  := do
+  let i := alloc.vec.Vec.len region.incidence
+  if self.slot < i
+  then
+    let bucket ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
+        Std.Usize)) region.incidence self.slot
+    let finite ←
+      product.Layout.prepare_loop self.unions bucket (alloc.vec.Vec.new
+        Std.Usize) 0#usize
+    let b ← alloc.vec.Vec.is_empty finite
+    let self1 ←
+      if b
+      then ok self
+      else
+        do
+        let v ← alloc.vec.Vec.push self.ports self.slot
+        product.Layout.expose { self with ports := v } finite
+    let i1 ← self1.slot + 1#usize
+    ok (false, { self1 with slot := i1 }, arena, cursor)
+  else
+    let i1 := alloc.vec.Vec.len self.unions
+    if self.factor = i1
+    then ok (true, self, arena, cursor)
+    else
+      let union ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          product.Union) self.unions self.factor
+      if union.symbolic
+      then
+        let (self1, arena1, cursor1) ←
+          if self.label = 0#usize
+          then
+            do
+            let (i2, arena2) ← trie.Trie.root arena
+            let (i3, cursor2) ← join.Join.add_factor cursor i2
+            let bucket ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.Usize) i3
+            let v ← alloc.vec.Vec.push self.selectors self.factor
+            let self2 ←
+              product.Layout.expose { self with selectors := v, root := i2 }
+                bucket
+            ok (self2, arena2, cursor2)
+          else ok (self, arena, cursor)
+        let (_, arena2) ← trie.Trie.extend arena1 self1.root self1.label
+        let i2 ← self1.label + 1#usize
+        let u ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            product.Union) self1.unions self1.factor
+        let i3 := alloc.vec.Vec.len u.items
+        if i2 < i3
+        then ok (false, { self1 with label := i2 }, arena2, cursor1)
+        else
+          let i4 ← self1.factor + 1#usize
+          ok (false, { self1 with factor := i4, label := 0#usize }, arena2,
+            cursor1)
+      else
+        let i2 ← self.factor + 1#usize
+        ok (false, { self with factor := i2 }, arena, cursor)
 
 /-- [rwlog_relational::planner::{rwlog_relational::planner::Planner<M, Q>}::region]:
     Source: 'relational/src/planner.rs', lines 126:4-128:5
@@ -1023,7 +1344,7 @@ def join.pivot
     ok (some best)
 
 /-- [rwlog_relational::join::{rwlog_relational::join::Join}::open]:
-    Source: 'relational/src/join.rs', lines 132:4-154:5 -/
+    Source: 'relational/src/join.rs', lines 134:4-156:5 -/
 def join.Join.open
   (self : join.Join) (arena : trie.Trie) («variable» : Std.Usize)
   (incident : Slice Std.Usize) :
@@ -1193,26 +1514,24 @@ def join.Fiber.probe
       ok (true, { self with scanned := i, answers := v })
 
 /-- [rwlog_relational::join::{rwlog_relational::join::Join}::step]:
-    Source: 'relational/src/join.rs', lines 158:4-190:5
+    Source: 'relational/src/join.rs', lines 160:4-197:5
     Visibility: public -/
 def join.Join.step
-  (self : join.Join) (region : planner.Region) (arena : trie.Trie) :
+  (self : join.Join) (incidence : Slice (alloc.vec.Vec Std.Usize))
+  (interface : Slice Std.Usize) (arena : trie.Trie) :
   Result (join.JoinStep × join.Join)
   := do
   let depth := alloc.vec.Vec.len self.values
-  let i := alloc.vec.Vec.len region.incidence
+  let i := Slice.len incidence
   if depth = i
   then
-    let s := alloc.vec.Vec.deref region.interface
-    let s1 := alloc.vec.Vec.deref self.values
-    let row ← join.gather s s1
+    let s := alloc.vec.Vec.deref self.values
+    let row ← join.gather interface s
     let i1 ← depth - 1#usize
     let v ← alloc.vec.Vec.resize core.clone.CloneUsize self.values i1 0#usize
     ok (join.JoinStep.Row row, { self with values := v })
   else
-    let incident ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
-        Std.Usize)) region.incidence depth
+    let incident ← Slice.index_usize incidence depth
     let i1 := alloc.vec.Vec.len self.stack
     if i1 = depth
     then
@@ -1267,20 +1586,13 @@ def join.Join.step
             ok (join.JoinStep.Pending,
               { self with fibers := v4, stack := v2, tips := v, values := v3 })
 
-/-- [rwlog_relational::join::{rwlog_relational::join::Join}::add_factor]:
-    Source: 'relational/src/join.rs', lines 128:4-130:5
-    Visibility: public -/
-def join.Join.add_factor
-  (self : join.Join) (root : Std.Usize) : Result join.Join := do
-  let v ← alloc.vec.Vec.push self.tips root
-  ok { self with tips := v }
-
-/-- [rwlog_relational::demand::{rwlog_relational::demand::Execution}::tick]:
-    Source: 'relational/src/demand.rs', lines 209:4-281:5 -/
+/-- [rwlog_relational::demand::{rwlog_relational::demand::Execution<F>}::tick]:
+    Source: 'relational/src/demand.rs', lines 238:4-362:5 -/
 def demand.Execution.tick
-  {P : Type _} (PatternsInst : demand.Patterns P) (self : demand.Execution)
+  {F : Type _} {P : Type _} (PatternsInst : demand.Patterns P)
+  (productProductInst : product.Product F P) (self : demand.Execution F)
   (patterns : P) :
-  Result ((Bool × Bool) × demand.Execution)
+  Result ((Bool × Bool) × (demand.Execution F))
   := do
   if self.height = 0#usize
   then
@@ -1290,7 +1602,7 @@ def demand.Execution.tick
     let depth ← self.height - 1#usize
     let (o, index_mut_back) ←
       alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Option
-        demand.Task)) self.stack depth
+        (demand.Task F))) self.stack depth
     match o with
     | none =>
       let v := index_mut_back none
@@ -1321,7 +1633,7 @@ def demand.Execution.tick
             let v := index_mut_back o
             ok ((false, false), { self with stack := v })
           | some child =>
-            let b ← demand.Execution.inline edge child
+            let b ← demand.Execution.inline F edge child
             if b
             then
               let v ←
@@ -1330,13 +1642,10 @@ def demand.Execution.tick
               let f ←
                 alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
                   planner.Factor) child.factors 0#usize
-              let (b1, i1) ←
+              let (_, i1) ←
                 demand.Input.include PatternsInst
                   { task.input with pending := v } patterns f.predicate
-              let v1 :=
-                index_mut_back (some
-                  { task with input := i1, supported := (task.supported && b1)
-                  })
+              let v1 := index_mut_back (some { task with input := i1 })
               ok ((false, false), { self with stack := v1 })
             else
               let o3 ←
@@ -1368,34 +1677,76 @@ def demand.Execution.tick
                       })
                   ok ((false, false), { self with stack := v1 })
                 | demand.State.Sealed =>
-                  let i1 := alloc.vec.Vec.len table.rows.delta
+                  let i1 := alloc.vec.Vec.len table.family.delta
                   if task.input.offset < i1
                   then
                     let v ←
                       alloc.vec.Vec.index
                         (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
-                        Std.Usize)) table.rows.delta task.input.offset
+                        Std.Usize)) table.family.delta task.input.offset
                     let s := alloc.vec.Vec.deref v
                     let i2 ← demand.Input.feed task.input s
+                    let v1 ←
+                      alloc.vec.Vec.push i2.alternatives.items
+                        (product.Alternative.Finite index task.input.offset)
                     let i3 ← i2.offset + 1#usize
-                    let v1 :=
-                      index_mut_back (some
-                        { task with input := { i2 with offset := i3 } })
-                    ok ((false, false), { self with stack := v1 })
-                  else
-                    let v ←
-                      alloc.vec.Vec.resize demand.Edge.Insts.CoreCloneClone
-                        task.input.pending i edge
-                    let v1 :=
+                    let v2 :=
                       index_mut_back (some
                         {
                           task
                             with
                             input :=
-                              { task.input with pending := v, offset := 0#usize
+                              {
+                                i2
+                                  with
+                                  offset := i3,
+                                  alternatives :=
+                                    { i2.alternatives with items := v1 }
                               }
                         })
-                    ok ((false, false), { self with stack := v1 })
+                    ok ((false, false), { self with stack := v2 })
+                  else
+                    let i2 := alloc.vec.Vec.len table.family.delta
+                    let span ← task.input.offset - i2
+                    let i3 := alloc.vec.Vec.len table.family.spans
+                    if span < i3
+                    then
+                      let v ←
+                        alloc.vec.Vec.push task.input.alternatives.items
+                          (product.Alternative.Scoped index span)
+                      let i4 ← task.input.offset + 1#usize
+                      let v1 :=
+                        index_mut_back (some
+                          {
+                            task
+                              with
+                              input :=
+                                {
+                                  task.input
+                                    with
+                                    offset := i4,
+                                    alternatives :=
+                                      { items := v, symbolic := true }
+                                }
+                          })
+                      ok ((false, false), { self with stack := v1 })
+                    else
+                      let v ←
+                        alloc.vec.Vec.resize demand.Edge.Insts.CoreCloneClone
+                          task.input.pending i edge
+                      let v1 :=
+                        index_mut_back (some
+                          {
+                            task
+                              with
+                              input :=
+                                {
+                                  task.input
+                                    with
+                                    pending := v, offset := 0#usize
+                                }
+                          })
+                      ok ((false, false), { self with stack := v1 })
                 | demand.State.Unsupported =>
                   let v ←
                     alloc.vec.Vec.resize demand.Edge.Insts.CoreCloneClone
@@ -1411,94 +1762,423 @@ def demand.Execution.tick
                       })
                   ok ((false, false), { self with stack := v1 })
         else
-          let i := alloc.vec.Vec.len region.factors
-          if task.factor < i
+          let i := alloc.vec.Vec.len task.layout.unions
+          let (v, b, u) ←
+            if i < task.factor
+            then
+              do
+              let u1 ← product.Union.new
+              let (union, u2) := core.mem.replace task.input.alternatives u1
+              let v1 ← alloc.vec.Vec.push task.layout.unions union
+              ok (v1, task.layout.mixed || union.symbolic, u2)
+            else
+              ok (task.layout.unions, task.layout.mixed,
+                task.input.alternatives)
+          let i1 := alloc.vec.Vec.len region.factors
+          if task.factor < i1
           then
             let factor ←
               alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
                 planner.Factor) region.factors task.factor
             let s := alloc.vec.Vec.deref factor.arguments
-            let v ← demand.column_order s
-            let (i1, t) ← trie.Trie.root task.input.arena
-            let j ← join.Join.add_factor task.join i1
-            let (b, i2) ←
+            let v1 ← demand.column_order s
+            let (i2, t) ← trie.Trie.root task.input.arena
+            let (_, j) ← join.Join.add_factor task.join i2
+            let (_, i3) ←
               demand.Input.include PatternsInst
-                { task.input with arena := t, root := i1, order := v } patterns
-                factor.predicate
-            let i3 ← task.factor + 1#usize
-            let v1 :=
+                {
+                  task.input
+                    with
+                    arena := t, root := i2, order := v1, alternatives := u
+                } patterns factor.predicate
+            let i4 ← task.factor + 1#usize
+            let v2 :=
               index_mut_back (some
                 {
                   task
                     with
-                    factor := i3,
-                    input := i2,
-                    join := j,
-                    supported := (task.supported && b)
+                    layout := { task.layout with unions := v, mixed := b },
+                    factor := i4,
+                    input := i3,
+                    join := j
                 })
-            ok ((false, false), { self with stack := v1 })
+            ok ((false, false), { self with stack := v2 })
           else
             let o2 ←
               index.Radix.Insts.Rwlog_relationalIndexIndex.get self.table_at
                 task.region
             match o2 with
             | none =>
-              let v := index_mut_back o
-              ok ((false, false), { self with stack := v })
+              let v1 :=
+                index_mut_back (some
+                  {
+                    task
+                      with
+                      layout := { task.layout with unions := v, mixed := b },
+                      input := { task.input with alternatives := u }
+                  })
+              ok ((false, false), { self with stack := v1 })
             | some table =>
               if task.supported
               then
-                let (js, j) ←
-                  join.Join.step task.join region task.input.arena
-                match js with
-                | join.JoinStep.Pending =>
-                  let v := index_mut_back (some { task with join := j })
-                  ok ((false, false), { self with stack := v })
-                | join.JoinStep.Probe =>
-                  let v := index_mut_back (some { task with join := j })
-                  ok ((true, false), { self with stack := v })
-                | join.JoinStep.Reuse =>
-                  let v := index_mut_back (some { task with join := j })
-                  ok ((false, true), { self with stack := v })
-                | join.JoinStep.Row row =>
-                  let (t, index_mut_back1) ←
-                    alloc.vec.Vec.index_mut
-                      (core.slice.index.SliceIndexUsizeSlice demand.Table)
-                      self.tables table
-                  let r ← demand.Rows.insert t.rows row
-                  let v := index_mut_back1 { t with rows := r }
-                  let v1 := index_mut_back (some { task with join := j })
-                  ok ((false, false), { self with tables := v, stack := v1 })
-                | join.JoinStep.Exhausted =>
-                  let (t, index_mut_back1) ←
-                    alloc.vec.Vec.index_mut
-                      (core.slice.index.SliceIndexUsizeSlice demand.Table)
-                      self.tables table
-                  let v := index_mut_back (some { task with join := j })
-                  let (_, index_mut_back2) ←
-                    alloc.vec.Vec.index_mut
-                      (core.slice.index.SliceIndexUsizeSlice (Option
-                      demand.Task)) v depth
-                  let v1 :=
-                    index_mut_back1 { t with state := demand.State.Sealed }
-                  let v2 := index_mut_back2 none
-                  ok ((false, false),
-                    { self with tables := v1, stack := v2, height := depth })
+                match task.candidate with
+                | none =>
+                  if b
+                  then
+                    let (b1, layout, t, j) ←
+                      product.Layout.prepare
+                        { task.layout with unions := v, mixed := b } region
+                        task.input.arena task.join
+                    if b1
+                    then
+                      let s := alloc.vec.Vec.deref layout.incidence
+                      let s1 := alloc.vec.Vec.deref layout.projection
+                      let (step, j1) ← join.Join.step j s s1 t
+                      match step with
+                      | join.JoinStep.Pending =>
+                        let v1 :=
+                          index_mut_back (some
+                            {
+                              task
+                                with
+                                layout,
+                                input :=
+                                  {
+                                    task.input
+                                      with
+                                      arena := t, alternatives := u
+                                  },
+                                join := j1
+                            })
+                        ok ((false, false), { self with stack := v1 })
+                      | join.JoinStep.Probe =>
+                        let v1 :=
+                          index_mut_back (some
+                            {
+                              task
+                                with
+                                layout,
+                                input :=
+                                  {
+                                    task.input
+                                      with
+                                      arena := t, alternatives := u
+                                  },
+                                join := j1
+                            })
+                        ok ((true, false), { self with stack := v1 })
+                      | join.JoinStep.Reuse =>
+                        let v1 :=
+                          index_mut_back (some
+                            {
+                              task
+                                with
+                                layout,
+                                input :=
+                                  {
+                                    task.input
+                                      with
+                                      arena := t, alternatives := u
+                                  },
+                                join := j1
+                            })
+                        ok ((false, true), { self with stack := v1 })
+                      | join.JoinStep.Row row =>
+                        if layout.mixed
+                        then
+                          let c ←
+                            product.Candidate.new productProductInst row
+                          let v1 :=
+                            index_mut_back (some
+                              {
+                                task
+                                  with
+                                  layout,
+                                  candidate := (some c),
+                                  input :=
+                                    {
+                                      task.input
+                                        with
+                                        arena := t, alternatives := u
+                                    },
+                                  join := j1
+                              })
+                          ok ((false, false), { self with stack := v1 })
+                        else
+                          let (t1, index_mut_back1) ←
+                            alloc.vec.Vec.index_mut
+                              (core.slice.index.SliceIndexUsizeSlice
+                              demand.Table) self.tables table
+                          let af ← demand.AnswerFamily.insert t1.family row
+                          let v1 := index_mut_back1 { t1 with family := af }
+                          let v2 :=
+                            index_mut_back (some
+                              {
+                                task
+                                  with
+                                  layout,
+                                  input :=
+                                    {
+                                      task.input
+                                        with
+                                        arena := t, alternatives := u
+                                    },
+                                  join := j1
+                              })
+                          ok ((false, false),
+                            { self with tables := v1, stack := v2 })
+                      | join.JoinStep.Exhausted =>
+                        let (t1, index_mut_back1) ←
+                          alloc.vec.Vec.index_mut
+                            (core.slice.index.SliceIndexUsizeSlice
+                            demand.Table) self.tables table
+                        let v1 :=
+                          index_mut_back (some
+                            {
+                              task
+                                with
+                                layout,
+                                input :=
+                                  {
+                                    task.input
+                                      with
+                                      arena := t, alternatives := u
+                                  },
+                                join := j1
+                            })
+                        let (_, index_mut_back2) ←
+                          alloc.vec.Vec.index_mut
+                            (core.slice.index.SliceIndexUsizeSlice (Option
+                            (demand.Task F))) v1 depth
+                        let v2 :=
+                          index_mut_back1
+                            { t1 with state := demand.State.Sealed }
+                        let v3 := index_mut_back2 none
+                        ok ((false, false),
+                          {
+                            self
+                              with
+                              tables := v2, stack := v3, height := depth
+                          })
+                    else
+                      let v1 :=
+                        index_mut_back (some
+                          {
+                            task
+                              with
+                              layout,
+                              input :=
+                                { task.input with arena := t, alternatives := u
+                                },
+                              join := j
+                          })
+                      ok ((false, false), { self with stack := v1 })
+                  else
+                    let s := alloc.vec.Vec.deref region.incidence
+                    let s1 := alloc.vec.Vec.deref region.interface
+                    let (step, j) ←
+                      join.Join.step task.join s s1 task.input.arena
+                    match step with
+                    | join.JoinStep.Pending =>
+                      let v1 :=
+                        index_mut_back (some
+                          {
+                            task
+                              with
+                              layout :=
+                                { task.layout with unions := v, mixed := b },
+                              input := { task.input with alternatives := u },
+                              join := j
+                          })
+                      ok ((false, false), { self with stack := v1 })
+                    | join.JoinStep.Probe =>
+                      let v1 :=
+                        index_mut_back (some
+                          {
+                            task
+                              with
+                              layout :=
+                                { task.layout with unions := v, mixed := b },
+                              input := { task.input with alternatives := u },
+                              join := j
+                          })
+                      ok ((true, false), { self with stack := v1 })
+                    | join.JoinStep.Reuse =>
+                      let v1 :=
+                        index_mut_back (some
+                          {
+                            task
+                              with
+                              layout :=
+                                { task.layout with unions := v, mixed := b },
+                              input := { task.input with alternatives := u },
+                              join := j
+                          })
+                      ok ((false, true), { self with stack := v1 })
+                    | join.JoinStep.Row row =>
+                      if b
+                      then
+                        let c ← product.Candidate.new productProductInst row
+                        let v1 :=
+                          index_mut_back (some
+                            {
+                              task
+                                with
+                                layout :=
+                                  { task.layout with unions := v, mixed := b },
+                                candidate := (some c),
+                                input := { task.input with alternatives := u },
+                                join := j
+                            })
+                        ok ((false, false), { self with stack := v1 })
+                      else
+                        let (t, index_mut_back1) ←
+                          alloc.vec.Vec.index_mut
+                            (core.slice.index.SliceIndexUsizeSlice
+                            demand.Table) self.tables table
+                        let af ← demand.AnswerFamily.insert t.family row
+                        let v1 := index_mut_back1 { t with family := af }
+                        let v2 :=
+                          index_mut_back (some
+                            {
+                              task
+                                with
+                                layout :=
+                                  { task.layout with unions := v, mixed := b },
+                                input := { task.input with alternatives := u },
+                                join := j
+                            })
+                        ok ((false, false),
+                          { self with tables := v1, stack := v2 })
+                    | join.JoinStep.Exhausted =>
+                      let (t, index_mut_back1) ←
+                        alloc.vec.Vec.index_mut
+                          (core.slice.index.SliceIndexUsizeSlice demand.Table)
+                          self.tables table
+                      let v1 :=
+                        index_mut_back (some
+                          {
+                            task
+                              with
+                              layout :=
+                                { task.layout with unions := v, mixed := b },
+                              input := { task.input with alternatives := u },
+                              join := j
+                          })
+                      let (_, index_mut_back2) ←
+                        alloc.vec.Vec.index_mut
+                          (core.slice.index.SliceIndexUsizeSlice (Option
+                          (demand.Task F))) v1 depth
+                      let v2 :=
+                        index_mut_back1 { t with state := demand.State.Sealed }
+                      let v3 := index_mut_back2 none
+                      ok ((false, false),
+                        { self with tables := v2, stack := v3, height := depth
+                        })
+                | some candidate =>
+                  let s := alloc.vec.Vec.deref self.tables
+                  let (i2, candidate1) ←
+                    product.Candidate.step PatternsInst productProductInst
+                      candidate patterns
+                      { task.layout with unions := v, mixed := b } region s
+                  match i2 with
+                  | 0#uscalar =>
+                    let v1 :=
+                      index_mut_back (some
+                        {
+                          task
+                            with
+                            layout :=
+                              { task.layout with unions := v, mixed := b },
+                            candidate := (some candidate1),
+                            input := { task.input with alternatives := u }
+                        })
+                    ok ((false, false), { self with stack := v1 })
+                  | 1#uscalar =>
+                    let (o3, o4) := core.mem.replace (some candidate1) none
+                    match o3 with
+                    | none =>
+                      let v1 :=
+                        index_mut_back (some
+                          {
+                            task
+                              with
+                              layout :=
+                                { task.layout with unions := v, mixed := b },
+                              candidate := o4,
+                              input := { task.input with alternatives := u }
+                          })
+                      ok ((false, false), { self with stack := v1 })
+                    | some done1 =>
+                      let (t, index_mut_back1) ←
+                        alloc.vec.Vec.index_mut
+                          (core.slice.index.SliceIndexUsizeSlice demand.Table)
+                          self.tables table
+                      let t1 ←
+                        product.Candidate.finish productProductInst done1
+                      let v1 ← alloc.vec.Vec.push t.family.spans t1
+                      let v2 :=
+                        index_mut_back1
+                          { t with family := { t.family with spans := v1 } }
+                      let v3 :=
+                        index_mut_back (some
+                          {
+                            task
+                              with
+                              layout :=
+                                { task.layout with unions := v, mixed := b },
+                              candidate := o4,
+                              input := { task.input with alternatives := u }
+                          })
+                      ok ((false, false),
+                        { self with tables := v2, stack := v3 })
+                  | 2#uscalar =>
+                    let v1 :=
+                      index_mut_back (some
+                        {
+                          task
+                            with
+                            layout :=
+                              { task.layout with unions := v, mixed := b },
+                            candidate := none,
+                            input := { task.input with alternatives := u }
+                        })
+                    ok ((false, false), { self with stack := v1 })
+                  | _ =>
+                    let v1 :=
+                      index_mut_back (some
+                        {
+                          task
+                            with
+                            layout :=
+                              { task.layout with unions := v, mixed := b },
+                            candidate := (some candidate1),
+                            input := { task.input with alternatives := u },
+                            supported := false
+                        })
+                    ok ((false, false), { self with stack := v1 })
               else
                 let (t, index_mut_back1) ←
                   alloc.vec.Vec.index_mut
                     (core.slice.index.SliceIndexUsizeSlice demand.Table)
                     self.tables table
-                let v := index_mut_back o
+                let v1 :=
+                  index_mut_back (some
+                    {
+                      task
+                        with
+                        layout := { task.layout with unions := v, mixed := b },
+                        input := { task.input with alternatives := u }
+                    })
                 let (_, index_mut_back2) ←
                   alloc.vec.Vec.index_mut
-                    (core.slice.index.SliceIndexUsizeSlice (Option
-                    demand.Task)) v depth
-                let v1 :=
+                    (core.slice.index.SliceIndexUsizeSlice (Option (demand.Task
+                    F))) v1 depth
+                let v2 :=
                   index_mut_back1 { t with state := demand.State.Unsupported }
-                let v2 := index_mut_back2 none
+                let v3 := index_mut_back2 none
                 ok ((false, false),
-                  { self with tables := v1, stack := v2, height := depth })
+                  { self with tables := v2, stack := v3, height := depth })
 
 /-- [rwlog_relational::planner::{rwlog_relational::planner::Region}::factor]: loop body 0:
     Source: 'relational/src/planner.rs', lines 61:8-64:9 -/
@@ -1666,17 +2346,17 @@ def planner.Planner.request
   | none => ok none
   | some work => ok (some work.source)
 
-/-- [rwlog_relational::demand::{rwlog_relational::demand::Execution}::advance]: loop body 0:
-    Source: 'relational/src/demand.rs', lines 288:8-307:9
+/-- [rwlog_relational::demand::{rwlog_relational::demand::Execution<F>}::advance]: loop body 0:
+    Source: 'relational/src/demand.rs', lines 372:8-391:9
     Visibility: public -/
 @[rust_loop_body]
 def demand.Execution.advance_loop.body
-  {S : Type _} (plannerSourceInst : planner.Source S) (PatternsInst :
-  demand.Patterns S) (source : S) (credits : Std.Usize)
-  (self : demand.Execution) (spent : Std.Usize) (probes : Std.Usize)
-  (reuses : Std.Usize) :
-  Result (ControlFlow (demand.Execution × Std.Usize × Std.Usize × Std.Usize)
-    (demand.Execution × Std.Usize × Std.Usize))
+  {F : Type _} {S : Type _} (plannerSourceInst : planner.Source S)
+  (PatternsInst : demand.Patterns S) (productProductInst : product.Product F S)
+  (source : S) (credits : Std.Usize) (self : demand.Execution F)
+  (spent : Std.Usize) (probes : Std.Usize) (reuses : Std.Usize) :
+  Result (ControlFlow ((demand.Execution F) × Std.Usize × Std.Usize ×
+    Std.Usize) ((demand.Execution F) × Std.Usize × Std.Usize))
   := do
   if spent < credits
   then
@@ -1690,7 +2370,7 @@ def demand.Execution.advance_loop.body
       match o with
       | none =>
         let ((probe, reuse), self1) ←
-          demand.Execution.tick PatternsInst self source
+          demand.Execution.tick PatternsInst productProductInst self source
         let probes1 ← if probe
                         then probes + 1#usize
                         else ok probes
@@ -1713,35 +2393,35 @@ def demand.Execution.advance_loop.body
     else ok (done (self, probes, reuses))
   else ok (done (self, probes, reuses))
 
-/-- [rwlog_relational::demand::{rwlog_relational::demand::Execution}::advance]: loop 0:
-    Source: 'relational/src/demand.rs', lines 288:8-307:9
+/-- [rwlog_relational::demand::{rwlog_relational::demand::Execution<F>}::advance]: loop 0:
+    Source: 'relational/src/demand.rs', lines 372:8-391:9
     Visibility: public -/
 @[rust_loop]
 def demand.Execution.advance_loop
-  {S : Type _} (plannerSourceInst : planner.Source S) (PatternsInst :
-  demand.Patterns S) (self : demand.Execution) (source : S)
-  (credits : Std.Usize) (spent : Std.Usize) (probes : Std.Usize)
-  (reuses : Std.Usize) :
-  Result (demand.Execution × Std.Usize × Std.Usize)
+  {F : Type _} {S : Type _} (plannerSourceInst : planner.Source S)
+  (PatternsInst : demand.Patterns S) (productProductInst : product.Product F S)
+  (self : demand.Execution F) (source : S) (credits : Std.Usize)
+  (spent : Std.Usize) (probes : Std.Usize) (reuses : Std.Usize) :
+  Result ((demand.Execution F) × Std.Usize × Std.Usize)
   := do
   loop
     (fun (self1, spent1, probes1, reuses1) =>
-      demand.Execution.advance_loop.body plannerSourceInst PatternsInst source
-      credits self1 spent1 probes1 reuses1)
+      demand.Execution.advance_loop.body plannerSourceInst PatternsInst
+      productProductInst source credits self1 spent1 probes1 reuses1)
     (self, spent, probes, reuses)
 
-/-- [rwlog_relational::demand::{rwlog_relational::demand::Execution}::advance]:
-    Source: 'relational/src/demand.rs', lines 284:4-309:5
+/-- [rwlog_relational::demand::{rwlog_relational::demand::Execution<F>}::advance]:
+    Source: 'relational/src/demand.rs', lines 365:4-393:5
     Visibility: public -/
 def demand.Execution.advance
-  {S : Type _} (plannerSourceInst : planner.Source S) (PatternsInst :
-  demand.Patterns S) (self : demand.Execution) (source : S)
-  (credits : Std.Usize) :
-  Result ((Std.Usize × Std.Usize) × demand.Execution)
+  {F : Type _} {S : Type _} (plannerSourceInst : planner.Source S)
+  (PatternsInst : demand.Patterns S) (productProductInst : product.Product F S)
+  (self : demand.Execution F) (source : S) (credits : Std.Usize) :
+  Result ((Std.Usize × Std.Usize) × (demand.Execution F))
   := do
   let (self1, probes, reuses) ←
-    demand.Execution.advance_loop plannerSourceInst PatternsInst self source
-      credits 0#usize 0#usize 0#usize
+    demand.Execution.advance_loop plannerSourceInst PatternsInst
+      productProductInst self source credits 0#usize 0#usize 0#usize
   ok ((probes, reuses), self1)
 
 /-- [rwlog_relational::index::{impl core::default::Default for rwlog_relational::index::Radix}::default]:
@@ -1763,6 +2443,29 @@ def index.Radix.Insts.CoreDefaultDefault : core.default.Default index.Radix
 @[reducible]
 def join.Frame.Insts.CoreMarkerCopy : core.marker.Copy join.Frame := {
   cloneInst := join.Frame.Insts.CoreCloneClone
+}
+
+/-- [rwlog_relational::product::{impl core::clone::Clone for rwlog_relational::product::Alternative}::clone]:
+    Source: 'relational/src/product.rs', lines 31:9-31:14
+    Visibility: public -/
+def product.Alternative.Insts.CoreCloneClone.clone
+  (self : product.Alternative) : Result product.Alternative := do
+  ok self
+
+/-- Trait implementation: [rwlog_relational::product::{impl core::clone::Clone for rwlog_relational::product::Alternative}]
+    Source: 'relational/src/product.rs', lines 31:9-31:14 -/
+@[reducible]
+def product.Alternative.Insts.CoreCloneClone : core.clone.Clone
+  product.Alternative := {
+  clone := product.Alternative.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_relational::product::{impl core::marker::Copy for rwlog_relational::product::Alternative}]
+    Source: 'relational/src/product.rs', lines 31:16-31:20 -/
+@[reducible]
+def product.Alternative.Insts.CoreMarkerCopy : core.marker.Copy
+  product.Alternative := {
+  cloneInst := product.Alternative.Insts.CoreCloneClone
 }
 
 /-- [rwlog_relational::queue::{impl core::default::Default for rwlog_relational::queue::Queue<T>}::default]:

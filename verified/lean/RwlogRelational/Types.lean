@@ -21,10 +21,12 @@ set_option maxRecDepth 2048
 namespace rwlog_relational
 
 /-- Trait declaration: [rwlog_relational::demand::Patterns]
-    Source: 'relational/src/demand.rs', lines 12:0-14:1
+    Source: 'relational/src/demand.rs', lines 13:0-17:1
     Visibility: public -/
 structure demand.Patterns (Self : Type _) where
   inhabited : Self → Std.Usize → Result (Option Bool)
+  terms : Self → Result (Slice (Std.U8 × Std.Usize × Std.Usize))
+  guards : Self → Result (Slice Std.Usize)
 
 /-- [rwlog_relational::index::Node]
     Source: 'relational/src/index.rs', lines 10:0-14:1 -/
@@ -53,27 +55,49 @@ structure trie.Branch where
 structure trie.Trie where
   nodes : alloc.vec.Vec trie.Branch
 
-/-- [rwlog_relational::demand::Rows]
-    Source: 'relational/src/demand.rs', lines 16:0-20:1 -/
-structure demand.Rows where
+/-- [rwlog_relational::demand::AnswerFamily]
+    Source: 'relational/src/demand.rs', lines 19:0-24:1 -/
+structure demand.AnswerFamily where
   key : trie.Trie
   seen : index.Radix
   delta : alloc.vec.Vec (alloc.vec.Vec Std.Usize)
+  spans : alloc.vec.Vec ((alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize)) ×
+    (alloc.vec.Vec Std.Usize) × (alloc.vec.Vec Std.Usize))
 
 /-- [rwlog_relational::demand::Edge]
-    Source: 'relational/src/demand.rs', lines 61:0-64:1 -/
+    Source: 'relational/src/demand.rs', lines 66:0-69:1 -/
 structure demand.Edge where
   region : Std.Usize
   inline : Bool
 
+/-- [rwlog_relational::product::Alternative]
+    Source: 'relational/src/product.rs', lines 32:0-36:1 -/
+@[discriminant isize]
+inductive product.Alternative where
+| Source :
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  product.Alternative
+| Finite : Std.Usize → Std.Usize → product.Alternative
+| Scoped : Std.Usize → Std.Usize → product.Alternative
+
+/-- [rwlog_relational::product::Union]
+    Source: 'relational/src/product.rs', lines 40:0-43:1 -/
+structure product.Union where
+  items : alloc.vec.Vec product.Alternative
+  symbolic : Bool
+
 /-- [rwlog_relational::demand::Input]
-    Source: 'relational/src/demand.rs', lines 66:0-72:1 -/
+    Source: 'relational/src/demand.rs', lines 71:0-78:1 -/
 structure demand.Input where
   arena : trie.Trie
   root : Std.Usize
   order : alloc.vec.Vec Std.Usize
   pending : alloc.vec.Vec demand.Edge
   offset : Std.Usize
+  alternatives : product.Union
 
 /-- [rwlog_relational::planner::Predicate]
     Source: 'relational/src/planner.rs', lines 14:0-24:1
@@ -89,6 +113,27 @@ inductive planner.Predicate where
   planner.Predicate
 | Call : Std.Usize → planner.Predicate
 | Choice : alloc.vec.Vec Std.Usize → planner.Predicate
+
+/-- [rwlog_relational::product::Candidate]
+    Source: 'relational/src/product.rs', lines 133:0-137:1 -/
+structure product.Candidate (F : Type _) where
+  product : F
+  selected : alloc.vec.Vec Std.Usize
+  offset : Std.Usize
+
+/-- [rwlog_relational::product::Layout]
+    Source: 'relational/src/product.rs', lines 54:0-65:1 -/
+structure product.Layout where
+  unions : alloc.vec.Vec product.Union
+  mixed : Bool
+  incidence : alloc.vec.Vec (alloc.vec.Vec Std.Usize)
+  projection : alloc.vec.Vec Std.Usize
+  ports : alloc.vec.Vec Std.Usize
+  selectors : alloc.vec.Vec Std.Usize
+  slot : Std.Usize
+  factor : Std.Usize
+  label : Std.Usize
+  root : Std.Usize
 
 /-- [rwlog_relational::join::Frame]
     Source: 'relational/src/join.rs', lines 65:0-68:1 -/
@@ -116,8 +161,10 @@ structure join.Join where
   values : alloc.vec.Vec Std.Usize
 
 /-- [rwlog_relational::demand::Task]
-    Source: 'relational/src/demand.rs', lines 121:0-127:1 -/
-structure demand.Task where
+    Source: 'relational/src/demand.rs', lines 146:0-154:1 -/
+structure demand.Task (F : Type _) where
+  layout : product.Layout
+  candidate : Option (product.Candidate F)
   region : Std.Usize
   factor : Std.Usize
   input : demand.Input
@@ -125,7 +172,7 @@ structure demand.Task where
   supported : Bool
 
 /-- [rwlog_relational::demand::State]
-    Source: 'relational/src/demand.rs', lines 131:0-135:1 -/
+    Source: 'relational/src/demand.rs', lines 158:0-162:1 -/
 @[discriminant isize]
 inductive demand.State where
 | Active : demand.State
@@ -133,10 +180,10 @@ inductive demand.State where
 | Unsupported : demand.State
 
 /-- [rwlog_relational::demand::Table]
-    Source: 'relational/src/demand.rs', lines 137:0-140:1 -/
+    Source: 'relational/src/demand.rs', lines 164:0-167:1 -/
 structure demand.Table where
   state : demand.State
-  rows : demand.Rows
+  family : demand.AnswerFamily
 
 /-- [rwlog_relational::queue::Slot]
     Source: 'relational/src/queue.rs', lines 9:0-12:1 -/
@@ -186,13 +233,13 @@ structure planner.Work where
   last : Std.Usize
 
 /-- [rwlog_relational::demand::Execution]
-    Source: 'relational/src/demand.rs', lines 142:0-148:1
+    Source: 'relational/src/demand.rs', lines 169:0-175:1
     Visibility: public -/
-structure demand.Execution where
+structure demand.Execution (F : Type _) where
   plan : planner.Planner index.Radix (queue.Queue planner.Work)
   table_at : index.Radix
   tables : alloc.vec.Vec demand.Table
-  stack : alloc.vec.Vec (Option demand.Task)
+  stack : alloc.vec.Vec (Option (demand.Task F))
   height : Std.Usize
 
 /-- Trait declaration: [rwlog_relational::queue::Fifo]
@@ -211,6 +258,19 @@ structure index.Index (Self : Type _) where
   insert : Self → Std.Usize → Std.Usize → Result ((Option Std.Usize) ×
     Self)
   len : Self → Result Std.Usize
+
+/-- Trait declaration: [rwlog_relational::product::Product]
+    Source: 'relational/src/product.rs', lines 15:0-29:1
+    Visibility: public -/
+structure product.Product (Self : Type _) (P : Type _) where
+  new : Result Self
+  allocate : Self → Std.Usize → Result (Bool × Self)
+  «include» : Self → Slice (Std.U8 × Std.Usize × Std.Usize) → Slice
+    Std.Usize → Slice Std.Usize → Std.Usize → Std.Usize → Slice
+    Std.Usize → Result (Bool × Self)
+  step : Self → P → Slice Std.Usize → Result (Std.U8 × Self)
+  finish : Self → Result ((alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize))
+    × (alloc.vec.Vec Std.Usize) × (alloc.vec.Vec Std.Usize))
 
 /-- [rwlog_relational::join::JoinStep]
     Source: 'relational/src/join.rs', lines 81:0-87:1
