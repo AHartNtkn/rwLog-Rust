@@ -49,10 +49,7 @@ fn term_state(
     record: TermRecord,
 ) -> Option<usize> {
     match record {
-        (SYMBOL, symbol, 0) => match automaton.atoms.get(symbol) {
-            Some(&state) => Some(state),
-            None => None,
-        },
+        (SYMBOL, symbol, 0) => atom_state(automaton, symbol),
         (APPLICATION, left, right) => {
             let Some(&Some(left)) = states.get(left) else {
                 return None;
@@ -60,18 +57,36 @@ fn term_state(
             let Some(&Some(right)) = states.get(right) else {
                 return None;
             };
-            let Some(row) = left.checked_mul(automaton.width) else {
-                return None;
-            };
-            let Some(position) = row.checked_add(right) else {
-                return None;
-            };
-            match automaton.applications.get(position) {
-                Some(&state) => Some(state),
-                None => None,
-            }
+            application_state(automaton, left, right)
         }
         _ => None,
+    }
+}
+
+pub(crate) fn source_state(automaton: &Automaton, term: usize) -> Option<usize> {
+    match automaton.states.get(term) {
+        Some(&state) => state,
+        None => None,
+    }
+}
+
+pub(crate) fn atom_state(automaton: &Automaton, symbol: usize) -> Option<usize> {
+    match automaton.atoms.get(symbol) {
+        Some(&state) => Some(state),
+        None => None,
+    }
+}
+
+pub(crate) fn application_state(automaton: &Automaton, left: usize, right: usize) -> Option<usize> {
+    let Some(row) = left.checked_mul(automaton.width) else {
+        return None;
+    };
+    let Some(position) = row.checked_add(right) else {
+        return None;
+    };
+    match automaton.applications.get(position) {
+        Some(&state) => Some(state),
+        None => None,
     }
 }
 
@@ -181,12 +196,23 @@ fn guard(scope: Scope<'_>, handle: usize) -> Option<bool> {
 }
 
 fn member(automaton: &Automaton, name: usize, argument: usize) -> Option<bool> {
-    let Some(&Some(column)) = automaton.names.get(name) else {
+    let Some(column) = sort_column(automaton, name) else {
         return Some(false);
     };
-    let Some(&Some(state)) = automaton.states.get(argument) else {
+    let Some(state) = source_state(automaton, argument) else {
         return None;
     };
+    column_member(automaton, column, state)
+}
+
+pub(crate) fn sort_column(automaton: &Automaton, name: usize) -> Option<usize> {
+    match automaton.names.get(name) {
+        Some(&column) => column,
+        None => None,
+    }
+}
+
+pub(crate) fn column_member(automaton: &Automaton, column: usize, state: usize) -> Option<bool> {
     let Some(members) = automaton.members.get(column) else {
         return None;
     };
@@ -215,7 +241,7 @@ fn guard_prefix(scope: Scope<'_>) -> Vec<(usize, usize)> {
     prefix
 }
 
-fn guards_hold(scope: Scope<'_>, window: Window) -> Option<bool> {
+pub(crate) fn guards_hold(scope: Scope<'_>, window: Window) -> Option<bool> {
     if window.first > window.end || window.end > scope.input.guards.len() {
         return None;
     }

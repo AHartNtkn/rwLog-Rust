@@ -1,6 +1,7 @@
 //! Exact family circuits over instruction-addressed subdemands.
 
 use crate::ground::{self, Scope, Seed};
+use crate::machine::Input;
 use crate::recurrence::{self, RecurrenceClaim};
 use crate::source::Instruction;
 use crate::table::{self, Pair, TableClaim};
@@ -21,6 +22,7 @@ pub enum FamilyNode {
         left: usize,
         right: usize,
     },
+    Span(usize),
     Recurrence(RecurrenceClaim, usize),
     Table(usize),
     Union(FamilyId, FamilyId),
@@ -82,10 +84,17 @@ fn same_key(left: Option<usize>, right: Option<usize>) -> bool {
     }
 }
 
-/// Infer valid keys from the operand families. The join uses one checked
-/// key from either side, so it stores a product of two restrictions without
+fn fixed_column(ground: &[bool], term: usize) -> Option<usize> {
+    match ground.get(term) {
+        Some(&true) => Some(term),
+        _ => None,
+    }
+}
+
+/// Infer fixed endpoint keys from checked source terms and operand families.
+/// A join uses one key from either side to store two restrictions without
 /// enumerating either input relation.
-pub fn column_keys(entries: &[ClaimEntry], node: FamilyNode) -> Option<ColumnKeys> {
+pub fn column_keys(input: &Input, entries: &[ClaimEntry], node: FamilyNode) -> Option<ColumnKeys> {
     match node {
         FamilyNode::Empty | FamilyNode::Table(_) => Some(ColumnKeys {
             left: None,
@@ -95,6 +104,13 @@ pub fn column_keys(entries: &[ClaimEntry], node: FamilyNode) -> Option<ColumnKey
             left: Some(left),
             right: Some(right),
         }),
+        FamilyNode::Span(instruction) => match input.instructions.get(instruction) {
+            Some(&Instruction::Span { left, right, .. }) => Some(ColumnKeys {
+                left: fixed_column(&input.term_ground, left),
+                right: fixed_column(&input.term_ground, right),
+            }),
+            _ => None,
+        },
         FamilyNode::Recurrence(_, zero_term) => Some(ColumnKeys {
             left: Some(zero_term),
             right: None,
@@ -199,6 +215,7 @@ fn source_valid(scope: Scope<'_>, claim: &FamilyClaim, index: usize, entry: Clai
             }
             _ => false,
         },
+        (FamilyNode::Span(address), Some(Instruction::Span { .. })) => address == entry.instruction,
         (FamilyNode::Pair { left, right }, _) => match ground::seed(scope, entry.instruction) {
             Seed::Pair(a, b) => left == a && right == b,
             _ => false,
@@ -261,7 +278,7 @@ fn entry_valid(scope: Scope<'_>, claim: &FamilyClaim, index: usize, entry: Claim
     if !source_valid(scope, claim, index, entry) {
         return false;
     }
-    match column_keys(&claim.entries, entry.node) {
+    match column_keys(scope.input, &claim.entries, entry.node) {
         Some(keys) => {
             same_key(entry.keys.left, keys.left)
                 && same_key(entry.keys.right, keys.right)

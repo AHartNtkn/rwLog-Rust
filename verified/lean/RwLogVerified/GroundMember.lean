@@ -36,11 +36,11 @@ private theorem missing_sort {encoded : Slice Decl} {nm : Option Nat → Sym} {S
 
 private theorem select_declaration {encoded : Slice Decl} {id : Nat} {column : Usize}
     (found : encoded.val.findIdx? (fun row => row.name.val == id) = some column.val) :
-    ∃ code : U32, code.val = id ∧
+    ∃ code : U32, code.val = id ∧ column.val < encoded.val.length ∧
       SortAutomataNative.FirstAt encoded.val (fun row => row.name = code) column := by
   obtain ⟨inside, same, earlier⟩ := List.findIdx?_eq_some_iff_getElem.mp found
   let code := (encoded.val[column.val]'inside).name
-  refine ⟨code, beq_iff_eq.mp same, ⟨inside.le, ?_, fun _ => rfl⟩⟩
+  refine ⟨code, beq_iff_eq.mp same, inside, ⟨inside.le, ?_, fun _ => rfl⟩⟩
   intro row member duplicate
   obtain ⟨index, below, read⟩ := List.getElem_of_mem member
   have previous : index < column.val := below.trans_le (List.length_take_le _ _)
@@ -49,75 +49,89 @@ private theorem select_declaration {encoded : Slice Decl} {id : Nat} {column : U
   rw [read, duplicate]
   exact same
 
-/-- A completed lookup reads the first source declaration's checked column.
-Missing declarations reject even when no ground state is cached for the argument. -/
-theorem member_exact {encoded : Slice Decl} {candidate : Candidate} {common : List CommonColumn}
-    {anchor : U32} {limit largest : Nat} {nm : Option Nat → Sym} {S : Sorts}
+/-- The native name lookup uses the first source declaration at that spelling.
+A missing name denotes an empty sort. -/
+theorem sort_column_exact {encoded : Slice Decl} {nm : Option Nat → Sym} {S : Sorts}
     {rawDeclarations : Slice GroundIndex.RawDeclaration} {automaton : ground.Automaton}
-    {sortId argument : Usize} {label : Sym} {value : GTerm} {answer : Bool}
-    (checked : TableChecks encoded.val candidate common anchor limit largest)
+    {sortId : Usize} {label : Sym} {selection : Option Usize}
     (sortsAt : SortsAt nm encoded S) (injective : Function.Injective nm)
     (declarationOrder : encoded.val.map (fun row => row.name.val) =
       rawDeclarations.val.map (fun row => row.1.val))
     (indexed : GroundIndex.nameAt automaton.names.val sortId.val =
       some (GroundIndex.declarationAt rawDeclarations.val sortId.val))
-    (members : automaton.members.val = candidate.columns.val.map (·.member))
     (spelled : nm (some sortId.val) = label)
-    (stateAt : ∀ state, automaton.states.val[argument.val]? = some (some state) →
-      state.val = ((TreeAutomataNative.model nm (TableOf candidate) checked.valid).run value).val)
-    (run : ground.member automaton sortId argument = .ok (some answer)) :
-    answer = true ↔ S.Mem label value := by
+    (run : ground.sort_column automaton sortId = .ok selection) :
+    match selection with
+    | none => ∀ value, ¬ S.Mem label value
+    | some column => ∃ code : U32, code.val = sortId.val ∧ column.val < encoded.val.length ∧
+      SortAutomataNative.FirstAt encoded.val (fun row => row.name = code) column ∧
+      symbol nm code = label := by
   have sameDeclaration : encoded.val.findIdx? (fun row => row.name.val == sortId.val) =
       GroundIndex.declarationAt rawDeclarations.val sortId.val := by
     simpa only [GroundIndex.declarationAt, List.findIdx?_map, Function.comp_def] using
       congrArg (List.findIdx? (fun code : Nat => code == sortId.val)) declarationOrder
-  simp only [ground.member, read_vec, bind_ok] at run
+  simp only [ground.sort_column, read_vec, bind_ok] at run
   cases selected : automaton.names.val[sortId.val]? with
   | none => simp [GroundIndex.nameAt, selected] at indexed
-  | some selection =>
-    cases selection with
+  | some cached =>
+    rw [selected] at run
+    have agrees : cached = selection := Result.ok_injective run
+    subst selection
+    cases cached with
     | none =>
       have missing : encoded.val.findIdx? (fun row => row.name.val == sortId.val) = none := by
         simpa only [sameDeclaration, GroundIndex.nameAt, selected, Option.map_some, Option.map_none,
           Option.some.injEq] using indexed.symm
-      have rejected : answer = false := by simpa [selected] using run.symm
-      simp [rejected, missing_sort sortsAt injective spelled missing]
+      intro value
+      exact missing_sort sortsAt injective spelled missing
     | some column =>
       have found : encoded.val.findIdx? (fun row => row.name.val == sortId.val) = some column.val := by
         simpa only [sameDeclaration, GroundIndex.nameAt, selected, Option.map_some,
           Option.some.injEq] using indexed.symm
-      obtain ⟨code, codeAt, first⟩ := select_declaration found
-      have labelAt : symbol nm code = label := by simp [symbol, codeAt, spelled]
-      rw [selected] at run
-      cases slot : automaton.states.val[argument.val]? with
-      | none => simp [slot] at run
-      | some possible =>
-        cases possible with
-        | none => simp [slot] at run
-        | some state =>
-          have actualState := stateAt state slot
-          rw [slot] at run
-          dsimp only at run
-          cases stored : automaton.members.val[column.val]? with
-          | none => simp [stored] at run
-          | some bits =>
-            rw [stored] at run
-            have bitAt : bits.val[state.val]? = some answer := by
-              cases flag : bits.val[state.val]? with
-              | none => simp [flag] at run
-              | some known => simpa [flag] using run
-            rw [members, List.getElem?_map] at stored
-            obtain ⟨original, originalAt, bitsAt⟩ := Option.map_eq_some_iff.mp stored
-            have flagAt : answer = true ↔ ColumnFlag candidate.columns.val column.val state.val := by
-              simp [ColumnFlag, originalAt, bitsAt, bitAt]
-            let model := TreeAutomataNative.model nm (TableOf candidate) checked.valid
-            have inside : (model.run value).val < candidate.shapes.val.length :=
-              checked.width.symm ▸ (model.run value).isLt
-            have interpreted := SortRegularAutomata.admits_exact injective encoded candidate common
-              checked.columnsWidth checked.columns code value inside
-              (SortRegularAutomata.encoded_run injective encoded candidate common checked value)
-            have decodedAt : decoded nm encoded.val = S := sortsAt
-            rw [admittance_at first, ← actualState, labelAt, decodedAt] at interpreted
-            exact flagAt.trans interpreted
+      obtain ⟨code, codeAt, inside, first⟩ := select_declaration found
+      exact ⟨code, codeAt, inside, first, by simp [symbol, codeAt, spelled]⟩
+
+theorem source_state_at {automaton : ground.Automaton} {argument state : Usize}
+    (run : ground.source_state automaton argument = .ok (some state)) :
+    automaton.states.val[argument.val]? = some (some state) := by
+  simp only [ground.source_state, read_vec, bind_ok] at run
+  cases stored : automaton.states.val[argument.val]? <;> simp_all
+
+/-- The exact checked declaration column decides membership for the
+automaton's state on the given ground value. -/
+theorem column_member_exact {encoded : Slice Decl} {candidate : Candidate} {common : List CommonColumn}
+    {anchor : U32} {limit largest : Nat} {nm : Option Nat → Sym} {S : Sorts}
+    {automaton : ground.Automaton} {column state : Usize} {code : U32}
+    {label : Sym} {value : GTerm} {answer : Bool}
+    (checked : TableChecks encoded.val candidate common anchor limit largest)
+    (sortsAt : SortsAt nm encoded S) (injective : Function.Injective nm)
+    (members : automaton.members.val = candidate.columns.val.map (·.member))
+    (first : SortAutomataNative.FirstAt encoded.val (fun row => row.name = code) column)
+    (labelAt : symbol nm code = label)
+    (actualState : state.val = ((TreeAutomataNative.model nm (TableOf candidate) checked.valid).run value).val)
+    (run : ground.column_member automaton column state = .ok (some answer)) :
+    answer = true ↔ S.Mem label value := by
+  simp only [ground.column_member, read_vec, bind_ok] at run
+  cases stored : automaton.members.val[column.val]? with
+  | none => simp [stored] at run
+  | some bits =>
+    rw [stored] at run
+    have bitAt : bits.val[state.val]? = some answer := by
+      cases flag : bits.val[state.val]? with
+      | none => simp [flag] at run
+      | some known => simpa [flag] using run
+    rw [members, List.getElem?_map] at stored
+    obtain ⟨original, originalAt, bitsAt⟩ := Option.map_eq_some_iff.mp stored
+    have flagAt : answer = true ↔ ColumnFlag candidate.columns.val column.val state.val := by
+      simp [ColumnFlag, originalAt, bitsAt, bitAt]
+    let model := TreeAutomataNative.model nm (TableOf candidate) checked.valid
+    have inside : (model.run value).val < candidate.shapes.val.length :=
+      checked.width.symm ▸ (model.run value).isLt
+    have interpreted := SortRegularAutomata.admits_exact injective encoded candidate common
+      checked.columnsWidth checked.columns code value inside
+      (SortRegularAutomata.encoded_run injective encoded candidate common checked value)
+    have decodedAt : decoded nm encoded.val = S := sortsAt
+    rw [admittance_at first, ← actualState, labelAt, decodedAt] at interpreted
+    exact flagAt.trans interpreted
 
 end RwLogVerified.GroundMember

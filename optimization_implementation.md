@@ -56,10 +56,15 @@ remaining backend capabilities are tracked below.
   publication and empty-operand checks read one earlier summary.
 - [x] Resume circuit admission under the graph reservation. Each slot checks
   one circuit entry, and the optimizer receives only its own granted slots.
-- [ ] Resume table validation across graph slots. The current table phase
-  checks a sparse snapshot in one slot.
+- [x] Resume table validation across graph slots, including inside a join
+  bucket and between closure dependencies.
 - [x] Check ground membership through one family operation for finite tables,
-  unary recurrences, and their compositions.
+  unary recurrences, first-order spans, and their compositions.
+- [x] Match both endpoints of a symbolic span through one set of scoped
+  bindings. Decide unary sort guards on bound compound terms using the
+  checked sort automaton.
+- [ ] Decide remaining guard obligations such as disequality and sort
+  constraints on variables left free by both endpoints.
 - [ ] Extend exact family operations to additional symbolic formats and
   support restriction, projection and enumeration.
 
@@ -110,8 +115,9 @@ to the trusted interpretation used by both checkers. `TableScan.checked_lookup`
 proves that an accepted sparse table resolves exactly the stored demand keys.
 `read_answer_decoded` checks the selected span's columns and guards. The
 family readout exposes the circuit chosen by the gate without copying its nodes.
-`public_contains_exact` relates every definitive membership decision to that
-same checked circuit, including after a late offer.
+`public_contains_exact` relates definitive decisions on source-typed circuit
+entries to their checked denotation. `public_root_contains` derives that typing
+from the public trace and relates membership to the original query.
 
 `lean/RwLog/Trusted/` defines the source denotation.
 `lean/RwLog/Optimized/Epoch{Reference,Trace,Laws,Symbolic}.lean` contains the
@@ -126,8 +132,8 @@ The extracted source check validates the resulting shared DAG against the input,
 checks a canonical descriptor order, and verifies ground flags against the DAG.
 `Query::advance` runs the extracted gate with the protected lane enabled.
 The live compiler uses an instruction-indexed demand map to identify active
-dependencies and share compiled subexpressions. It composes singleton pairs
-and unary recurrence families through union, intersection, converse, calls,
+dependencies and share compiled subexpressions. It composes singleton pairs,
+source spans, and unary recurrence families through union, intersection, converse, calls,
 and composition when either operand fixes the join key. A join retains both
 operand handles and the shared key. The gate checks the instruction and
 column evidence at each node before enabling publication and completion.
@@ -138,6 +144,10 @@ sort automaton, evaluates each ground source DAG node once, and indexes the
 source guard decisions at startup. A false compound ground guard can certify
 an empty span with variable endpoints. Ground DAG endpoints with accepted
 guards supply singleton pairs.
+For symbolic spans, the checker matches both endpoints against borrowed DAG
+views. Repeated variables must agree structurally. The same automaton decides
+unary guards once their arguments are bound. Exhausted fuel or a guard
+without a decision leaves membership undecided.
 `AnswerFamily::ground_pair` returns source handles for singletons and tables.
 `AnswerFamily::source_node` reads their nodes from the checked source DAG.
 When a conjunction or composition has a checked empty operand, the circuit

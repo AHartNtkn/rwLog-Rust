@@ -138,6 +138,9 @@ import RwLogVerified.SourceCertificate
 /-- info: 'RwLogVerified.FamilyMembership.public_contains_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyMembership.public_contains_exact
 
+/-- info: 'RwLogVerified.FamilyMembership.public_root_contains' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyMembership.public_root_contains
+
 /-- info: 'RwLogVerified.FamilyMembership.public_contains_partial' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyMembership.public_contains_partial
 

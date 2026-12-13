@@ -106,7 +106,8 @@ theorem IndexAt.lookup {scope : ground.Scope} (index : IndexAt scope) {i : Nat}
 private theorem guard_set_prefix (scope : ground.Scope) (entries : Vec (Usize × Usize)) (handle : Usize) :
     ground.guard {scope with automaton := {scope.automaton with guard_prefix := entries}} handle =
       ground.guard scope handle := by
-  simp only [ground.guard, ground.member]
+  simp only [ground.guard, ground.member, ground.sort_column, ground.source_state,
+    ground.column_member]
 
 private theorem Latest.set_prefix {scope : ground.Scope} {stop offset : Nat} {verdict : Option Bool}
     (known : Latest scope stop verdict offset) (entries : Vec (Usize × Usize)) :

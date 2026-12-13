@@ -28,7 +28,7 @@ structure ScopeAt (tape : source.SourceTape) (scope : ground.Scope)
     ground.member scope.automaton sortId argument = .ok (some answer) →
     ∀ σ : Nat → GTerm, answer = true ↔ S.Mem label ((rawPattern term).bind σ)
 
-private theorem symbol_read {input : machine.Input} {position id : Usize}
+theorem symbol_read {input : machine.Input} {position id : Usize}
     (checked : ground.symbol input position = .ok (some id)) :
     input.terms.val[position.val]? = some (1#u8, id, 0#usize) := by
   simp only [ground.symbol, read_vec, bind_ok] at checked
@@ -95,7 +95,7 @@ private theorem guard_correct {tape : source.SourceTape} {scope : ground.Scope} 
           sourceAt.member spelledLabel rightAt next σ
     · simp at run
 
-private theorem guards_correct {tape : source.SourceTape} {scope : ground.Scope} {spell : Nat → Sym}
+theorem guards_correct {tape : source.SourceTape} {scope : ground.Scope} {spell : Nat → Sym}
     {key : Nat → GTerm} {S : Sorts} (sourceAt : ScopeAt tape scope spell key S) {span : RawSpan}
     {left right : Usize} {window : source.Window}
     (typed : SourceCertificate.SpanAt tape span left right window)

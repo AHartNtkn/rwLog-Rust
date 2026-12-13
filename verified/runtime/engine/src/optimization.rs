@@ -149,11 +149,12 @@ impl Optimizer {
     }
 
     fn tick(&mut self, scope: Scope<'_>) -> Option<()> {
+        let input = scope.input;
         if let Some((instruction, fallback)) = self.awaiting_table.take() {
             match self.saturation.as_mut()?.tick(scope) {
                 Some(Progress::Pending) => self.awaiting_table = Some((instruction, fallback)),
                 Some(Progress::Closed) => {
-                    self.add_family(instruction, FamilyNode::Table(instruction), None)?;
+                    self.add_family(input, instruction, FamilyNode::Table(instruction), None)?;
                 }
                 Some(Progress::Blocked(partial)) => {
                     self.fallback(scope, instruction, fallback, partial)
@@ -162,7 +163,6 @@ impl Optimizer {
             }
             return Some(());
         }
-        let input = scope.input;
         let work = self.pending.pop()?;
         let from_table = matches!(work, Work::Circuit(_));
         let (instruction, node) = match work {
@@ -186,7 +186,7 @@ impl Optimizer {
                         .empty_family(left)
                         .or_else(|| right.and_then(|demand| self.empty_family(demand)))
                     {
-                        return self.add_family(instruction, FamilyNode::Empty, Some(child));
+                        return self.add_family(input, instruction, FamilyNode::Empty, Some(child));
                     }
                 }
                 let node = if self.has_table(instruction) {
@@ -202,7 +202,12 @@ impl Optimizer {
             Work::Demand(instruction) | Work::Circuit(instruction) => {
                 if !from_table {
                     if self.has_table(instruction) && self.family_at(instruction).is_none() {
-                        return self.add_family(instruction, FamilyNode::Table(instruction), None);
+                        return self.add_family(
+                            input,
+                            instruction,
+                            FamilyNode::Table(instruction),
+                            None,
+                        );
                     }
                     match self.demands.get(&instruction) {
                         Some(DemandState::Active { tried_table: false }) => {
@@ -240,10 +245,7 @@ impl Optimizer {
                     Instruction::Span { .. } => match ground::seed(scope, instruction) {
                         Seed::Pair(left, right) => FamilyNode::Pair { left, right },
                         Seed::Empty => FamilyNode::Empty,
-                        Seed::Unsupported => {
-                            self.demands.insert(instruction, DemandState::Unsupported);
-                            return Some(());
-                        }
+                        Seed::Unsupported => FamilyNode::Span(instruction),
                     },
                     Instruction::Call { definition } => {
                         if let Some((claim, zero_term)) = recurrence(input, definition) {
@@ -262,7 +264,7 @@ impl Optimizer {
                 (instruction, node)
             }
         };
-        self.add_family(instruction, node, None)
+        self.add_family(input, instruction, node, None)
     }
 
     fn has_table(&self, instruction: usize) -> bool {
@@ -317,11 +319,12 @@ impl Optimizer {
 
     fn add_family(
         &mut self,
+        input: &Input,
         instruction: usize,
         node: FamilyNode,
         empty_from: Option<FamilyId>,
     ) -> Option<()> {
-        let keys = column_keys(&self.entries, node)?;
+        let keys = column_keys(input, &self.entries, node)?;
         let empty = match node {
             FamilyNode::Empty => true,
             FamilyNode::Alias(child) | FamilyNode::Converse(child) => self.entries[child.0].empty,

@@ -1,16 +1,18 @@
 //! Ground membership for the checked family circuit.
 
 use crate::family::{FamilyClaim, FamilyId, FamilyNode};
+use crate::ground::Scope;
 use crate::machine::Input;
 use crate::recurrence::{self, Arena, Membership, RecurrenceClaim};
 use crate::source::{APPLICATION, SYMBOL};
 use crate::source_index;
+use crate::span_match;
 use crate::table;
 use rwlog_graph::lowering::{stack_pop, stack_push, Stack};
 use rwlog_term::{read, Head, Node, View};
 
 #[derive(Clone, Copy)]
-enum Port {
+pub(crate) enum Port {
     Term(usize),
     Key(usize),
 }
@@ -232,13 +234,14 @@ enum Step {
 }
 
 fn step(
-    input: &Input,
+    scope: Scope<'_>,
     claim: &FamilyClaim,
     nodes: &[Node],
     demand: Demand,
     cache: &mut Vec<Resolution>,
     fuel: &mut usize,
 ) -> Option<Step> {
+    let input = scope.input;
     let Some(entry) = claim.entries.get(demand.family.0) else {
         return None;
     };
@@ -265,6 +268,13 @@ fn step(
         }
         FamilyNode::Recurrence(summary, _) => {
             let Some(value) = recurrence_member(input, nodes, demand, summary, fuel) else {
+                return None;
+            };
+            Step::Value(value)
+        }
+        FamilyNode::Span(instruction) => {
+            let Some(value) = span_match::contains(scope, nodes, instruction, left, right, fuel)
+            else {
                 return None;
             };
             Step::Value(value)
@@ -317,7 +327,7 @@ fn follow(stack: &mut Stack<Branch>, value: bool) -> Option<Demand> {
 }
 
 pub(crate) fn contains(
-    input: &Input,
+    scope: Scope<'_>,
     claim: &FamilyClaim,
     nodes: &[Node],
     root: FamilyId,
@@ -340,7 +350,7 @@ pub(crate) fn contains(
             return None;
         };
         fuel = remaining;
-        let Some(state) = step(input, claim, nodes, next, &mut cache, &mut fuel) else {
+        let Some(state) = step(scope, claim, nodes, next, &mut cache, &mut fuel) else {
             return None;
         };
         match state {

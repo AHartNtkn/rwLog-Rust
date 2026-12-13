@@ -302,15 +302,7 @@ impl Query {
         let Some((claim, local)) = self.family_at(id) else {
             return None;
         };
-        crate::family_membership::contains(
-            self.protected.input(),
-            claim,
-            nodes,
-            local,
-            pair.0,
-            pair.1,
-            fuel,
-        )
+        crate::family_membership::contains(self.scope(), claim, nodes, local, pair.0, pair.1, fuel)
     }
 
     pub fn source_node(&self, id: usize) -> Option<Node> {

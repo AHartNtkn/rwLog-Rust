@@ -500,13 +500,13 @@ structure answer.SpanReadout where
   constraints : alloc.vec.Vec Std.Usize
 
 /-- [rwlog_certificate::family::FamilyId]
-    Source: 'certificate/src/family.rs', lines 9:0-9:31
+    Source: 'certificate/src/family.rs', lines 10:0-10:31
     Visibility: public -/
 @[reducible]
 def family.FamilyId := Std.Usize
 
 /-- [rwlog_certificate::family::ColumnKeys]
-    Source: 'certificate/src/family.rs', lines 12:0-15:1
+    Source: 'certificate/src/family.rs', lines 13:0-16:1
     Visibility: public -/
 structure family.ColumnKeys where
   left : Option Std.Usize
@@ -520,12 +520,13 @@ structure recurrence.RecurrenceClaim where
   successor : Std.Usize
 
 /-- [rwlog_certificate::family::FamilyNode]
-    Source: 'certificate/src/family.rs', lines 18:0-35:1
+    Source: 'certificate/src/family.rs', lines 19:0-37:1
     Visibility: public -/
 @[discriminant isize]
 inductive family.FamilyNode where
 | Empty : family.FamilyNode
 | Pair : Std.Usize → Std.Usize → family.FamilyNode
+| Span : Std.Usize → family.FamilyNode
 | Recurrence : recurrence.RecurrenceClaim → Std.Usize → family.FamilyNode
 | Table : Std.Usize → family.FamilyNode
 | Union : family.FamilyId → family.FamilyId → family.FamilyNode
@@ -539,7 +540,7 @@ inductive family.FamilyNode where
   family.FamilyNode
 
 /-- [rwlog_certificate::family::ClaimEntry]
-    Source: 'certificate/src/family.rs', lines 38:0-44:1
+    Source: 'certificate/src/family.rs', lines 40:0-46:1
     Visibility: public -/
 structure family.ClaimEntry where
   instruction : Std.Usize
@@ -595,7 +596,7 @@ structure table.TableClaim where
   demands : alloc.vec.Vec table.DemandRows
 
 /-- [rwlog_certificate::family::FamilyClaim]
-    Source: 'certificate/src/family.rs', lines 47:0-50:1
+    Source: 'certificate/src/family.rs', lines 49:0-52:1
     Visibility: public -/
 structure family.FamilyClaim where
   entries : alloc.vec.Vec family.ClaimEntry
@@ -653,7 +654,7 @@ structure ground.Scope where
   automaton : ground.Automaton
 
 /-- [rwlog_certificate::ground::Seed]
-    Source: 'certificate/src/ground.rs', lines 160:0-164:1
+    Source: 'certificate/src/ground.rs', lines 175:0-179:1
     Visibility: public -/
 @[discriminant isize]
 inductive ground.Seed where
@@ -694,7 +695,7 @@ inductive table.CheckState where
 | Rejected : table.CheckState
 
 /-- [rwlog_certificate::family::CheckState]
-    Source: 'certificate/src/family.rs', lines 275:0-281:1 -/
+    Source: 'certificate/src/family.rs', lines 292:0-298:1 -/
 @[discriminant isize]
 inductive family.CheckState where
 | Table : family.CheckState
@@ -704,21 +705,21 @@ inductive family.CheckState where
 | Rejected : family.CheckState
 
 /-- [rwlog_certificate::family_membership::Port]
-    Source: 'certificate/src/family_membership.rs', lines 13:0-16:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 15:0-18:1 -/
 @[discriminant isize]
 inductive family_membership.Port where
 | Term : Std.Usize → family_membership.Port
 | Key : Std.Usize → family_membership.Port
 
 /-- [rwlog_certificate::family_membership::Demand]
-    Source: 'certificate/src/family_membership.rs', lines 19:0-23:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 21:0-25:1 -/
 structure family_membership.Demand where
   family : family.FamilyId
   left : family_membership.Port
   right : family_membership.Port
 
 /-- [rwlog_certificate::family_membership::Branch]
-    Source: 'certificate/src/family_membership.rs', lines 26:0-29:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 28:0-31:1 -/
 structure family_membership.Branch where
   other : family_membership.Demand
   decisive : Bool
@@ -741,7 +742,7 @@ inductive recurrence.Arena where
 | Source : Slice (Std.U8 × Std.Usize × Std.Usize) → recurrence.Arena
 
 /-- [rwlog_certificate::family_membership::Resolution]
-    Source: 'certificate/src/family_membership.rs', lines 118:0-122:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 120:0-124:1 -/
 @[discriminant isize]
 inductive family_membership.Resolution where
 | Invalid : family_membership.Resolution
@@ -749,7 +750,7 @@ inductive family_membership.Resolution where
 | Interned : Std.Usize → family_membership.Resolution
 
 /-- [rwlog_certificate::family_membership::Step]
-    Source: 'certificate/src/family_membership.rs', lines 228:0-232:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 230:0-234:1 -/
 @[discriminant isize]
 inductive family_membership.Step where
 | Descend : family_membership.Demand → family_membership.Step
@@ -758,6 +759,27 @@ inductive family_membership.Step where
   family_membership.Branch →
   family_membership.Step
 | Value : Bool → family_membership.Step
+
+/-- [rwlog_certificate::span_match::StateTask]
+    Source: 'certificate/src/span_match.rs', lines 182:0-185:1 -/
+@[discriminant isize]
+inductive span_match.StateTask where
+| Argument : family_membership.Port → span_match.StateTask
+| Apply : Std.Usize → span_match.StateTask
+
+/-- [rwlog_certificate::span_match::Binding]
+    Source: 'certificate/src/span_match.rs', lines 44:0-48:1 -/
+structure span_match.Binding where
+  even : Std.Usize
+  odd : Std.Usize
+  value : Option family_membership.Port
+
+/-- [rwlog_certificate::span_match::Task]
+    Source: 'certificate/src/span_match.rs', lines 106:0-109:1 -/
+@[discriminant isize]
+inductive span_match.Task where
+| Match : Std.Usize → family_membership.Port → span_match.Task
+| Equal : family_membership.Port → family_membership.Port → span_match.Task
 
 /-- [rwlog_certificate::gate::Status]
     Source: 'certificate/src/gate.rs', lines 17:0-21:1

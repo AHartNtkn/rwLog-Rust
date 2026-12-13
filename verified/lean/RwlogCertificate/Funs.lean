@@ -3932,7 +3932,7 @@ def rwlog_term.direct.Unifier.into_bindings
   ok self.state.bindings
 
 /-- [rwlog_certificate::family::covers]:
-    Source: 'certificate/src/family.rs', lines 52:0-60:1 -/
+    Source: 'certificate/src/family.rs', lines 54:0-62:1 -/
 def family.covers
   (entries : Slice family.ClaimEntry) (index : Std.Usize)
   (child : family.FamilyId) (instruction : Std.Usize) :
@@ -3949,7 +3949,7 @@ def family.covers
     | some entry => ok (entry.instruction = instruction)
 
 /-- [rwlog_certificate::family::same_key]:
-    Source: 'certificate/src/family.rs', lines 77:0-83:1 -/
+    Source: 'certificate/src/family.rs', lines 79:0-85:1 -/
 def family.same_key
   (left : Option Std.Usize) (right : Option Std.Usize) : Result Bool := do
   match left with
@@ -3961,7 +3961,7 @@ def family.same_key
               | some b => ok (a = b)
 
 /-- [rwlog_certificate::family::or_key]:
-    Source: 'certificate/src/family.rs', lines 62:0-68:1 -/
+    Source: 'certificate/src/family.rs', lines 64:0-70:1 -/
 def family.or_key
   (first : Option Std.Usize) (second : Option Std.Usize) :
   Result (Option Std.Usize)
@@ -3972,7 +3972,7 @@ def family.or_key
   else ok none
 
 /-- [rwlog_certificate::family::and_key]:
-    Source: 'certificate/src/family.rs', lines 70:0-75:1 -/
+    Source: 'certificate/src/family.rs', lines 72:0-77:1 -/
 def family.and_key
   (first : Option Std.Usize) (second : Option Std.Usize) :
   Result (Option Std.Usize)
@@ -3981,17 +3981,52 @@ def family.and_key
   | none => ok second
   | some _ => ok first
 
+/-- [rwlog_certificate::family::fixed_column]:
+    Source: 'certificate/src/family.rs', lines 87:0-92:1 -/
+def family.fixed_column
+  (ground : Slice Bool) (term : Std.Usize) : Result (Option Std.Usize) := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool) ground
+      term
+  match o with
+  | none => ok none
+  | some b => if b
+              then ok (some term)
+              else ok none
+
 /-- [rwlog_certificate::family::column_keys]:
-    Source: 'certificate/src/family.rs', lines 88:0-163:1
+    Source: 'certificate/src/family.rs', lines 97:0-179:1
     Visibility: public -/
 def family.column_keys
-  (entries : Slice family.ClaimEntry) (node : family.FamilyNode) :
+  (input : machine.Input) (entries : Slice family.ClaimEntry)
+  (node : family.FamilyNode) :
   Result (Option family.ColumnKeys)
   := do
   match node with
   | family.FamilyNode.Empty => ok (some { left := none, right := none })
   | family.FamilyNode.Pair left right =>
     ok (some { left := (some left), right := (some right) })
+  | family.FamilyNode.Span instruction =>
+    let s := alloc.vec.Vec.deref input.instructions
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+        source.Instruction) s instruction
+    match o with
+    | none => ok none
+    | some i =>
+      match i with
+      | source.Instruction.Zero => ok none
+      | source.Instruction.Span left right _ =>
+        let s1 := alloc.vec.Vec.deref input.term_ground
+        let o1 ← family.fixed_column s1 left
+        let s2 := alloc.vec.Vec.deref input.term_ground
+        let o2 ← family.fixed_column s2 right
+        ok (some { left := o1, right := o2 })
+      | source.Instruction.Or _ _ => ok none
+      | source.Instruction.And _ _ => ok none
+      | source.Instruction.Seq _ _ => ok none
+      | source.Instruction.Conv _ => ok none
+      | source.Instruction.Call _ => ok none
   | family.FamilyNode.Recurrence _ zero_term =>
     ok (some { left := (some zero_term), right := none })
   | family.FamilyNode.Table _ => ok (some { left := none, right := none })
@@ -4065,7 +4100,7 @@ def family.column_keys
           else ok none
 
 /-- [rwlog_certificate::family::publication_size]:
-    Source: 'certificate/src/family.rs', lines 347:0-352:1 -/
+    Source: 'certificate/src/family.rs', lines 364:0-369:1 -/
 def family.publication_size
   (claim : family.FamilyClaim) (id : family.FamilyId) : Result Std.Usize := do
   let s := alloc.vec.Vec.deref claim.entries
@@ -4079,7 +4114,7 @@ def family.publication_size
                   else ok 1#usize
 
 /-- [rwlog_certificate::family::empty_operand]:
-    Source: 'certificate/src/family.rs', lines 165:0-179:1 -/
+    Source: 'certificate/src/family.rs', lines 181:0-195:1 -/
 def family.empty_operand
   (claim : family.FamilyClaim) (index : Std.Usize)
   (instruction : Option source.Instruction) (child : family.FamilyId) :
@@ -4481,7 +4516,7 @@ def recurrence.check
           | source.Instruction.Call _ => ok false
 
 /-- [rwlog_certificate::ground::guards_hold]:
-    Source: 'certificate/src/ground.rs', lines 218:0-236:1 -/
+    Source: 'certificate/src/ground.rs', lines 244:0-262:1 -/
 def ground.guards_hold
   (scope : ground.Scope) (window : source.Window) : Result (Option Bool) := do
   if window.first > window.end
@@ -4511,7 +4546,7 @@ def ground.guards_hold
             else ok (some true)
 
 /-- [rwlog_certificate::ground::seed]:
-    Source: 'certificate/src/ground.rs', lines 238:0-258:1
+    Source: 'certificate/src/ground.rs', lines 264:0-284:1
     Visibility: public -/
 def ground.seed
   (scope : ground.Scope) (demand : Std.Usize) : Result ground.Seed := do
@@ -4559,7 +4594,7 @@ def ground.seed
     | source.Instruction.Call _ => ok ground.Seed.Unsupported
 
 /-- [rwlog_certificate::ground::symbol]:
-    Source: 'certificate/src/ground.rs', lines 166:0-171:1 -/
+    Source: 'certificate/src/ground.rs', lines 181:0-186:1 -/
 def ground.symbol
   (input : machine.Input) (term : Std.Usize) : Result (Option Std.Usize) := do
   let s := alloc.vec.Vec.deref input.terms
@@ -4577,7 +4612,7 @@ def ground.symbol
     else ok none
 
 /-- [rwlog_certificate::family::source_valid]:
-    Source: 'certificate/src/family.rs', lines 181:0-238:1 -/
+    Source: 'certificate/src/family.rs', lines 197:0-255:1 -/
 def family.source_valid
   (scope : ground.Scope) (claim : family.FamilyClaim) (index : Std.Usize)
   (entry : family.ClaimEntry) :
@@ -4664,6 +4699,18 @@ def family.source_valid
     | ground.Seed.Pair a b => if left = a
                               then ok (right = b)
                               else ok false
+  | family.FamilyNode.Span address =>
+    match o with
+    | none => ok false
+    | some i =>
+      match i with
+      | source.Instruction.Zero => ok false
+      | source.Instruction.Span _ _ _ => ok (address = entry.instruction)
+      | source.Instruction.Or _ _ => ok false
+      | source.Instruction.And _ _ => ok false
+      | source.Instruction.Seq _ _ => ok false
+      | source.Instruction.Conv _ => ok false
+      | source.Instruction.Call _ => ok false
   | family.FamilyNode.Recurrence claim1 zero_term =>
     let o1 ← ground.symbol scope.input zero_term
     match o1 with
@@ -4775,7 +4822,7 @@ def family.source_valid
       | source.Instruction.Call _ => ok false
 
 /-- [rwlog_certificate::family::node_empty]:
-    Source: 'certificate/src/family.rs', lines 240:0-258:1 -/
+    Source: 'certificate/src/family.rs', lines 257:0-275:1 -/
 def family.node_empty
   (claim : family.FamilyClaim) (index : Std.Usize) (node : family.FamilyNode) :
   Result Bool
@@ -4783,6 +4830,7 @@ def family.node_empty
   match node with
   | family.FamilyNode.Empty => ok true
   | family.FamilyNode.Pair _ _ => ok false
+  | family.FamilyNode.Span _ => ok false
   | family.FamilyNode.Recurrence _ _ => ok false
   | family.FamilyNode.Table demand =>
     match claim.table with
@@ -4819,7 +4867,7 @@ def family.node_empty
   | family.FamilyNode.Join _ _ _ => ok false
 
 /-- [rwlog_certificate::family::entry_valid]:
-    Source: 'certificate/src/family.rs', lines 260:0-272:1 -/
+    Source: 'certificate/src/family.rs', lines 277:0-289:1 -/
 def family.entry_valid
   (scope : ground.Scope) (claim : family.FamilyClaim) (index : Std.Usize)
   (entry : family.ClaimEntry) :
@@ -4829,7 +4877,7 @@ def family.entry_valid
   if b
   then
     let s := alloc.vec.Vec.deref claim.entries
-    let o ← family.column_keys s entry.node
+    let o ← family.column_keys scope.input s entry.node
     match o with
     | none => ok false
     | some keys =>
@@ -5657,7 +5705,7 @@ def table.check_step
   | table.CheckState.Rejected => ok table.CheckState.Rejected
 
 /-- [rwlog_certificate::family::check_step]:
-    Source: 'certificate/src/family.rs', lines 283:0-326:1 -/
+    Source: 'certificate/src/family.rs', lines 300:0-343:1 -/
 def family.check_step
   (scope : ground.Scope) (claim : family.FamilyClaim)
   (state : family.CheckState) :
@@ -5723,7 +5771,7 @@ def family.check_step
   | family.CheckState.Rejected => ok family.CheckState.Rejected
 
 /-- [rwlog_certificate::family::check]: loop body 0:
-    Source: 'certificate/src/family.rs', lines 335:4-344:1 -/
+    Source: 'certificate/src/family.rs', lines 352:4-361:1 -/
 @[rust_loop_body]
 def family.check_loop.body
   (i : machine.Input) (a : ground.Automaton) (claim : family.FamilyClaim)
@@ -5743,7 +5791,7 @@ def family.check_loop.body
   else ok (done state)
 
 /-- [rwlog_certificate::family::check]: loop 0:
-    Source: 'certificate/src/family.rs', lines 335:4-344:1 -/
+    Source: 'certificate/src/family.rs', lines 352:4-361:1 -/
 @[rust_loop]
 def family.check_loop
   (i : machine.Input) (a : ground.Automaton) (claim : family.FamilyClaim)
@@ -5755,7 +5803,7 @@ def family.check_loop
     (state, budget)
 
 /-- [rwlog_certificate::family::check]:
-    Source: 'certificate/src/family.rs', lines 329:0-344:1 -/
+    Source: 'certificate/src/family.rs', lines 346:0-361:1 -/
 @[reducible]
 def family.check
   (scope : ground.Scope) (claim : family.FamilyClaim)
@@ -5782,7 +5830,7 @@ def table.row_at
     | some entry => ok (some entry.pair)
 
 /-- [rwlog_certificate::family::ground_pair]:
-    Source: 'certificate/src/family.rs', lines 355:0-367:1 -/
+    Source: 'certificate/src/family.rs', lines 372:0-384:1 -/
 def family.ground_pair
   (claim : family.FamilyClaim) (id : family.FamilyId) (index : Std.Usize) :
   Result (Option (Std.Usize × Std.Usize))
@@ -5800,6 +5848,7 @@ def family.ground_pair
       if index = 0#usize
       then ok (some (left, right))
       else ok none
+    | family.FamilyNode.Span _ => ok none
     | family.FamilyNode.Recurrence _ _ => ok none
     | family.FamilyNode.Table demand =>
       match claim.table with
@@ -5843,7 +5892,7 @@ def source_index.node_at
     | _ => ok none
 
 /-- [rwlog_certificate::family_membership::atom]:
-    Source: 'certificate/src/family_membership.rs', lines 31:0-44:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 33:0-46:1 -/
 def family_membership.atom
   (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
   (port : family_membership.Port) :
@@ -5871,7 +5920,7 @@ def family_membership.atom
       | rwlog_term.view.Node.App _ _ => ok (some none)
 
 /-- [rwlog_certificate::family_membership::atoms_equal]:
-    Source: 'certificate/src/family_membership.rs', lines 46:0-51:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 48:0-53:1 -/
 def family_membership.atoms_equal
   (present : Option Std.Usize) (expected : Std.Usize) : Result Bool := do
   match present with
@@ -5879,7 +5928,7 @@ def family_membership.atoms_equal
   | some actual => ok (actual = expected)
 
 /-- [rwlog_certificate::family_membership::reserve]:
-    Source: 'certificate/src/family_membership.rs', lines 53:0-65:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 55:0-67:1 -/
 def family_membership.reserve
   (fuel : Std.Usize) (right : Std.Usize) (reads : Std.Usize) :
   Result ((Option Std.Usize) × Std.Usize)
@@ -5898,7 +5947,7 @@ def family_membership.reserve
       | some remaining => ok (o1, remaining)
 
 /-- [rwlog_certificate::family_membership::decided]:
-    Source: 'certificate/src/family_membership.rs', lines 67:0-73:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 69:0-75:1 -/
 def family_membership.decided
   (result : recurrence.Membership) : Result (Option Bool) := do
   match result with
@@ -6030,7 +6079,7 @@ def recurrence.contains
       | rwlog_term.view.Node.App _ _ => ok recurrence.Membership.Outside
 
 /-- [rwlog_certificate::family_membership::recurrence_member]:
-    Source: 'certificate/src/family_membership.rs', lines 75:0-115:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 77:0-117:1 -/
 def family_membership.recurrence_member
   (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
   (demand : family_membership.Demand) (summary : recurrence.RecurrenceClaim)
@@ -6190,7 +6239,7 @@ def source_index.find
   source_index.find_loop terms order key fuel 0#usize «end»
 
 /-- [rwlog_certificate::family_membership::resolve]:
-    Source: 'certificate/src/family_membership.rs', lines 124:0-146:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 126:0-148:1 -/
 def family_membership.resolve
   (input : machine.Input) (cache : Slice family_membership.Resolution)
   (node : rwlog_term.view.Node) (fuel : Std.Usize) :
@@ -6256,7 +6305,7 @@ def family_membership.resolve
                 ok (some (family_membership.Resolution.Interned key), fuel1)
 
 /-- [rwlog_certificate::family_membership::resolve_prefix]: loop body 0:
-    Source: 'certificate/src/family_membership.rs', lines 155:4-166:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 157:4-168:1 -/
 @[rust_loop_body]
 def family_membership.resolve_prefix_loop.body
   (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
@@ -6285,7 +6334,7 @@ def family_membership.resolve_prefix_loop.body
   else ok (done (true, cache, fuel))
 
 /-- [rwlog_certificate::family_membership::resolve_prefix]: loop 0:
-    Source: 'certificate/src/family_membership.rs', lines 155:4-166:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 157:4-168:1 -/
 @[rust_loop]
 def family_membership.resolve_prefix_loop
   (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
@@ -6299,7 +6348,7 @@ def family_membership.resolve_prefix_loop
     (cache, fuel)
 
 /-- [rwlog_certificate::family_membership::resolve_prefix]:
-    Source: 'certificate/src/family_membership.rs', lines 148:0-166:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 150:0-168:1 -/
 @[reducible]
 def family_membership.resolve_prefix
   (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
@@ -6310,7 +6359,7 @@ def family_membership.resolve_prefix
   family_membership.resolve_prefix_loop input nodes term cache fuel
 
 /-- [rwlog_certificate::family_membership::ground_key]:
-    Source: 'certificate/src/family_membership.rs', lines 168:0-187:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 170:0-189:1 -/
 def family_membership.ground_key
   (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
   (port : family_membership.Port)
@@ -6340,7 +6389,7 @@ def family_membership.ground_key
   | family_membership.Port.Key key => ok (some (some key), cache, fuel)
 
 /-- [rwlog_certificate::family_membership::ground_table]:
-    Source: 'certificate/src/family_membership.rs', lines 189:0-214:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 191:0-216:1 -/
 def family_membership.ground_table
   (input : machine.Input) (claim : family.FamilyClaim)
   (nodes : Slice rwlog_term.view.Node) (demand : family_membership.Demand)
@@ -6376,7 +6425,7 @@ def family_membership.ground_table
               ok (some b, cache2, fuel2)
 
 /-- [rwlog_certificate::family_membership::nested]:
-    Source: 'certificate/src/family_membership.rs', lines 216:0-226:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 218:0-228:1 -/
 def family_membership.nested
   (parent : family_membership.Demand) (child : family.FamilyId)
   (left : family_membership.Port) (right : family_membership.Port) :
@@ -6387,8 +6436,714 @@ def family_membership.nested
   then ok (some { family := child, left, right })
   else ok none
 
+/-- [rwlog_certificate::span_match::{rwlog_certificate::span_match::Binding}::empty]:
+    Source: 'certificate/src/span_match.rs', lines 51:4-57:5 -/
+def span_match.Binding.empty : Result span_match.Binding := do
+  ok { even := 0#usize, odd := 0#usize, value := none }
+
+/-- [rwlog_certificate::span_match::spend]:
+    Source: 'certificate/src/span_match.rs', lines 11:0-17:1 -/
+def span_match.spend (fuel : Std.Usize) : Result (Bool × Std.Usize) := do
+  if fuel = 0#usize
+  then ok (false, fuel)
+  else let fuel1 ← fuel - 1#usize
+       ok (true, fuel1)
+
+/-- [rwlog_certificate::span_match::lookup_binding]: loop body 0:
+    Source: 'certificate/src/span_match.rs', lines 69:4-103:1 -/
+@[rust_loop_body]
+def span_match.lookup_binding_loop.body
+  (value : Option family_membership.Port)
+  (bindings : alloc.vec.Vec span_match.Binding) (slot : Std.Usize)
+  (fuel : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec span_match.Binding) × Std.Usize ×
+    Std.Usize × Std.Usize) ((Option (Option family_membership.Port)) ×
+    (alloc.vec.Vec span_match.Binding) × Std.Usize))
+  := do
+  let (b, fuel1) ← span_match.spend fuel
+  if b
+  then
+    if slot = 0#usize
+    then
+      let b1 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          span_match.Binding) bindings index
+      let b2 := core.option.Option.is_none b1.value
+      if b2
+      then
+        let (b3, index_mut_back) ←
+          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+            span_match.Binding) bindings index
+        let bindings1 := index_mut_back { b3 with value }
+        ok (done (some b1.value, bindings1, fuel1))
+      else ok (done (some b1.value, bindings, fuel1))
+    else
+      let i ← slot % 2#usize
+      let next ←
+        if i = 1#usize
+        then
+          do
+          let b1 ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+              span_match.Binding) bindings index
+          ok b1.odd
+        else
+          do
+          let b1 ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+              span_match.Binding) bindings index
+          ok b1.even
+      if next = 0#usize
+      then
+        let b1 := core.option.Option.is_none value
+        if b1
+        then ok (done (some none, bindings, fuel1))
+        else
+          let next1 := alloc.vec.Vec.len bindings
+          let bindings1 ←
+            if i = 1#usize
+            then
+              do
+              let (b2, index_mut_back) ←
+                alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+                  span_match.Binding) bindings index
+              ok (index_mut_back { b2 with odd := next1 })
+            else
+              do
+              let (b2, index_mut_back) ←
+                alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+                  span_match.Binding) bindings index
+              ok (index_mut_back { b2 with even := next1 })
+          let b2 ← span_match.Binding.empty
+          let bindings2 ← alloc.vec.Vec.push bindings1 b2
+          let slot1 ← slot / 2#usize
+          ok (cont (bindings2, slot1, fuel1, next1))
+      else
+        let slot1 ← slot / 2#usize
+        ok (cont (bindings, slot1, fuel1, next))
+  else ok (done (none, bindings, fuel1))
+
+/-- [rwlog_certificate::span_match::lookup_binding]: loop 0:
+    Source: 'certificate/src/span_match.rs', lines 69:4-103:1 -/
+@[rust_loop]
+def span_match.lookup_binding_loop
+  (bindings : alloc.vec.Vec span_match.Binding) (slot : Std.Usize)
+  (value : Option family_membership.Port) (fuel : Std.Usize)
+  (index : Std.Usize) :
+  Result ((Option (Option family_membership.Port)) × (alloc.vec.Vec
+    span_match.Binding) × Std.Usize)
+  := do
+  loop
+    (fun (bindings1, slot1, fuel1, index1) =>
+      span_match.lookup_binding_loop.body value bindings1 slot1 fuel1 index1)
+    (bindings, slot, fuel, index)
+
+/-- [rwlog_certificate::span_match::lookup_binding]:
+    Source: 'certificate/src/span_match.rs', lines 62:0-103:1 -/
+@[reducible]
+def span_match.lookup_binding
+  (bindings : alloc.vec.Vec span_match.Binding) (slot : Std.Usize)
+  (value : Option family_membership.Port) (fuel : Std.Usize) :
+  Result ((Option (Option family_membership.Port)) × (alloc.vec.Vec
+    span_match.Binding) × Std.Usize)
+  := do
+  span_match.lookup_binding_loop bindings slot value fuel 0#usize
+
+/-- [rwlog_certificate::span_match::child]:
+    Source: 'certificate/src/span_match.rs', lines 30:0-35:1 -/
+def span_match.child
+  (parent : family_membership.Port) (term : Std.Usize) :
+  Result family_membership.Port
+  := do
+  match parent with
+  | family_membership.Port.Term _ => ok (family_membership.Port.Term term)
+  | family_membership.Port.Key _ => ok (family_membership.Port.Key term)
+
+/-- [rwlog_certificate::span_match::port_node]:
+    Source: 'certificate/src/span_match.rs', lines 19:0-28:1 -/
+def span_match.port_node
+  (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
+  (port : family_membership.Port) :
+  Result (Option rwlog_term.view.Node)
+  := do
+  match port with
+  | family_membership.Port.Term term =>
+    let r ← rwlog_term.view.read nodes { term, offset := 0#usize } 0#usize
+    match r with
+    | core.result.Result.Ok h =>
+      match h with
+      | rwlog_term.view.Head.Var _ => ok none
+      | rwlog_term.view.Head.Sym code =>
+        ok (some (rwlog_term.view.Node.Sym code))
+      | rwlog_term.view.Head.App left right =>
+        ok (some (rwlog_term.view.Node.App left.term right.term))
+    | core.result.Result.Err _ => ok none
+  | family_membership.Port.Key term =>
+    let s := alloc.vec.Vec.deref input.terms
+    source_index.node_at s term
+
+/-- [rwlog_certificate::ground::application_state]:
+    Source: 'certificate/src/ground.rs', lines 80:0-91:1 -/
+def ground.application_state
+  (automaton : ground.Automaton) (left : Std.Usize) (right : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let o ← lift (Usize.checked_mul left automaton.width)
+  match o with
+  | none => ok none
+  | some row =>
+    let o1 ← lift (Usize.checked_add row right)
+    match o1 with
+    | none => ok none
+    | some position =>
+      let s := alloc.vec.Vec.deref automaton.applications
+      let o2 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+          s position
+      match o2 with
+      | none => ok none
+      | some _ => ok o2
+
+/-- [rwlog_certificate::ground::atom_state]:
+    Source: 'certificate/src/ground.rs', lines 73:0-78:1 -/
+def ground.atom_state
+  (automaton : ground.Automaton) (symbol : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let s := alloc.vec.Vec.deref automaton.atoms
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize) s
+      symbol
+  match o with
+  | none => ok none
+  | some _ => ok o
+
+/-- [rwlog_certificate::ground::source_state]:
+    Source: 'certificate/src/ground.rs', lines 66:0-71:1 -/
+def ground.source_state
+  (automaton : ground.Automaton) (term : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let s := alloc.vec.Vec.deref automaton.states
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option
+      Std.Usize)) s term
+  match o with
+  | none => ok none
+  | some state => ok state
+
+/-- [rwlog_certificate::span_match::bound_state]: loop body 0:
+    Source: 'certificate/src/span_match.rs', lines 200:4-245:1 -/
+@[rust_loop_body]
+def span_match.bound_state_loop.body
+  (i : machine.Input) (nodes : Slice rwlog_term.view.Node)
+  (automaton : ground.Automaton) (bindings : alloc.vec.Vec span_match.Binding)
+  (term : family_membership.Port) (fuel : Std.Usize)
+  (stack : rwlog_graph.lowering.Stack span_match.StateTask)
+  (ready : Option Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec span_match.Binding) ×
+    family_membership.Port × Std.Usize × (rwlog_graph.lowering.Stack
+    span_match.StateTask) × (Option Std.Usize)) ((Option Std.Usize) ×
+    (alloc.vec.Vec span_match.Binding) × Std.Usize))
+  := do
+  let (b, fuel1) ← span_match.spend fuel
+  if b
+  then
+    match ready with
+    | none =>
+      match term with
+      | family_membership.Port.Term _ =>
+        let o ← span_match.port_node i nodes term
+        match o with
+        | none => ok (done (none, bindings, fuel1))
+        | some n =>
+          match n with
+          | rwlog_term.view.Node.Var slot =>
+            let (o1, bindings1, fuel2) ←
+              span_match.lookup_binding bindings slot none fuel1
+            match o1 with
+            | none => ok (done (none, bindings1, fuel2))
+            | some o2 =>
+              match o2 with
+              | none => ok (done (none, bindings1, fuel2))
+              | some bound => ok (cont (bindings1, bound, fuel2, stack, none))
+          | rwlog_term.view.Node.Sym symbol =>
+            let o1 ← ground.atom_state automaton symbol
+            match o1 with
+            | none => ok (done (none, bindings, fuel1))
+            | some _ => ok (cont (bindings, term, fuel1, stack, o1))
+          | rwlog_term.view.Node.App function argument =>
+            let p ← span_match.child term argument
+            let stack1 ←
+              rwlog_graph.lowering.stack_push stack
+                (span_match.StateTask.Argument p)
+            let term1 ← span_match.child term function
+            ok (cont (bindings, term1, fuel1, stack1, none))
+      | family_membership.Port.Key handle =>
+        let o ← ground.source_state automaton handle
+        match o with
+        | none =>
+          let o1 ← span_match.port_node i nodes term
+          match o1 with
+          | none => ok (done (none, bindings, fuel1))
+          | some n =>
+            match n with
+            | rwlog_term.view.Node.Var slot =>
+              let (o2, bindings1, fuel2) ←
+                span_match.lookup_binding bindings slot none fuel1
+              match o2 with
+              | none => ok (done (none, bindings1, fuel2))
+              | some o3 =>
+                match o3 with
+                | none => ok (done (none, bindings1, fuel2))
+                | some bound =>
+                  ok (cont (bindings1, bound, fuel2, stack, none))
+            | rwlog_term.view.Node.Sym symbol =>
+              let o2 ← ground.atom_state automaton symbol
+              match o2 with
+              | none => ok (done (none, bindings, fuel1))
+              | some _ => ok (cont (bindings, term, fuel1, stack, o2))
+            | rwlog_term.view.Node.App function argument =>
+              let p ← span_match.child term argument
+              let stack1 ←
+                rwlog_graph.lowering.stack_push stack
+                  (span_match.StateTask.Argument p)
+              let term1 ← span_match.child term function
+              ok (cont (bindings, term1, fuel1, stack1, none))
+        | some _ => ok (cont (bindings, term, fuel1, stack, o))
+    | some state =>
+      let (o, stack1) ← rwlog_graph.lowering.stack_pop stack
+      match o with
+      | none => ok (done (ready, bindings, fuel1))
+      | some st =>
+        match st with
+        | span_match.StateTask.Argument argument =>
+          let stack2 ←
+            rwlog_graph.lowering.stack_push stack1 (span_match.StateTask.Apply
+              state)
+          ok (cont (bindings, argument, fuel1, stack2, none))
+        | span_match.StateTask.Apply left =>
+          let o1 ← ground.application_state automaton left state
+          match o1 with
+          | none => ok (done (none, bindings, fuel1))
+          | some _ => ok (cont (bindings, term, fuel1, stack1, o1))
+  else ok (done (none, bindings, fuel1))
+
+/-- [rwlog_certificate::span_match::bound_state]: loop 0:
+    Source: 'certificate/src/span_match.rs', lines 200:4-245:1 -/
+@[rust_loop]
+def span_match.bound_state_loop
+  (i : machine.Input) (nodes : Slice rwlog_term.view.Node)
+  (bindings : alloc.vec.Vec span_match.Binding) (term : family_membership.Port)
+  (fuel : Std.Usize) (automaton : ground.Automaton)
+  (stack : rwlog_graph.lowering.Stack span_match.StateTask)
+  (ready : Option Std.Usize) :
+  Result ((Option Std.Usize) × (alloc.vec.Vec span_match.Binding) ×
+    Std.Usize)
+  := do
+  loop
+    (fun (bindings1, term1, fuel1, stack1, ready1) =>
+      span_match.bound_state_loop.body i nodes automaton bindings1 term1 fuel1
+      stack1 ready1)
+    (bindings, term, fuel, stack, ready)
+
+/-- [rwlog_certificate::span_match::bound_state]:
+    Source: 'certificate/src/span_match.rs', lines 187:0-245:1 -/
+@[reducible]
+def span_match.bound_state
+  (scope : ground.Scope) (nodes : Slice rwlog_term.view.Node)
+  (bindings : alloc.vec.Vec span_match.Binding) (term : family_membership.Port)
+  (fuel : Std.Usize) :
+  Result ((Option Std.Usize) × (alloc.vec.Vec span_match.Binding) ×
+    Std.Usize)
+  := do
+  span_match.bound_state_loop scope.input nodes bindings term fuel
+    scope.automaton
+    {
+      slots := (alloc.vec.Vec.new (Option span_match.StateTask)),
+      used := 0#usize
+    } none
+
+/-- [rwlog_certificate::ground::column_member]:
+    Source: 'certificate/src/ground.rs', lines 215:0-223:1 -/
+def ground.column_member
+  (automaton : ground.Automaton) (column : Std.Usize) (state : Std.Usize) :
+  Result (Option Bool)
+  := do
+  let s := alloc.vec.Vec.deref automaton.members
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
+      Bool)) s column
+  match o with
+  | none => ok none
+  | some members =>
+    let s1 := alloc.vec.Vec.deref members
+    let o1 ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool) s1
+        state
+    match o1 with
+    | none => ok none
+    | some _ => ok o1
+
+/-- [rwlog_certificate::ground::sort_column]:
+    Source: 'certificate/src/ground.rs', lines 208:0-213:1 -/
+def ground.sort_column
+  (automaton : ground.Automaton) («name» : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let s := alloc.vec.Vec.deref automaton.names
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option
+      Std.Usize)) s «name»
+  match o with
+  | none => ok none
+  | some column => ok column
+
+/-- [rwlog_certificate::span_match::bound_guard]:
+    Source: 'certificate/src/span_match.rs', lines 247:0-268:1 -/
+def span_match.bound_guard
+  (scope : ground.Scope) (nodes : Slice rwlog_term.view.Node)
+  (guard : Std.Usize) (bindings : alloc.vec.Vec span_match.Binding)
+  (fuel : Std.Usize) :
+  Result ((Option Bool) × (alloc.vec.Vec span_match.Binding) × Std.Usize)
+  := do
+  let s := alloc.vec.Vec.deref scope.input.terms
+  let o ← source_index.node_at s guard
+  match o with
+  | none => ok (none, bindings, fuel)
+  | some n =>
+    match n with
+    | rwlog_term.view.Node.Var _ => ok (none, bindings, fuel)
+    | rwlog_term.view.Node.Sym _ => ok (none, bindings, fuel)
+    | rwlog_term.view.Node.App function argument =>
+      let o1 ← ground.symbol scope.input function
+      match o1 with
+      | none => ok (none, bindings, fuel)
+      | some «name» =>
+        let o2 ← ground.sort_column scope.automaton «name»
+        match o2 with
+        | none => ok (some false, bindings, fuel)
+        | some column =>
+          let (o3, bindings1, fuel1) ←
+            span_match.bound_state scope nodes bindings
+              (family_membership.Port.Key argument) fuel
+          match o3 with
+          | none => ok (none, bindings1, fuel1)
+          | some state =>
+            let o4 ← ground.column_member scope.automaton column state
+            ok (o4, bindings1, fuel1)
+
+/-- [rwlog_certificate::span_match::bound_guards]: loop body 0:
+    Source: 'certificate/src/span_match.rs', lines 285:4-301:1 -/
+@[rust_loop_body]
+def span_match.bound_guards_loop.body
+  (v : alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize))
+  (v1 : alloc.vec.Vec source.Instruction) (v2 : alloc.vec.Vec Std.Usize)
+  (v3 : alloc.vec.Vec Std.Usize) (i : Std.Usize) (v4 : alloc.vec.Vec Std.Usize)
+  (v5 : alloc.vec.Vec Bool) (a : ground.Automaton)
+  (nodes : Slice rwlog_term.view.Node) (i1 : Std.Usize)
+  (bindings : alloc.vec.Vec span_match.Binding) (fuel : Std.Usize)
+  (index : Std.Usize) (unresolved : Bool) :
+  Result (ControlFlow ((alloc.vec.Vec span_match.Binding) × Std.Usize ×
+    Std.Usize × Bool) ((Option Bool) × (alloc.vec.Vec span_match.Binding) ×
+    Std.Usize))
+  := do
+  if index < i1
+  then
+    let (b, fuel1) ← span_match.spend fuel
+    if b
+    then
+      let i2 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+          v2 index
+      let (o, bindings1, fuel2) ←
+        span_match.bound_guard
+          {
+            input :=
+              {
+                terms := v,
+                instructions := v1,
+                guards := v2,
+                bodies := v3,
+                root := i,
+                term_order := v4,
+                term_ground := v5
+              },
+            automaton := a
+          } nodes i2 bindings fuel1
+      match o with
+      | none =>
+        let index1 ← index + 1#usize
+        ok (cont (bindings1, fuel2, index1, true))
+      | some b1 =>
+        if b1
+        then
+          let index1 ← index + 1#usize
+          ok (cont (bindings1, fuel2, index1, unresolved))
+        else ok (done (o, bindings1, fuel2))
+    else ok (done (none, bindings, fuel1))
+  else
+    if unresolved
+    then ok (done (none, bindings, fuel))
+    else ok (done (some true, bindings, fuel))
+
+/-- [rwlog_certificate::span_match::bound_guards]: loop 0:
+    Source: 'certificate/src/span_match.rs', lines 285:4-301:1 -/
+@[rust_loop]
+def span_match.bound_guards_loop
+  (v : alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize))
+  (v1 : alloc.vec.Vec source.Instruction) (v2 : alloc.vec.Vec Std.Usize)
+  (v3 : alloc.vec.Vec Std.Usize) (i : Std.Usize) (v4 : alloc.vec.Vec Std.Usize)
+  (v5 : alloc.vec.Vec Bool) (a : ground.Automaton)
+  (nodes : Slice rwlog_term.view.Node) (i1 : Std.Usize)
+  (bindings : alloc.vec.Vec span_match.Binding) (fuel : Std.Usize)
+  (index : Std.Usize) (unresolved : Bool) :
+  Result ((Option Bool) × (alloc.vec.Vec span_match.Binding) × Std.Usize)
+  := do
+  loop
+    (fun (bindings1, fuel1, index1, unresolved1) =>
+      span_match.bound_guards_loop.body v v1 v2 v3 i v4 v5 a nodes i1 bindings1
+      fuel1 index1 unresolved1)
+    (bindings, fuel, index, unresolved)
+
+/-- [rwlog_certificate::span_match::bound_guards]:
+    Source: 'certificate/src/span_match.rs', lines 270:0-301:1 -/
+def span_match.bound_guards
+  (scope : ground.Scope) (nodes : Slice rwlog_term.view.Node)
+  (window : source.Window) (bindings : alloc.vec.Vec span_match.Binding)
+  (fuel : Std.Usize) :
+  Result ((Option Bool) × (alloc.vec.Vec span_match.Binding) × Std.Usize)
+  := do
+  if window.first > window.end
+  then ok (none, bindings, fuel)
+  else
+    let i := alloc.vec.Vec.len scope.input.guards
+    if window.end > i
+    then ok (none, bindings, fuel)
+    else
+      let o ← ground.guards_hold scope window
+      match o with
+      | none =>
+        span_match.bound_guards_loop scope.input.terms scope.input.instructions
+          scope.input.guards scope.input.bodies scope.input.root
+          scope.input.term_order scope.input.term_ground scope.automaton nodes
+          window.end bindings fuel window.first false
+      | some _ => ok (o, bindings, fuel)
+
+/-- [rwlog_certificate::span_match::same_port]:
+    Source: 'certificate/src/span_match.rs', lines 37:0-42:1 -/
+def span_match.same_port
+  (left : family_membership.Port) (right : family_membership.Port) :
+  Result Bool
+  := do
+  match left with
+  | family_membership.Port.Term a =>
+    match right with
+    | family_membership.Port.Term b => ok (a = b)
+    | family_membership.Port.Key _ => ok false
+  | family_membership.Port.Key a =>
+    match right with
+    | family_membership.Port.Term _ => ok false
+    | family_membership.Port.Key b => ok (a = b)
+
+/-- [rwlog_certificate::span_match::match_ports]: loop body 0:
+    Source: 'certificate/src/span_match.rs', lines 125:4-179:1 -/
+@[rust_loop_body]
+def span_match.match_ports_loop.body
+  (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
+  (stack : rwlog_graph.lowering.Stack span_match.Task)
+  (bindings : alloc.vec.Vec span_match.Binding) (fuel : Std.Usize) :
+  Result (ControlFlow ((rwlog_graph.lowering.Stack span_match.Task) ×
+    (alloc.vec.Vec span_match.Binding) × Std.Usize) ((Option Bool) ×
+    (alloc.vec.Vec span_match.Binding) × Std.Usize))
+  := do
+  let (o, stack1) ← rwlog_graph.lowering.stack_pop stack
+  match o with
+  | none => ok (done (some true, bindings, fuel))
+  | some task =>
+    let (b, fuel1) ← span_match.spend fuel
+    if b
+    then
+      match task with
+      | span_match.Task.Match pattern value =>
+        let s := alloc.vec.Vec.deref input.terms
+        let o1 ← source_index.node_at s pattern
+        match o1 with
+        | none => ok (done (none, bindings, fuel1))
+        | some pattern1 =>
+          let o2 ← span_match.port_node input nodes value
+          match o2 with
+          | none => ok (done (none, bindings, fuel1))
+          | some actual =>
+            match actual with
+            | rwlog_term.view.Node.Var _ => ok (done (none, bindings, fuel1))
+            | rwlog_term.view.Node.Sym b1 =>
+              match pattern1 with
+              | rwlog_term.view.Node.Var slot =>
+                let (o3, bindings1, fuel2) ←
+                  span_match.lookup_binding bindings slot (some value) fuel1
+                match o3 with
+                | none => ok (done (none, bindings1, fuel2))
+                | some previous =>
+                  match previous with
+                  | none => ok (cont (stack1, bindings1, fuel2))
+                  | some previous1 =>
+                    let stack2 ←
+                      rwlog_graph.lowering.stack_push stack1
+                        (span_match.Task.Equal previous1 value)
+                    ok (cont (stack2, bindings1, fuel2))
+              | rwlog_term.view.Node.Sym a =>
+                if a = b1
+                then ok (cont (stack1, bindings, fuel1))
+                else ok (done (some false, bindings, fuel1))
+              | rwlog_term.view.Node.App _ _ =>
+                ok (done (some false, bindings, fuel1))
+            | rwlog_term.view.Node.App a b1 =>
+              match pattern1 with
+              | rwlog_term.view.Node.Var slot =>
+                let (o3, bindings1, fuel2) ←
+                  span_match.lookup_binding bindings slot (some value) fuel1
+                match o3 with
+                | none => ok (done (none, bindings1, fuel2))
+                | some previous =>
+                  match previous with
+                  | none => ok (cont (stack1, bindings1, fuel2))
+                  | some previous1 =>
+                    let stack2 ←
+                      rwlog_graph.lowering.stack_push stack1
+                        (span_match.Task.Equal previous1 value)
+                    ok (cont (stack2, bindings1, fuel2))
+              | rwlog_term.view.Node.Sym _ =>
+                ok (done (some false, bindings, fuel1))
+              | rwlog_term.view.Node.App function argument =>
+                let p ← span_match.child value b1
+                let stack2 ←
+                  rwlog_graph.lowering.stack_push stack1 (span_match.Task.Match
+                    argument p)
+                let p1 ← span_match.child value a
+                let stack3 ←
+                  rwlog_graph.lowering.stack_push stack2 (span_match.Task.Match
+                    function p1)
+                ok (cont (stack3, bindings, fuel1))
+      | span_match.Task.Equal left right =>
+        let b1 ← span_match.same_port left right
+        if b1
+        then ok (cont (stack1, bindings, fuel1))
+        else
+          let o1 ← span_match.port_node input nodes left
+          match o1 with
+          | none => ok (done (none, bindings, fuel1))
+          | some a =>
+            let o2 ← span_match.port_node input nodes right
+            match o2 with
+            | none => ok (done (none, bindings, fuel1))
+            | some b2 =>
+              match a with
+              | rwlog_term.view.Node.Var _ => ok (done (none, bindings, fuel1))
+              | rwlog_term.view.Node.Sym a1 =>
+                match b2 with
+                | rwlog_term.view.Node.Var _ =>
+                  ok (done (none, bindings, fuel1))
+                | rwlog_term.view.Node.Sym b3 =>
+                  if a1 = b3
+                  then ok (cont (stack1, bindings, fuel1))
+                  else ok (done (some false, bindings, fuel1))
+                | rwlog_term.view.Node.App _ _ =>
+                  ok (done (some false, bindings, fuel1))
+              | rwlog_term.view.Node.App f a1 =>
+                match b2 with
+                | rwlog_term.view.Node.Var _ =>
+                  ok (done (none, bindings, fuel1))
+                | rwlog_term.view.Node.Sym _ =>
+                  ok (done (some false, bindings, fuel1))
+                | rwlog_term.view.Node.App g b3 =>
+                  let p ← span_match.child left a1
+                  let p1 ← span_match.child right b3
+                  let stack2 ←
+                    rwlog_graph.lowering.stack_push stack1
+                      (span_match.Task.Equal p p1)
+                  let p2 ← span_match.child left f
+                  let p3 ← span_match.child right g
+                  let stack3 ←
+                    rwlog_graph.lowering.stack_push stack2
+                      (span_match.Task.Equal p2 p3)
+                  ok (cont (stack3, bindings, fuel1))
+    else ok (done (none, bindings, fuel1))
+
+/-- [rwlog_certificate::span_match::match_ports]: loop 0:
+    Source: 'certificate/src/span_match.rs', lines 125:4-179:1 -/
+@[rust_loop]
+def span_match.match_ports_loop
+  (stack : rwlog_graph.lowering.Stack span_match.Task) (input : machine.Input)
+  (nodes : Slice rwlog_term.view.Node)
+  (bindings : alloc.vec.Vec span_match.Binding) (fuel : Std.Usize) :
+  Result ((Option Bool) × (alloc.vec.Vec span_match.Binding) × Std.Usize)
+  := do
+  loop
+    (fun (stack1, bindings1, fuel1) => span_match.match_ports_loop.body input
+      nodes stack1 bindings1 fuel1)
+    (stack, bindings, fuel)
+
+/-- [rwlog_certificate::span_match::match_ports]:
+    Source: 'certificate/src/span_match.rs', lines 111:0-179:1 -/
+def span_match.match_ports
+  (input : machine.Input) (nodes : Slice rwlog_term.view.Node)
+  (left : (Std.Usize × family_membership.Port))
+  (right : (Std.Usize × family_membership.Port))
+  (bindings : alloc.vec.Vec span_match.Binding) (fuel : Std.Usize) :
+  Result ((Option Bool) × (alloc.vec.Vec span_match.Binding) × Std.Usize)
+  := do
+  let (i, p) := right
+  let stack ←
+    rwlog_graph.lowering.stack_push
+      { slots := (alloc.vec.Vec.new (Option span_match.Task)), used := 0#usize
+      } (span_match.Task.Match i p)
+  let (i1, p1) := left
+  let stack1 ←
+    rwlog_graph.lowering.stack_push stack (span_match.Task.Match i1 p1)
+  span_match.match_ports_loop stack1 input nodes bindings fuel
+
+/-- [rwlog_certificate::span_match::contains]:
+    Source: 'certificate/src/span_match.rs', lines 303:0-332:1 -/
+def span_match.contains
+  (scope : ground.Scope) (nodes : Slice rwlog_term.view.Node)
+  (instruction : Std.Usize) (left : family_membership.Port)
+  (right : family_membership.Port) (fuel : Std.Usize) :
+  Result ((Option Bool) × Std.Usize)
+  := do
+  let s := alloc.vec.Vec.deref scope.input.instructions
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      source.Instruction) s instruction
+  match o with
+  | none => ok (none, fuel)
+  | some i =>
+    match i with
+    | source.Instruction.Zero => ok (none, fuel)
+    | source.Instruction.Span lhs rhs guards =>
+      let b ← span_match.Binding.empty
+      let bindings ←
+        alloc.vec.Vec.push (alloc.vec.Vec.new span_match.Binding) b
+      let (o1, bindings1, fuel1) ←
+        span_match.match_ports scope.input nodes (lhs, left) (rhs, right)
+          bindings fuel
+      match o1 with
+      | none => ok (none, fuel1)
+      | some b1 =>
+        if b1
+        then
+          let (o2, _, fuel2) ←
+            span_match.bound_guards scope nodes guards bindings1 fuel1
+          ok (o2, fuel2)
+        else ok (o1, fuel1)
+    | source.Instruction.Or _ _ => ok (none, fuel)
+    | source.Instruction.And _ _ => ok (none, fuel)
+    | source.Instruction.Seq _ _ => ok (none, fuel)
+    | source.Instruction.Conv _ => ok (none, fuel)
+    | source.Instruction.Call _ => ok (none, fuel)
+
 /-- [rwlog_certificate::family_membership::combine]:
-    Source: 'certificate/src/family_membership.rs', lines 295:0-308:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 305:0-318:1 -/
 def family_membership.combine
   (parent : family_membership.Demand)
   (operands : (family.FamilyId × family.FamilyId))
@@ -6409,9 +7164,9 @@ def family_membership.combine
       ok (some (family_membership.Step.Test first { other, decisive }))
 
 /-- [rwlog_certificate::family_membership::step]:
-    Source: 'certificate/src/family_membership.rs', lines 234:0-293:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 236:0-303:1 -/
 def family_membership.step
-  (input : machine.Input) (claim : family.FamilyClaim)
+  (scope : ground.Scope) (claim : family.FamilyClaim)
   (nodes : Slice rwlog_term.view.Node) (demand : family_membership.Demand)
   (cache : alloc.vec.Vec family_membership.Resolution) (fuel : Std.Usize) :
   Result ((Option family_membership.Step) × (alloc.vec.Vec
@@ -6430,12 +7185,13 @@ def family_membership.step
       ok (some (family_membership.Step.Value false), cache, fuel)
     | family.FamilyNode.Pair a b =>
       let (o1, cache1, fuel1) ←
-        family_membership.ground_key input nodes demand.left cache fuel
+        family_membership.ground_key scope.input nodes demand.left cache fuel
       match o1 with
       | none => ok (none, cache1, fuel1)
       | some found_left =>
         let (o2, cache2, fuel2) ←
-          family_membership.ground_key input nodes demand.right cache1 fuel1
+          family_membership.ground_key scope.input nodes demand.right cache1
+            fuel1
         match o2 with
         | none => ok (none, cache2, fuel2)
         | some found_right =>
@@ -6445,17 +7201,26 @@ def family_membership.step
             let b2 ← family_membership.atoms_equal found_right b
             ok (some (family_membership.Step.Value b2), cache2, fuel2)
           else ok (some (family_membership.Step.Value false), cache2, fuel2)
+    | family.FamilyNode.Span instruction =>
+      let (o1, fuel1) ←
+        span_match.contains scope nodes instruction demand.left demand.right
+          fuel
+      match o1 with
+      | none => ok (none, cache, fuel1)
+      | some value =>
+        ok (some (family_membership.Step.Value value), cache, fuel1)
     | family.FamilyNode.Recurrence summary _ =>
       let (o1, fuel1) ←
-        family_membership.recurrence_member input nodes demand summary fuel
+        family_membership.recurrence_member scope.input nodes demand summary
+          fuel
       match o1 with
       | none => ok (none, cache, fuel1)
       | some value =>
         ok (some (family_membership.Step.Value value), cache, fuel1)
     | family.FamilyNode.Table address =>
       let (o1, cache1, fuel1) ←
-        family_membership.ground_table input claim nodes demand address cache
-          fuel
+        family_membership.ground_table scope.input claim nodes demand address
+          cache fuel
       match o1 with
       | none => ok (none, cache1, fuel1)
       | some value =>
@@ -6489,7 +7254,7 @@ def family_membership.step
       ok (o1, cache, fuel)
 
 /-- [rwlog_certificate::family_membership::follow]: loop body 0:
-    Source: 'certificate/src/family_membership.rs', lines 311:4-317:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 321:4-327:1 -/
 @[rust_loop_body]
 def family_membership.follow_loop.body
   (value : Bool) (stack : rwlog_graph.lowering.Stack family_membership.Branch)
@@ -6507,7 +7272,7 @@ def family_membership.follow_loop.body
     else ok (cont stack1)
 
 /-- [rwlog_certificate::family_membership::follow]: loop 0:
-    Source: 'certificate/src/family_membership.rs', lines 311:4-317:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 321:4-327:1 -/
 @[rust_loop]
 def family_membership.follow_loop
   (stack : rwlog_graph.lowering.Stack family_membership.Branch) (value : Bool)
@@ -6520,7 +7285,7 @@ def family_membership.follow_loop
     stack
 
 /-- [rwlog_certificate::family_membership::follow]:
-    Source: 'certificate/src/family_membership.rs', lines 310:0-317:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 320:0-327:1 -/
 @[reducible]
 def family_membership.follow
   (stack : rwlog_graph.lowering.Stack family_membership.Branch) (value : Bool)
@@ -6531,10 +7296,10 @@ def family_membership.follow
   family_membership.follow_loop stack value
 
 /-- [rwlog_certificate::family_membership::contains]: loop body 0:
-    Source: 'certificate/src/family_membership.rs', lines 338:4-359:5 -/
+    Source: 'certificate/src/family_membership.rs', lines 348:4-369:5 -/
 @[rust_loop_body]
 def family_membership.contains_loop.body
-  (input : machine.Input) (claim : family.FamilyClaim)
+  (i : machine.Input) (a : ground.Automaton) (claim : family.FamilyClaim)
   (nodes : Slice rwlog_term.view.Node) (fuel : Std.Usize)
   (next : family_membership.Demand)
   (stack : rwlog_graph.lowering.Stack family_membership.Branch)
@@ -6548,7 +7313,8 @@ def family_membership.contains_loop.body
   | none => ok (done none)
   | some remaining =>
     let (o1, cache1, remaining1) ←
-      family_membership.step input claim nodes next cache remaining
+      family_membership.step { input := i, automaton := a } claim nodes next
+        cache remaining
     match o1 with
     | none => ok (done none)
     | some state =>
@@ -6565,10 +7331,10 @@ def family_membership.contains_loop.body
         | some child => ok (cont (remaining1, child, stack1, cache1))
 
 /-- [rwlog_certificate::family_membership::contains]: loop 0:
-    Source: 'certificate/src/family_membership.rs', lines 338:4-359:5 -/
+    Source: 'certificate/src/family_membership.rs', lines 348:4-369:5 -/
 @[rust_loop]
 def family_membership.contains_loop
-  (input : machine.Input) (claim : family.FamilyClaim)
+  (i : machine.Input) (a : ground.Automaton) (claim : family.FamilyClaim)
   (nodes : Slice rwlog_term.view.Node) (fuel : Std.Usize)
   (next : family_membership.Demand)
   (stack : rwlog_graph.lowering.Stack family_membership.Branch)
@@ -6577,19 +7343,19 @@ def family_membership.contains_loop
   := do
   loop
     (fun (fuel1, next1, stack1, cache1) => family_membership.contains_loop.body
-      input claim nodes fuel1 next1 stack1 cache1)
+      i a claim nodes fuel1 next1 stack1 cache1)
     (fuel, next, stack, cache)
 
 /-- [rwlog_certificate::family_membership::contains]:
-    Source: 'certificate/src/family_membership.rs', lines 319:0-360:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 329:0-370:1 -/
 @[reducible]
 def family_membership.contains
-  (input : machine.Input) (claim : family.FamilyClaim)
+  (scope : ground.Scope) (claim : family.FamilyClaim)
   (nodes : Slice rwlog_term.view.Node) (root : family.FamilyId)
   (left : Std.Usize) (right : Std.Usize) (fuel : Std.Usize) :
   Result (Option Bool)
   := do
-  family_membership.contains_loop input claim nodes fuel
+  family_membership.contains_loop scope.input scope.automaton claim nodes fuel
     {
       family := root,
       left := (family_membership.Port.Term left),
@@ -6608,49 +7374,23 @@ def gate.PendingStartup.sorts
   ok self.encoded
 
 /-- [rwlog_certificate::ground::member]:
-    Source: 'certificate/src/ground.rs', lines 183:0-197:1 -/
+    Source: 'certificate/src/ground.rs', lines 198:0-206:1 -/
 def ground.member
   (automaton : ground.Automaton) («name» : Std.Usize) (argument : Std.Usize)
   :
   Result (Option Bool)
   := do
-  let s := alloc.vec.Vec.deref automaton.names
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option
-      Std.Usize)) s «name»
+  let o ← ground.sort_column automaton «name»
   match o with
   | none => ok (some false)
-  | some o1 =>
+  | some column =>
+    let o1 ← ground.source_state automaton argument
     match o1 with
-    | none => ok (some false)
-    | some column =>
-      let s1 := alloc.vec.Vec.deref automaton.states
-      let o2 ←
-        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option
-          Std.Usize)) s1 argument
-      match o2 with
-      | none => ok none
-      | some o3 =>
-        match o3 with
-        | none => ok none
-        | some state =>
-          let s2 := alloc.vec.Vec.deref automaton.members
-          let o4 ←
-            core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-              (alloc.vec.Vec Bool)) s2 column
-          match o4 with
-          | none => ok none
-          | some members =>
-            let s3 := alloc.vec.Vec.deref members
-            let o5 ←
-              core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool)
-                s3 state
-            match o5 with
-            | none => ok none
-            | some _ => ok o5
+    | none => ok none
+    | some state => ground.column_member automaton column state
 
 /-- [rwlog_certificate::ground::guard]:
-    Source: 'certificate/src/ground.rs', lines 173:0-181:1 -/
+    Source: 'certificate/src/ground.rs', lines 188:0-196:1 -/
 def ground.guard
   (scope : ground.Scope) (handle : Std.Usize) : Result (Option Bool) := do
   let s := alloc.vec.Vec.deref scope.input.terms
@@ -6670,7 +7410,7 @@ def ground.guard
     | _ => ok none
 
 /-- [rwlog_certificate::ground::guard_prefix]: loop body 0:
-    Source: 'certificate/src/ground.rs', lines 205:4-214:5 -/
+    Source: 'certificate/src/ground.rs', lines 231:4-240:5 -/
 @[rust_loop_body]
 def ground.guard_prefix_loop.body
   (i : machine.Input) (a : ground.Automaton)
@@ -6702,7 +7442,7 @@ def ground.guard_prefix_loop.body
   else ok (done «prefix»)
 
 /-- [rwlog_certificate::ground::guard_prefix]: loop 0:
-    Source: 'certificate/src/ground.rs', lines 205:4-214:5 -/
+    Source: 'certificate/src/ground.rs', lines 231:4-240:5 -/
 @[rust_loop]
 def ground.guard_prefix_loop
   (i : machine.Input) (a : ground.Automaton)
@@ -6717,7 +7457,7 @@ def ground.guard_prefix_loop
     («prefix», last_false, last_unresolved, index)
 
 /-- [rwlog_certificate::ground::guard_prefix]:
-    Source: 'certificate/src/ground.rs', lines 200:0-216:1 -/
+    Source: 'certificate/src/ground.rs', lines 226:0-242:1 -/
 @[reducible]
 def ground.guard_prefix
   (scope : ground.Scope) :
@@ -6727,7 +7467,7 @@ def ground.guard_prefix
     (Std.Usize × Std.Usize)) 0#usize 0#usize 0#usize
 
 /-- [rwlog_certificate::ground::term_state]:
-    Source: 'certificate/src/ground.rs', lines 46:0-76:1 -/
+    Source: 'certificate/src/ground.rs', lines 46:0-64:1 -/
 def ground.term_state
   (automaton : ground.Automaton) (states : Slice (Option Std.Usize))
   (record : (Std.U8 × Std.Usize × Std.Usize)) :
@@ -6737,14 +7477,7 @@ def ground.term_state
   match i with
   | 1#uscalar =>
     match right.val with
-    | 0 =>
-      let s := alloc.vec.Vec.deref automaton.atoms
-      let o ←
-        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-          s symbol
-      match o with
-      | none => ok none
-      | some _ => ok o
+    | 0 => ground.atom_state automaton symbol
     | _ => ok none
   | 2#uscalar =>
     let o ←
@@ -6764,26 +7497,11 @@ def ground.term_state
         | some o3 =>
           match o3 with
           | none => ok none
-          | some right1 =>
-            let o4 ← lift (Usize.checked_mul left automaton.width)
-            match o4 with
-            | none => ok none
-            | some row =>
-              let o5 ← lift (Usize.checked_add row right1)
-              match o5 with
-              | none => ok none
-              | some position =>
-                let s := alloc.vec.Vec.deref automaton.applications
-                let o6 ←
-                  core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-                    Std.Usize) s position
-                match o6 with
-                | none => ok none
-                | some _ => ok o6
+          | some right1 => ground.application_state automaton left right1
   | _ => ok none
 
 /-- [rwlog_certificate::ground::source_states]: loop body 0:
-    Source: 'certificate/src/ground.rs', lines 128:4-132:5 -/
+    Source: 'certificate/src/ground.rs', lines 143:4-147:5 -/
 @[rust_loop_body]
 def ground.source_states_loop.body
   (terms : Slice (Std.U8 × Std.Usize × Std.Usize))
@@ -6804,7 +7522,7 @@ def ground.source_states_loop.body
   else ok (done states)
 
 /-- [rwlog_certificate::ground::source_states]: loop 0:
-    Source: 'certificate/src/ground.rs', lines 128:4-132:5 -/
+    Source: 'certificate/src/ground.rs', lines 143:4-147:5 -/
 @[rust_loop]
 def ground.source_states_loop
   (terms : Slice (Std.U8 × Std.Usize × Std.Usize))
@@ -6818,7 +7536,7 @@ def ground.source_states_loop
     (states, index)
 
 /-- [rwlog_certificate::ground::source_states]:
-    Source: 'certificate/src/ground.rs', lines 125:0-134:1 -/
+    Source: 'certificate/src/ground.rs', lines 140:0-149:1 -/
 @[reducible]
 def ground.source_states
   (terms : Slice (Std.U8 × Std.Usize × Std.Usize))
@@ -6829,7 +7547,7 @@ def ground.source_states
     Std.Usize)) 0#usize
 
 /-- [rwlog_certificate::ground::member_columns]: loop body 0:
-    Source: 'certificate/src/ground.rs', lines 118:4-121:5 -/
+    Source: 'certificate/src/ground.rs', lines 133:4-136:5 -/
 @[rust_loop_body]
 def ground.member_columns_loop.body
   (columns : alloc.vec.Vec rwlog_sorts.sort_mutual_automata.DeclarationColumn)
@@ -6852,7 +7570,7 @@ def ground.member_columns_loop.body
   else ok (done members)
 
 /-- [rwlog_certificate::ground::member_columns]: loop 0:
-    Source: 'certificate/src/ground.rs', lines 118:4-121:5 -/
+    Source: 'certificate/src/ground.rs', lines 133:4-136:5 -/
 @[rust_loop]
 def ground.member_columns_loop
   (columns : alloc.vec.Vec rwlog_sorts.sort_mutual_automata.DeclarationColumn)
@@ -6865,7 +7583,7 @@ def ground.member_columns_loop
     (columns, members, index)
 
 /-- [rwlog_certificate::ground::member_columns]:
-    Source: 'certificate/src/ground.rs', lines 115:0-123:1 -/
+    Source: 'certificate/src/ground.rs', lines 130:0-138:1 -/
 @[reducible]
 def ground.member_columns
   (columns : alloc.vec.Vec rwlog_sorts.sort_mutual_automata.DeclarationColumn)
@@ -6876,7 +7594,7 @@ def ground.member_columns
     0#usize
 
 /-- [rwlog_certificate::ground::declaration_index]: loop body 0:
-    Source: 'certificate/src/ground.rs', lines 100:4-103:5 -/
+    Source: 'certificate/src/ground.rs', lines 115:4-118:5 -/
 @[rust_loop_body]
 def ground.declaration_index_loop0.body
   (count : Std.Usize) (names : alloc.vec.Vec (Option Std.Usize))
@@ -6892,7 +7610,7 @@ def ground.declaration_index_loop0.body
   else ok (done names)
 
 /-- [rwlog_certificate::ground::declaration_index]: loop 0:
-    Source: 'certificate/src/ground.rs', lines 100:4-103:5 -/
+    Source: 'certificate/src/ground.rs', lines 115:4-118:5 -/
 @[rust_loop]
 def ground.declaration_index_loop0
   (count : Std.Usize) (names : alloc.vec.Vec (Option Std.Usize))
@@ -6905,7 +7623,7 @@ def ground.declaration_index_loop0
     (names, index)
 
 /-- [rwlog_certificate::ground::declaration_index]: loop body 1:
-    Source: 'certificate/src/ground.rs', lines 105:4-111:5 -/
+    Source: 'certificate/src/ground.rs', lines 120:4-126:5 -/
 @[rust_loop_body]
 def ground.declaration_index_loop1.body
   (declarations : Slice (Std.Usize × rwlog_sorts.sort_input.SortDef))
@@ -6939,7 +7657,7 @@ def ground.declaration_index_loop1.body
   else ok (done names)
 
 /-- [rwlog_certificate::ground::declaration_index]: loop 1:
-    Source: 'certificate/src/ground.rs', lines 105:4-111:5 -/
+    Source: 'certificate/src/ground.rs', lines 120:4-126:5 -/
 @[rust_loop]
 def ground.declaration_index_loop1
   (declarations : Slice (Std.Usize × rwlog_sorts.sort_input.SortDef))
@@ -6952,7 +7670,7 @@ def ground.declaration_index_loop1
     (names, index)
 
 /-- [rwlog_certificate::ground::declaration_index]:
-    Source: 'certificate/src/ground.rs', lines 97:0-113:1 -/
+    Source: 'certificate/src/ground.rs', lines 112:0-128:1 -/
 def ground.declaration_index
   (declarations : Slice (Std.Usize × rwlog_sorts.sort_input.SortDef))
   (count : Std.Usize) :
@@ -6964,7 +7682,7 @@ def ground.declaration_index
   ground.declaration_index_loop1 declarations names 0#usize
 
 /-- [rwlog_certificate::ground::atom_index]: loop body 0:
-    Source: 'certificate/src/ground.rs', lines 81:4-84:5 -/
+    Source: 'certificate/src/ground.rs', lines 96:4-99:5 -/
 @[rust_loop_body]
 def ground.atom_index_loop0.body
   (count : Std.Usize) (atoms : alloc.vec.Vec Std.Usize) (index : Std.Usize) :
@@ -6979,7 +7697,7 @@ def ground.atom_index_loop0.body
   else ok (done atoms)
 
 /-- [rwlog_certificate::ground::atom_index]: loop 0:
-    Source: 'certificate/src/ground.rs', lines 81:4-84:5 -/
+    Source: 'certificate/src/ground.rs', lines 96:4-99:5 -/
 @[rust_loop]
 def ground.atom_index_loop0
   (count : Std.Usize) (atoms : alloc.vec.Vec Std.Usize) (index : Std.Usize) :
@@ -6990,7 +7708,7 @@ def ground.atom_index_loop0
     (atoms, index)
 
 /-- [rwlog_certificate::ground::atom_index]: loop body 1:
-    Source: 'certificate/src/ground.rs', lines 86:4-93:5 -/
+    Source: 'certificate/src/ground.rs', lines 101:4-108:5 -/
 @[rust_loop_body]
 def ground.atom_index_loop1.body
   (symbols : Slice rwlog_sorts.tree_automata.SymbolRow)
@@ -7018,7 +7736,7 @@ def ground.atom_index_loop1.body
   else ok (done atoms)
 
 /-- [rwlog_certificate::ground::atom_index]: loop 1:
-    Source: 'certificate/src/ground.rs', lines 86:4-93:5 -/
+    Source: 'certificate/src/ground.rs', lines 101:4-108:5 -/
 @[rust_loop]
 def ground.atom_index_loop1
   (symbols : Slice rwlog_sorts.tree_automata.SymbolRow)
@@ -7031,7 +7749,7 @@ def ground.atom_index_loop1
     (atoms, index)
 
 /-- [rwlog_certificate::ground::atom_index]:
-    Source: 'certificate/src/ground.rs', lines 78:0-95:1 -/
+    Source: 'certificate/src/ground.rs', lines 93:0-110:1 -/
 def ground.atom_index
   (symbols : Slice rwlog_sorts.tree_automata.SymbolRow) (count : Std.Usize) :
   Result (alloc.vec.Vec Std.Usize)
@@ -7041,7 +7759,7 @@ def ground.atom_index
   ground.atom_index_loop1 symbols atoms 0#usize
 
 /-- [rwlog_certificate::ground::prepare]:
-    Source: 'certificate/src/ground.rs', lines 136:0-157:1 -/
+    Source: 'certificate/src/ground.rs', lines 151:0-172:1 -/
 def ground.prepare
   (input : machine.Input)
   (declarations : Slice (Std.Usize × rwlog_sorts.sort_input.SortDef))
@@ -10882,7 +11600,7 @@ def query.Query.ground_pair
     family.ground_pair claim «local» index
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::contains]:
-    Source: 'certificate/src/query.rs', lines 295:4-314:5
+    Source: 'certificate/src/query.rs', lines 295:4-306:5
     Visibility: public -/
 def query.Query.contains
   (self : query.Query) (id : family.FamilyId)
@@ -10895,12 +11613,12 @@ def query.Query.contains
   | none => ok none
   | some p =>
     let (claim, «local») := p
-    let i ← gate.Query.input self.protected
-    let (i1, i2) := pair
-    family_membership.contains i claim nodes «local» i1 i2 fuel
+    let s ← query.Query.scope self
+    let (i, i1) := pair
+    family_membership.contains s claim nodes «local» i i1 fuel
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::source_node]:
-    Source: 'certificate/src/query.rs', lines 316:4-318:5
+    Source: 'certificate/src/query.rs', lines 308:4-310:5
     Visibility: public -/
 def query.Query.source_node
   (self : query.Query) (id : Std.Usize) :
@@ -10911,7 +11629,7 @@ def query.Query.source_node
   source_index.node_at s id
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::nodes]:
-    Source: 'certificate/src/query.rs', lines 320:4-322:5
+    Source: 'certificate/src/query.rs', lines 312:4-314:5
     Visibility: public -/
 def query.Query.nodes
   (self : query.Query) : Result (Slice rwlog_term.view.Node) := do

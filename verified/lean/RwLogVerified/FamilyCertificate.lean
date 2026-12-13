@@ -1,5 +1,6 @@
 import RwLogVerified.TableCertificate
 import RwLogVerified.TableCheck
+import RwLogVerified.DirectReference.LeafRows
 
 /-! Exactness of the concrete family circuit, checked against its source subdemands. -/
 namespace RwLogVerified.FamilyCertificate
@@ -23,9 +24,22 @@ theorem recurrenceAt_symbol (spell : Nat → Sym) (claim : recurrence.Recurrence
   rw [recurrencePairs, RwLog.Optimized.Recurrence.pairs_one]
   rfl
 
+/-- A span entry retains the source patterns and every ordered guard. -/
+def spanPairs (tape : source.SourceTape) (M : Interp) (instruction : Usize) : PRel :=
+  {point | ∃ span, ExprAt tape instruction (.Span span) ∧ point ∈ (sourceSpan span).denAt M}
+
+theorem span_pairs_exact (spell : Nat → Sym) {tape : source.SourceTape} {M : Interp}
+    {instruction : Usize} {span : SourceCertificate.RawSpan}
+    (typed : ExprAt tape instruction (.Span span)) : spanPairs tape M instruction = (sourceSpan span).denAt M := by
+  ext point
+  refine ⟨?_, fun member => ⟨span, typed, member⟩⟩
+  rintro ⟨other, observed, member⟩
+  rw [DirectReference.source_leaf_unique spell tape (alloc.vec.Vec.new Runtime.Term.Node).deref observed typed] at member
+  exact member
+
 /-- Each circuit link denotes the relation at one earlier entry. The checker
 establishes that every link traversed by a published family is well founded. -/
-def pairs (spell : Nat → Sym) (decode : Nat → GTerm) (snapshot : Option table.TableClaim)
+def pairs (tape : source.SourceTape) (M : Interp) (spell : Nat → Sym) (decode : Nat → GTerm) (snapshot : Option table.TableClaim)
     (entries : List family.ClaimEntry) (index : Nat) : PRel :=
   match entries[index]? with
   | none => ∅
@@ -33,6 +47,7 @@ def pairs (spell : Nat → Sym) (decode : Nat → GTerm) (snapshot : Option tabl
     match entry.node with
     | .Empty => ∅
     | .Pair left right => {(decode left.val, decode right.val)}
+    | .Span instruction => spanPairs tape M instruction
     | .Recurrence claim zero => recurrenceAt (decode zero.val) (spell claim.successor.val)
     | .Table demand =>
       match snapshot with
@@ -40,20 +55,20 @@ def pairs (spell : Nat → Sym) (decode : Nat → GTerm) (snapshot : Option tabl
       | none => ∅
     | .Union left right =>
       if left.val < index ∧ right.val < index then
-        pairs spell decode snapshot entries left.val ∪ pairs spell decode snapshot entries right.val
+        pairs tape M spell decode snapshot entries left.val ∪ pairs tape M spell decode snapshot entries right.val
       else ∅
     | .Meet left right =>
       if left.val < index ∧ right.val < index then
-        pairs spell decode snapshot entries left.val ∩ pairs spell decode snapshot entries right.val
+        pairs tape M spell decode snapshot entries left.val ∩ pairs tape M spell decode snapshot entries right.val
       else ∅
     | .Converse child =>
-      if child.val < index then (pairs spell decode snapshot entries child.val).inv else ∅
+      if child.val < index then (pairs tape M spell decode snapshot entries child.val).inv else ∅
     | .Alias child =>
-      if child.val < index then pairs spell decode snapshot entries child.val else ∅
+      if child.val < index then pairs tape M spell decode snapshot entries child.val else ∅
     | .Join left right key =>
       if left.val < index ∧ right.val < index then
-        {p | (p.1, decode key.val) ∈ pairs spell decode snapshot entries left.val ∧
-          (decode key.val, p.2) ∈ pairs spell decode snapshot entries right.val}
+        {p | (p.1, decode key.val) ∈ pairs tape M spell decode snapshot entries left.val ∧
+          (decode key.val, p.2) ∈ pairs tape M spell decode snapshot entries right.val}
       else ∅
 termination_by index
 
@@ -79,6 +94,16 @@ private theorem cover_accepted {entries : Slice family.ClaimEntry} {index child 
     | none => simp [read] at checked
     | some entry => exact ⟨earlier, entry, rfl, by simpa [read] using checked⟩
 
+private theorem cover_both {entries : Slice family.ClaimEntry} {index left right lhs rhs : Usize}
+    (checked : (do
+      let first ← family.covers entries index left lhs
+      if first then family.covers entries index right rhs else ok false) = .ok true) :
+    family.covers entries index left lhs = .ok true ∧ family.covers entries index right rhs = .ok true := by
+  obtain ⟨first, before, rest⟩ := returnedBind checked
+  cases first with
+  | false => simp at rest
+  | true => exact ⟨before, by simpa using rest⟩
+
 private def commonKey (left right : Option Usize) : Option Usize :=
   if left = right then left else none
 
@@ -98,32 +123,53 @@ private theorem or_key (left right : Option Usize) : family.or_key left right = 
 private theorem and_key (left right : Option Usize) : family.and_key left right = .ok (preferKey left right) := by
   cases left <;> rfl
 
+private def fixedColumn (flags : Slice Bool) (term : Usize) : Option Usize :=
+  if flags.val[term.val]? = some true then some term else none
+
+private theorem fixed_column_eval (flags : Slice Bool) (term : Usize) :
+    family.fixed_column flags term = .ok (fixedColumn flags term) := by
+  simp only [family.fixed_column, read_slice, bind_ok, fixedColumn]
+  cases flags.val[term.val]? with
+  | none => rfl
+  | some bit => cases bit <;> rfl
+
+private theorem fixed_column_sound {input : machine.Input} {term handle : Usize}
+    (fixed : fixedColumn input.term_ground.deref term = some handle) :
+    term = handle ∧ input.term_ground.val[term.val]? = some true := by
+  by_cases flag : input.term_ground.val[term.val]? = some true
+  · exact ⟨by simpa [fixedColumn, Runtime.Term.deref_list, flag] using fixed, flag⟩
+  · simp [fixedColumn, Runtime.Term.deref_list, flag] at fixed
+
 /-- The checked key evidence is shared by circuit composition and by the
 upper-bound facts issued to subsequent demands. -/
-private inductive NodeKeys (entries : Slice family.ClaimEntry) : family.FamilyNode → family.ColumnKeys → Prop where
-  | empty : NodeKeys entries .Empty ⟨none, none⟩
-  | tabled (demand : Usize) : NodeKeys entries (.Table demand) ⟨none, none⟩
-  | pair (left right : Usize) : NodeKeys entries (.Pair left right) ⟨some left, some right⟩
+private inductive NodeKeys (input : machine.Input) (entries : Slice family.ClaimEntry) : family.FamilyNode → family.ColumnKeys → Prop where
+  | empty : NodeKeys input entries .Empty ⟨none, none⟩
+  | tabled (demand : Usize) : NodeKeys input entries (.Table demand) ⟨none, none⟩
+  | pair (left right : Usize) : NodeKeys input entries (.Pair left right) ⟨some left, some right⟩
+  | span {instruction left right : Usize} {window : source.Window}
+      (read : input.instructions.val[instruction.val]? = some (.Span left right window)) :
+      NodeKeys input entries (.Span instruction)
+        ⟨fixedColumn input.term_ground.deref left, fixedColumn input.term_ground.deref right⟩
   | recurrence (claim : recurrence.RecurrenceClaim) (zero : Usize) :
-      NodeKeys entries (.Recurrence claim zero) ⟨some zero, none⟩
+      NodeKeys input entries (.Recurrence claim zero) ⟨some zero, none⟩
   | union {left right : Usize} {a b : family.ClaimEntry}
       (l : entries.val[left.val]? = some a) (r : entries.val[right.val]? = some b) :
-      NodeKeys entries (.Union left right) ⟨commonKey a.keys.left b.keys.left, commonKey a.keys.right b.keys.right⟩
+      NodeKeys input entries (.Union left right) ⟨commonKey a.keys.left b.keys.left, commonKey a.keys.right b.keys.right⟩
   | meet {left right : Usize} {a b : family.ClaimEntry}
       (l : entries.val[left.val]? = some a) (r : entries.val[right.val]? = some b) :
-      NodeKeys entries (.Meet left right) ⟨preferKey a.keys.left b.keys.left, preferKey a.keys.right b.keys.right⟩
+      NodeKeys input entries (.Meet left right) ⟨preferKey a.keys.left b.keys.left, preferKey a.keys.right b.keys.right⟩
   | converse {child : Usize} {a : family.ClaimEntry} (read : entries.val[child.val]? = some a) :
-      NodeKeys entries (.Converse child) ⟨a.keys.right, a.keys.left⟩
+      NodeKeys input entries (.Converse child) ⟨a.keys.right, a.keys.left⟩
   | forward {child : Usize} {a : family.ClaimEntry} (read : entries.val[child.val]? = some a) :
-      NodeKeys entries (.Alias child) a.keys
+      NodeKeys input entries (.Alias child) a.keys
   | join {left right key : Usize} {a b : family.ClaimEntry}
       (l : entries.val[left.val]? = some a) (r : entries.val[right.val]? = some b)
       (fixed : a.keys.right = some key ∨ b.keys.left = some key) :
-      NodeKeys entries (.Join left right key) ⟨a.keys.left, b.keys.right⟩
+      NodeKeys input entries (.Join left right key) ⟨a.keys.left, b.keys.right⟩
 
-private theorem keys_accepted {entries : Slice family.ClaimEntry} {node : family.FamilyNode}
-    {keys : family.ColumnKeys} (checked : family.column_keys entries node = .ok (some keys)) :
-    NodeKeys entries node keys := by
+private theorem keys_accepted {input : machine.Input} {entries : Slice family.ClaimEntry} {node : family.FamilyNode}
+    {keys : family.ColumnKeys} (checked : family.column_keys input entries node = .ok (some keys)) :
+    NodeKeys input entries node keys := by
   cases node with
   | Empty =>
     simp [family.column_keys] at checked
@@ -133,6 +179,17 @@ private theorem keys_accepted {entries : Slice family.ClaimEntry} {node : family
     simp [family.column_keys] at checked
     subst keys
     exact .pair left right
+  | Span instruction =>
+    simp only [family.column_keys, read_vec, bind_ok] at checked
+    cases read : input.instructions.val[instruction.val]? with
+    | none => simp [read] at checked
+    | some actual =>
+      cases actual with
+      | Span left right window =>
+        simp [read, fixed_column_eval, bind_ok] at checked
+        subst keys
+        exact .span read
+      | Zero | Or _ _ | And _ _ | Seq _ _ | Conv _ | Call _ => simp [read] at checked
   | Recurrence claim zero =>
     simp [family.column_keys] at checked
     subst keys
@@ -180,7 +237,7 @@ private theorem entry_receipts {scope : ground.Scope} {claim : family.FamilyClai
     {index : Usize} {entry : family.ClaimEntry}
     (validated : family.entry_valid scope claim index entry = .ok true) :
     family.source_valid scope claim index entry = .ok true ∧
-      NodeKeys claim.entries.deref entry.node entry.keys ∧
+      NodeKeys scope.input claim.entries.deref entry.node entry.keys ∧
       family.node_empty claim index entry.node = .ok entry.empty := by
   unfold family.entry_valid at validated
   obtain ⟨accepted, source, checked⟩ := returnedBind validated
@@ -205,6 +262,21 @@ private theorem entry_receipts {scope : ground.Scope} {claim : family.FamilyClai
           exact ⟨source, keys_accepted computed, emptyAt.symm ▸ tested⟩
         · simp [same_key, left, right] at compared
       · simp [same_key, left] at compared
+
+private theorem span_instruction {scope : ground.Scope} {claim : family.FamilyClaim}
+    {index address : Usize} {entry : family.ClaimEntry} (node : entry.node = .Span address)
+    (checked : family.source_valid scope claim index entry = .ok true) :
+    address = entry.instruction ∧ ∃ left right window,
+      scope.input.instructions.val[address.val]? = some (.Span left right window) := by
+  simp only [family.source_valid, read_vec, bind_ok, node] at checked
+  cases read : scope.input.instructions.val[entry.instruction.val]? with
+  | none => simp [read] at checked
+  | some source =>
+    cases source with
+    | Span left right window =>
+      have same : address = entry.instruction := by simpa [read] using checked
+      exact ⟨same, left, right, window, same.symm ▸ read⟩
+    | Zero | Or _ _ | And _ _ | Seq _ _ | Conv _ | Call _ => simp [read] at checked
 
 private theorem pair_seed {scope : ground.Scope} {claim : family.FamilyClaim} {index left right : Usize}
     {entry : family.ClaimEntry} (node : entry.node = .Pair left right)
@@ -262,6 +334,12 @@ private def ChildrenEarlier (index : Usize) : family.FamilyNode → Prop
   | .Converse child | .Alias child => child.val < index.val
   | _ => True
 
+/-- An entry reference traversed by the native circuit evaluator. -/
+def CircuitChild (child : Usize) : family.FamilyNode → Prop
+  | .Union left right | .Meet left right | .Join left right _ => child = left ∨ child = right
+  | .Converse operand | .Alias operand => child = operand
+  | _ => False
+
 private theorem source_children {scope : ground.Scope} {claim : family.FamilyClaim} {index : Usize}
     {entry : family.ClaimEntry} (checked : family.source_valid scope claim index entry = .ok true) :
     ChildrenEarlier index entry.node := by
@@ -270,10 +348,8 @@ private theorem source_children {scope : ground.Scope} {claim : family.FamilyCla
         let first ← family.covers claim.entries.deref index left lhs
         if first then family.covers claim.entries.deref index right rhs else ok false) = .ok true) :
       left.val < index.val ∧ right.val < index.val := by
-    obtain ⟨first, before, rest⟩ := returnedBind checked
-    cases first with
-    | false => simp at rest
-    | true => exact ⟨(cover_accepted before).1, (cover_accepted (by simpa using rest)).1⟩
+    obtain ⟨first, second⟩ := cover_both checked
+    exact ⟨(cover_accepted first).1, (cover_accepted second).1⟩
   cases node : entry.node with
   | Union left right | Meet left right | Join left right _ =>
     simp only [family.source_valid, read_vec, bind_ok, node] at checked
@@ -331,21 +407,40 @@ private theorem preferred {decode : Nat → GTerm} {left right : Option Usize} {
   | none => exact knownRight
   | some _ => exact knownLeft
 
-private def KeyedBefore (spell : Nat → Sym) (decode : Nat → GTerm) (snapshot : Option table.TableClaim)
+private def KeyedBefore (tape : source.SourceTape) (M : Interp)
+    (spell : Nat → Sym) (decode : Nat → GTerm) (snapshot : Option table.TableClaim)
     (entries : Slice family.ClaimEntry) (index : Nat) : Prop :=
   ∀ {child entry}, child < index → entries.val[child]? = some entry →
-    Keyed decode entry.keys (pairs spell decode snapshot entries.val child)
+    Keyed decode entry.keys (pairs tape M spell decode snapshot entries.val child)
 
-private theorem entry_keys {entries : Slice family.ClaimEntry} {index : Nat} {entry : family.ClaimEntry}
+private theorem entry_keys {scope : ground.Scope} {tape : source.SourceTape} {S : Sorts}
+    {entries : Slice family.ClaimEntry} {index : Nat} {entry : family.ClaimEntry}
     {spell : Nat → Sym} {decode : Nat → GTerm} {snapshot : Option table.TableClaim} (found : entries.val[index]? = some entry)
-    (verified : NodeKeys entries entry.node entry.keys) (prior : KeyedBefore spell decode snapshot entries index) :
-    Keyed decode entry.keys (pairs spell decode snapshot entries.val index) := by
+    (groundAt : GroundCertificate.ScopeAt tape scope spell decode S)
+    (verified : NodeKeys scope.input entries entry.node entry.keys)
+    (prior : KeyedBefore tape S.interp spell decode snapshot entries index) :
+    Keyed decode entry.keys (pairs tape S.interp spell decode snapshot entries.val index) := by
   rcases entry with ⟨instruction, node, keys, evidence⟩
   rw [pairs, found]
   cases verified with
   | empty => simp [Keyed]
   | tabled _ => simp [Keyed, KeyAt]
   | pair left right => simp [Keyed, KeyAt]
+  | span read =>
+    have endpoint {id : Usize} {raw : SourceCertificate.RawTerm} {term : GTerm}
+        (typed : TermAt tape.symbols tape.terms id raw) (σ : Nat → GTerm)
+        (meaning : term = (SourceCertificate.rawPattern raw).bind σ) :
+        KeyAt decode (fixedColumn scope.input.term_ground.deref id) term := by
+      intro handle held
+      obtain ⟨rfl, groundFlag⟩ := fixed_column_sound held
+      exact meaning.trans (GroundCertificate.ground_pattern groundAt.spells typed
+        (groundAt.terms.symm ▸ (groundAt.keys _).mp groundFlag) σ)
+    rintro point ⟨raw, sourceAt, σ, left, right, _⟩
+    cases sourceAt with
+    | span stored shape =>
+      have same := Option.some.inj (read.symm.trans (groundAt.expressions ▸ stored))
+      cases same
+      exact ⟨endpoint shape.lhs σ left, endpoint shape.rhs σ right⟩
   | recurrence _ _ =>
     intro point known
     refine ⟨?_, by simp [KeyAt]⟩
@@ -405,17 +500,19 @@ private theorem keyed_join {decode : Nat → GTerm} {key : Usize} {a b : PRel}
     rw [← atKey]
     exact ⟨l, r⟩
 
-private def EmptyBefore (spell : Nat → Sym) (decode : Nat → GTerm) (snapshot : Option table.TableClaim)
+private def EmptyBefore (tape : source.SourceTape) (M : Interp)
+    (spell : Nat → Sym) (decode : Nat → GTerm) (snapshot : Option table.TableClaim)
     (entries : List family.ClaimEntry) (limit : Nat) : Prop :=
   ∀ {index entry}, index < limit → entries[index]? = some entry →
-    entry.empty = true → pairs spell decode snapshot entries index = ∅
+    entry.empty = true → pairs tape M spell decode snapshot entries index = ∅
 
-private theorem empty_accepted {spell : Nat → Sym} {decode : Nat → GTerm} {claim : family.FamilyClaim}
+private theorem empty_accepted {tape : source.SourceTape} {M : Interp}
+    {spell : Nat → Sym} {decode : Nat → GTerm} {claim : family.FamilyClaim}
     {index : Usize} {entry : family.ClaimEntry}
-    (prior : EmptyBefore spell decode claim.table claim.entries.val index.val)
+    (prior : EmptyBefore tape M spell decode claim.table claim.entries.val index.val)
     (stored : claim.entries.val[index.val]? = some entry)
     (checked : family.node_empty claim index entry.node = .ok true) :
-    pairs spell decode claim.table claim.entries.val index.val = ∅ := by
+    pairs tape M spell decode claim.table claim.entries.val index.val = ∅ := by
   rw [pairs, stored]
   cases node : entry.node with
   | Empty => simp only [node]
@@ -449,10 +546,11 @@ private theorem publication_size_at {claim : family.FamilyClaim} {id : Usize} {e
     family.publication_size claim id = .ok (if entry.empty then 0#usize else 1#usize) := by
   cases bit : entry.empty <;> simp [family.publication_size, read_vec, stored, bit]
 
-private theorem publication_size_checked {spell : Nat → Sym} {decode : Nat → GTerm} {claim : family.FamilyClaim}
-    (emptyBefore : EmptyBefore spell decode claim.table claim.entries.val claim.entries.val.length) (id : Usize) :
+private theorem publication_size_checked {tape : source.SourceTape} {M : Interp}
+    {spell : Nat → Sym} {decode : Nat → GTerm} {claim : family.FamilyClaim}
+    (emptyBefore : EmptyBefore tape M spell decode claim.table claim.entries.val claim.entries.val.length) (id : Usize) :
     ∃ size, family.publication_size claim id = .ok size ∧
-      (size = 1#usize ∨ (size = 0#usize ∧ pairs spell decode claim.table claim.entries.val id.val = ∅)) := by
+      (size = 1#usize ∨ (size = 0#usize ∧ pairs tape M spell decode claim.table claim.entries.val id.val = ∅)) := by
   cases stored : claim.entries.val[id.val]? with
   | none => exact ⟨1#usize, by simp [family.publication_size, read_vec, stored], .inl rfl⟩
   | some entry =>
@@ -490,7 +588,7 @@ private def AgreeBefore (tape : source.SourceTape) (raw : RawProgram) (spell : N
     (decode : Nat → GTerm)
     (snapshot : Option table.TableClaim) (entries : Slice family.ClaimEntry) (index : Nat) : Prop :=
   ∀ {prior entry expr}, prior < index → entries.val[prior]? = some entry →
-    ExprAt tape entry.instruction expr → pairs spell decode snapshot entries.val prior = (sourceProgram raw).pairs (sourceRel expr)
+    ExprAt tape entry.instruction expr → pairs tape (sourceProgram raw).sorts.interp spell decode snapshot entries.val prior = (sourceProgram raw).pairs (sourceRel expr)
 
 private theorem entry_exact {scope : ground.Scope} {tape : source.SourceTape}
     {raw : RawProgram} {query expr : RawExpr} {spell : Nat → Sym} {decode : Nat → GTerm}
@@ -504,16 +602,16 @@ private theorem entry_exact {scope : ground.Scope} {tape : source.SourceTape}
     (found : entries.val[index.val]? = some ⟨instruction, node, keys, emptyFrom, empty⟩)
     (typed : ExprAt tape instruction expr)
     (checked : family.source_valid scope claim index ⟨instruction, node, keys, emptyFrom, empty⟩ = .ok true)
-    (metadata : NodeKeys entries node keys) (known : KeyedBefore spell decode claim.table entries index.val)
-    (knownEmpty : EmptyBefore spell decode claim.table claim.entries.val index.val)
+    (metadata : NodeKeys scope.input entries node keys) (known : KeyedBefore tape (sourceProgram raw).sorts.interp spell decode claim.table entries index.val)
+    (knownEmpty : EmptyBefore tape (sourceProgram raw).sorts.interp spell decode claim.table claim.entries.val index.val)
     (prior : AgreeBefore tape raw spell decode claim.table entries index.val) :
-    pairs spell decode claim.table entries.val index.val = (sourceProgram raw).pairs (sourceRel expr) := by
+    pairs tape (sourceProgram raw).sorts.interp spell decode claim.table entries.val index.val = (sourceProgram raw).pairs (sourceRel expr) := by
   have sourceReady := checked
   rw [pairs, found]
   simp only [family.source_valid, read_vec, bind_ok, entriesAt, ← groundAt.expressions] at checked
   have child {id goal : Usize} {body : RawExpr} (atGoal : ExprAt tape goal body)
       (accepted : family.covers entries index id goal = .ok true) :
-      id.val < index.val ∧ pairs spell decode claim.table entries.val id.val = (sourceProgram raw).pairs (sourceRel body) := by
+      id.val < index.val ∧ pairs tape (sourceProgram raw).sorts.interp spell decode claim.table entries.val id.val = (sourceProgram raw).pairs (sourceRel body) := by
     obtain ⟨before, entry, read, target⟩ := cover_accepted accepted
     exact ⟨before, prior before read (target ▸ atGoal)⟩
   cases node with
@@ -566,6 +664,14 @@ private theorem entry_exact {scope : ground.Scope} {tape : source.SourceTape}
       | _ => simp_all [family.empty_operand]
   | Pair fromId toId =>
     exact (GroundCertificate.pair_meaning groundAt typed (pair_seed rfl sourceReady) _).symm
+  | Span address =>
+    obtain ⟨same, _, _, _, recorded⟩ := span_instruction rfl sourceReady
+    change address = instruction at same
+    subst address
+    rw [← groundAt.expressions] at recorded
+    cases typed with
+    | span spanRead shape => exact span_pairs_exact spell (.span spanRead shape)
+    | _ => simp_all
   | Recurrence claim zeroTerm =>
     obtain ⟨zeroAt, checkedRecurrence⟩ := recurrence_source rfl sourceReady
     have matched := RecurrenceCertificate.check_accepted groundAt.expressions bodies groundAt.terms checkedRecurrence
@@ -590,23 +696,19 @@ private theorem entry_exact {scope : ground.Scope} {tape : source.SourceTape}
     cases typed with
     | or record _ _ lhs rhs =>
       simp only [record] at checked
-      obtain ⟨accepted, leftCheck, rightCheck⟩ := returnedBind checked
-      cases accepted
-      · simp at rightCheck
-      · obtain ⟨l, sameLeft⟩ := child lhs leftCheck
-        obtain ⟨r, sameRight⟩ := child rhs (by simpa using rightCheck)
-        simp [l, r, sameLeft, sameRight, sourceRel, ProgramOf.pairs, ProgramOf.semAt, denoteAt]
+      obtain ⟨leftCheck, rightCheck⟩ := cover_both checked
+      obtain ⟨l, sameLeft⟩ := child lhs leftCheck
+      obtain ⟨r, sameRight⟩ := child rhs rightCheck
+      simp [l, r, sameLeft, sameRight, sourceRel, ProgramOf.pairs, ProgramOf.semAt, denoteAt]
     | _ => simp_all
   | Meet left right =>
     cases typed with
     | and record _ _ lhs rhs =>
       simp only [record] at checked
-      obtain ⟨accepted, leftCheck, rightCheck⟩ := returnedBind checked
-      cases accepted
-      · simp at rightCheck
-      · obtain ⟨l, sameLeft⟩ := child lhs leftCheck
-        obtain ⟨r, sameRight⟩ := child rhs (by simpa using rightCheck)
-        simp [l, r, sameLeft, sameRight, sourceRel, ProgramOf.pairs, ProgramOf.semAt, denoteAt]
+      obtain ⟨leftCheck, rightCheck⟩ := cover_both checked
+      obtain ⟨l, sameLeft⟩ := child lhs leftCheck
+      obtain ⟨r, sameRight⟩ := child rhs rightCheck
+      simp [l, r, sameLeft, sameRight, sourceRel, ProgramOf.pairs, ProgramOf.semAt, denoteAt]
     | _ => simp_all
   | Converse id =>
     cases typed with
@@ -632,18 +734,15 @@ private theorem entry_exact {scope : ground.Scope} {tape : source.SourceTape}
     cases typed with
     | seq record _ _ lhs rhs =>
       simp only [record] at checked
-      obtain ⟨accepted, leftCheck, rightCheck⟩ := returnedBind checked
-      cases accepted with
-      | false => simp at rightCheck
-      | true =>
-        obtain ⟨l, sameLeft⟩ := child lhs leftCheck
-        obtain ⟨r, sameRight⟩ := child rhs (by simpa using rightCheck)
-        cases metadata with
-        | join leftAt rightAt fixed =>
-          have factored := keyed_join (known l leftAt) (known r rightAt) fixed
-          simp only [l, r, and_self, ite_true]
-          rw [factored, sameLeft, sameRight]
-          rfl
+      obtain ⟨leftCheck, rightCheck⟩ := cover_both checked
+      obtain ⟨l, sameLeft⟩ := child lhs leftCheck
+      obtain ⟨r, sameRight⟩ := child rhs rightCheck
+      cases metadata with
+      | join leftAt rightAt fixed =>
+        have factored := keyed_join (known l leftAt) (known r rightAt) fixed
+        simp only [l, r, and_self, ite_true]
+        rw [factored, sameLeft, sameRight]
+        rfl
     | _ => simp_all
 
 private def TableChecked (scope : ground.Scope) (claim : family.FamilyClaim) : Prop :=
@@ -686,11 +785,106 @@ private theorem checked_source_entry {scope : ground.Scope} {claim : family.Fami
     family.entry_valid scope claim id entry = .ok true :=
   accepted.2.1 (List.getElem?_eq_some_iff.mp found).choose found
 
+/-- The final entry of an accepted circuit has the source typing of the root. -/
+theorem checked_root_typed {scope : ground.Scope} {claim : family.FamilyClaim}
+    {tape : source.SourceTape} {raw : RawProgram} {query : RawExpr}
+    (sourceAt : SourceAt raw query tape) (root : scope.input.root = tape.root)
+    (accepted : CheckedPrefix scope claim .Accepted) :
+    ∃ (id : Usize) (entry : family.ClaimEntry), id.val + 1 = claim.entries.val.length ∧
+      claim.entries.val[id.val]? = some entry ∧ ExprAt tape entry.instruction query := by
+  obtain ⟨_, _, id, entry, last, read, instruction, _⟩ := accepted
+  exact ⟨id, entry, last, read, by rw [instruction, root]; exact sourceAt.queryAt⟩
+
+/-- Native links from a typed family entry reach earlier entries with the
+typing of their actual source operand or called body. -/
+theorem checked_child_typed {scope : ground.Scope} {claim : family.FamilyClaim}
+    {tape : source.SourceTape} {raw : RawProgram} {query expr : RawExpr}
+    {id child : Usize} {entry : family.ClaimEntry}
+    (sourceAt : SourceAt raw query tape)
+    (expressions : tape.expressions.val = scope.input.instructions.val)
+    (bodies : tape.bodies.val = scope.input.bodies.val)
+    (accepted : CheckedPrefix scope claim .Accepted)
+    (found : claim.entries.val[id.val]? = some entry)
+    (typed : ExprAt tape entry.instruction expr) (linked : CircuitChild child entry.node) :
+    child.val < id.val ∧ ∃ next body,
+      claim.entries.val[child.val]? = some next ∧ ExprAt tape next.instruction body := by
+  have receipt {pc position : Usize} {body : RawExpr} (atBody : ExprAt tape pc body)
+      (covered : family.covers claim.entries.deref id position pc = .ok true) :
+      position.val < id.val ∧ ∃ next body,
+        claim.entries.val[position.val]? = some next ∧ ExprAt tape next.instruction body := by
+    obtain ⟨before, next, stored, key⟩ := cover_accepted covered
+    rw [Runtime.Term.deref_list] at stored
+    exact ⟨before, next, body, stored, key ▸ atBody⟩
+  have binary {left right lhs rhs : Usize} {l r : RawExpr}
+      (leftAt : ExprAt tape lhs l) (rightAt : ExprAt tape rhs r)
+      (linked : child = left ∨ child = right)
+      (covered : (do
+        let first ← family.covers claim.entries.deref id left lhs
+        if first then family.covers claim.entries.deref id right rhs else ok false) = .ok true) :
+      child.val < id.val ∧ ∃ next body,
+        claim.entries.val[child.val]? = some next ∧ ExprAt tape next.instruction body := by
+    obtain ⟨leftChecked, rightChecked⟩ := cover_both covered
+    rcases linked with rfl | rfl
+    · exact receipt leftAt leftChecked
+    · exact receipt rightAt rightChecked
+  have checked := (entry_receipts (checked_source_entry accepted found)).1
+  rcases entry with ⟨instruction, node, keys, emptyFrom, empty⟩
+  simp only [family.source_valid, read_vec, bind_ok, ← expressions] at checked
+  cases node with
+  | Union left right =>
+    cases typed with
+    | or record _ _ lhs rhs =>
+      simp only [record] at checked
+      exact binary lhs rhs linked checked
+    | zero record | span record _ | and record _ _ _ _
+    | seq record _ _ _ _ | conv record _ _ | call record _ _ => simp [record] at checked
+  | Meet left right =>
+    cases typed with
+    | and record _ _ lhs rhs =>
+      simp only [record] at checked
+      exact binary lhs rhs linked checked
+    | zero record | span record _ | or record _ _ _ _
+    | seq record _ _ _ _ | conv record _ _ | call record _ _ => simp [record] at checked
+  | Join left right _ =>
+    cases typed with
+    | seq record _ _ lhs rhs =>
+      simp only [record] at checked
+      exact binary lhs rhs linked checked
+    | zero record | span record _ | or record _ _ _ _
+    | and record _ _ _ _ | conv record _ _ | call record _ _ => simp [record] at checked
+  | Converse operand =>
+    obtain rfl : child = operand := linked
+    cases typed with
+    | conv record _ body =>
+      simp only [record] at checked
+      exact receipt body checked
+    | zero record | span record _ | or record _ _ _ _
+    | and record _ _ _ _ | seq record _ _ _ _ | call record _ _ => simp [record] at checked
+  | Alias operand =>
+    obtain rfl : child = operand := linked
+    cases typed with
+    | @call _ definition symbol spelling record named spelled =>
+      simp only [record, ← bodies] at checked
+      obtain ⟨_, _, _, stored, bodyAt⟩ :=
+        sourceAt.resolve_call (.call record named spelled) record
+      rw [stored] at checked
+      exact receipt bodyAt checked
+    | zero record | span record _ | or record _ _ _ _
+    | and record _ _ _ _ | seq record _ _ _ _ | conv record _ _ => simp [record] at checked
+  | Empty | Pair _ _ | Span _ | Recurrence _ _ | Table _ => exact False.elim linked
+
 theorem pair_ground {scope : ground.Scope} {claim : family.FamilyClaim} {id left right : Usize}
     {entry : family.ClaimEntry} (accepted : CheckedPrefix scope claim .Accepted)
     (found : claim.entries.val[id.val]? = some entry) (node : entry.node = .Pair left right) :
     scope.input.term_ground.val[left.val]? = some true ∧ scope.input.term_ground.val[right.val]? = some true :=
   GroundCertificate.pair_flags (pair_seed node (entry_receipts (checked_source_entry accepted found)).1)
+
+theorem span_source {scope : ground.Scope} {claim : family.FamilyClaim} {id address : Usize}
+    {entry : family.ClaimEntry} (accepted : CheckedPrefix scope claim .Accepted)
+    (found : claim.entries.val[id.val]? = some entry) (node : entry.node = .Span address) :
+    address = entry.instruction ∧ ∃ left right window,
+      scope.input.instructions.val[address.val]? = some (.Span left right window) :=
+  span_instruction node (entry_receipts (checked_source_entry accepted found)).1
 
 theorem recurrence_key {tape : source.SourceTape} {scope : ground.Scope} {S : Sorts}
     {spell : Nat → Sym} {decode : Nat → GTerm} {claim : family.FamilyClaim} {id zero : Usize}
@@ -706,6 +900,12 @@ private def GroundKey (scope : ground.Scope) (key : Option Usize) : Prop :=
 
 private def GroundColumns (scope : ground.Scope) (keys : family.ColumnKeys) : Prop :=
   GroundKey scope keys.left ∧ GroundKey scope keys.right
+
+private theorem fixed_ground (scope : ground.Scope) (term : Usize) :
+    GroundKey scope (fixedColumn scope.input.term_ground.deref term) := by
+  intro handle held
+  obtain ⟨rfl, flag⟩ := fixed_column_sound held
+  exact flag
 
 private def GroundJoin (scope : ground.Scope) : family.FamilyNode → Prop
   | .Join _ _ middle => scope.input.term_ground.val[middle.val]? = some true
@@ -745,6 +945,7 @@ private theorem stored_ground_keys {tape : source.SourceTape} {scope : ground.Sc
     | pair left right =>
       have flags := GroundCertificate.pair_flags (pair_seed (left := left) (right := right) rfl source)
       exact ⟨by simpa [GroundColumns, GroundKey] using flags, trivial⟩
+    | span _ => exact ⟨⟨fixed_ground scope _, fixed_ground scope _⟩, trivial⟩
     | recurrence summary zero =>
       have flag := (recurrence_ground groundAt (recurrence_source (summary := summary) (zero := zero) rfl source).1).1
       exact ⟨by simpa [GroundColumns, GroundKey] using flag, trivial⟩
@@ -926,8 +1127,8 @@ private theorem accepted_entries {scope : ground.Scope} {tape : source.SourceTap
     (tested : EntriesChecked scope claim claim.entries.val.length) (limit : Nat)
     (inside : limit ≤ claim.entries.val.length) :
     AgreeBefore tape raw spell decode claim.table claim.entries.deref limit ∧
-      KeyedBefore spell decode claim.table claim.entries.deref limit ∧
-      EmptyBefore spell decode claim.table claim.entries.val limit := by
+      KeyedBefore tape (sourceProgram raw).sorts.interp spell decode claim.table claim.entries.deref limit ∧
+      EmptyBefore tape (sourceProgram raw).sorts.interp spell decode claim.table claim.entries.val limit := by
   induction limit with
   | zero =>
     exact ⟨fun before => (Nat.not_lt_zero _ before).elim, fun before => (Nat.not_lt_zero _ before).elim,
@@ -959,7 +1160,7 @@ private theorem accepted_entries {scope : ground.Scope} {tape : source.SourceTap
     · intro earlier value before stored
       rcases last before (by simpa only [Runtime.Term.deref_list] using stored) with earlierAt | ⟨rfl, rfl⟩
       · exact known earlierAt stored
-      · exact entry_keys atEntry metadata known
+      · exact entry_keys atEntry groundAt metadata known
     · intro earlier value before stored bit
       rcases last before stored with earlierAt | ⟨rfl, rfl⟩
       · exact knownEmpty earlierAt stored bit
@@ -975,9 +1176,9 @@ theorem check_exact {scope : ground.Scope} {tape : source.SourceTape}
     (root : scope.input.root = tape.root)
     (accepted : CheckedPrefix scope claim .Accepted) :
     ∃ final, final + 1 = claim.entries.val.length ∧
-      pairs spell decode claim.table claim.entries.val final = (sourceProgram raw).pairs (sourceRel query) ∧
+      pairs tape (sourceProgram raw).sorts.interp spell decode claim.table claim.entries.val final = (sourceProgram raw).pairs (sourceRel query) ∧
       ∀ id : Usize, ∃ size, family.publication_size claim id = .ok size ∧
-        (size = 1#usize ∨ (size = 0#usize ∧ pairs spell decode claim.table claim.entries.val id.val = ∅)) := by
+        (size = 1#usize ∨ (size = 0#usize ∧ pairs tape (sourceProgram raw).sorts.interp spell decode claim.table claim.entries.val id.val = ∅)) := by
   obtain ⟨tableAt, tested, cursor, entry, last, read, instruction, _⟩ := accepted
   obtain ⟨agreed, _, cached⟩ := accepted_entries sourceAt groundAt bodies tableAt tested
     claim.entries.val.length le_rfl
