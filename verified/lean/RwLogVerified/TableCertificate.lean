@@ -84,7 +84,7 @@ private theorem match_unbound (key : Nat → GTerm) (instruction : Usize) (point
   simp [Matches]
 
 private def EndpointConflict (input : machine.Input) (bound : Option Usize) (term : Usize) : Prop :=
-  input.term_ground.val[term.val]? = some true ∧ ∃ required, bound = some required ∧ required ≠ term
+  table.valid_bound input bound = .ok true ∧ table.endpoint_conflict input bound term = .ok true
 
 private theorem tested_ground {input : machine.Input} {term : Usize}
     (run : table.is_ground input term = .ok true) : input.term_ground.val[term.val]? = some true := by
@@ -92,59 +92,28 @@ private theorem tested_ground {input : machine.Input} {term : Usize}
   | none => simp [table.is_ground, read_vec, atTerm, bind_ok] at run
   | some answer => cases answer <;> simp_all [table.is_ground, read_vec, bind_ok]
 
-private theorem tested_conflict {input : machine.Input} {bound : Option Usize} {term : Usize}
-    (ground : table.is_ground input term = .ok true)
-    (different : table.matches_endpoint bound term = .ok false) : EndpointConflict input bound term := by
-  refine ⟨tested_ground ground, ?_⟩
-  cases bound with
-  | none => simp [table.matches_endpoint] at different
-  | some required => exact ⟨required, rfl, by simpa [table.matches_endpoint] using different⟩
-
 private theorem restricted_leaf {scope : ground.Scope} {demand : table.DemandKey}
     {left right : Usize} {window : source.Window} {outcome : ground.Seed}
     (instruction : scope.input.instructions.val[demand.instruction.val]? = some (.Span left right window))
     (run : table.restricted_seed scope demand = .ok outcome) (supported : outcome ≠ .Unsupported) :
     ground.seed scope demand.instruction = .ok outcome ∨ outcome = .Empty ∧
       (EndpointConflict scope.input demand.left left ∨ EndpointConflict scope.input demand.right right) := by
-  have finishRight (remaining : (do
-      let available ← table.is_ground scope.input right
-      if available then
-        let matched ← table.matches_endpoint demand.right right
-        if matched then ground.seed scope demand.instruction else ok ground.Seed.Empty
-      else ground.seed scope demand.instruction) = .ok outcome) :
-      ground.seed scope demand.instruction = .ok outcome ∨ outcome = .Empty ∧
-        EndpointConflict scope.input demand.right right := by
-    obtain ⟨available, tested, tail⟩ := returnedBind remaining
-    cases available with
-    | false => exact .inl tail
-    | true =>
-      simp only at tail
-      obtain ⟨matched, testedMatch, tail⟩ := returnedBind tail
-      cases matched with
-      | true => exact .inl tail
-      | false => exact .inr ⟨(Result.ok_injective tail).symm, tested_conflict tested testedMatch⟩
   simp only [table.restricted_seed, read_vec, bind_ok, instruction] at run
-  obtain ⟨validLeft, _, tail⟩ := returnedBind run
+  obtain ⟨validLeft, checkedLeft, tail⟩ := returnedBind run
   cases validLeft
   · exact (supported (Result.ok_injective tail).symm).elim
   simp only at tail
-  obtain ⟨validRight, _, tail⟩ := returnedBind tail
+  obtain ⟨validRight, checkedRight, tail⟩ := returnedBind tail
   cases validRight
   · exact (supported (Result.ok_injective tail).symm).elim
   simp only at tail
-  obtain ⟨available, tested, tail⟩ := returnedBind tail
-  have liftRight (result : ground.seed scope demand.instruction = .ok outcome ∨ outcome = .Empty ∧
-      EndpointConflict scope.input demand.right right) :
-      ground.seed scope demand.instruction = .ok outcome ∨ outcome = .Empty ∧
-        (EndpointConflict scope.input demand.left left ∨ EndpointConflict scope.input demand.right right) :=
-    result.imp_right (fun ⟨empty, conflict⟩ => ⟨empty, .inr conflict⟩)
-  cases available
-  · exact liftRight (finishRight tail)
-  simp only at tail
-  obtain ⟨matched, testedMatch, tail⟩ := returnedBind tail
-  cases matched
-  · exact .inr ⟨(Result.ok_injective tail).symm, .inl (tested_conflict tested testedMatch)⟩
-  · exact liftRight (finishRight tail)
+  obtain ⟨badLeft, testedLeft, tail⟩ := returnedBind tail
+  cases badLeft
+  · obtain ⟨badRight, testedRight, tail⟩ := returnedBind tail
+    cases badRight
+    · exact .inl tail
+    · exact .inr ⟨(Result.ok_injective tail).symm, .inr ⟨checkedRight, testedRight⟩⟩
+  · exact .inr ⟨(Result.ok_injective tail).symm, .inl ⟨checkedLeft, testedLeft⟩⟩
 
 private theorem restricted_pair {scope : ground.Scope} {demand : table.DemandKey} {a b : Usize}
     (proved : table.restricted_seed scope demand = .ok (.Pair a b)) :
@@ -474,6 +443,122 @@ private theorem show_ground_row {spell : Nat → Sym} {M : Interp} {key : Nat �
     point ∈ relationRows spell M key arena rows :=
   ⟨.Ground pair, present, Set.mem_singleton_iff.mpr meaning.symm⟩
 
+private def ConstructorClash (input : machine.Input) (pattern bound : Usize) : Prop :=
+  ∃ fn arg, input.terms.val[pattern.val]? = some (2#u8, fn, arg) ∧
+    ((∃ code rest, input.terms.val[bound.val]? = some (1#u8, code, rest)) ∨
+      ∃ fixed tail a b, input.terms.val[bound.val]? = some (2#u8, fixed, tail) ∧
+        input.terms.val[fn.val]? = some (1#u8, a, 0#usize) ∧
+        input.terms.val[fixed.val]? = some (1#u8, b, 0#usize) ∧ a ≠ b)
+
+private theorem constructor_clash {tape : source.SourceTape} {scope : ground.Scope}
+    {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts}
+    (groundAt : GroundCertificate.ScopeAt tape scope spell key S)
+    {term bound : Usize} {raw : SourceCertificate.RawTerm}
+    (typed : SourceCertificate.TermAt tape.symbols tape.terms term raw)
+    (known : SourceIndex.GroundAt scope.input.terms.val spell bound.val (key bound.val))
+    (σ : Nat → GTerm) (clash : ConstructorClash scope.input term bound) :
+    (SourceCertificate.rawPattern raw).bind σ ≠ key bound.val := by
+  generalize valueAt : key bound.val = value at known ⊢
+  obtain ⟨patternFn, patternArg, record, reason⟩ := clash
+  rw [← groundAt.terms] at record
+  cases typed with
+  | var stored | sym stored _ => cases Option.some.inj (stored.symm.trans record)
+  | app stored beforeFn beforeArg fnAt argAt =>
+    obtain ⟨rfl, rfl⟩ := Prod.ext_iff.mp ((Prod.mk.inj (Option.some.inj (stored.symm.trans record))).2)
+    rcases reason with ⟨code, rest, target⟩ | ⟨fixed, tail, a, b, target, first, second, distinct⟩
+    · cases known with
+      | sym _ => simp [SourceCertificate.rawPattern]
+      | app other _ _ _ _ => cases Option.some.inj (other.symm.trans target)
+    · rw [← groundAt.terms] at first
+      cases fnAt with
+      | var stored | app stored _ _ _ _ => cases Option.some.inj (stored.symm.trans first)
+      | @sym _ id spelling stored named =>
+        have h : id = a := congrArg Prod.fst (Prod.mk.inj (Option.some.inj (stored.symm.trans first))).2
+        subst a
+        cases known with
+        | sym other => cases Option.some.inj (other.symm.trans target)
+        | app other _ _ fixedFn fixedArg =>
+          obtain ⟨rfl, rfl⟩ := Prod.ext_iff.mp ((Prod.mk.inj (Option.some.inj (other.symm.trans target))).2)
+          cases fixedFn with
+          | app stored _ _ _ _ => cases Option.some.inj (stored.symm.trans second)
+          | @sym _ id' stored =>
+            have h : id' = b := congrArg Prod.fst (Prod.mk.inj (Option.some.inj (stored.symm.trans second))).2
+            subst b
+            simp only [SourceCertificate.rawPattern, Term.bind]
+            intro same
+            have sameSymbol := Term.sym.inj (Term.app.inj same).1
+            exact distinct (UScalar.eq_of_val_eq (groundAt.distinct ((groundAt.spells _ _ named).trans sameSymbol)))
+
+private theorem application_taken {tag : U8} {next : Result Bool}
+    (run : (match tag with | 2#uscalar => next | _ => ok false) = .ok true) :
+    tag = 2#u8 ∧ next = .ok true := by
+  split at run
+  · exact ⟨rfl, run⟩
+  · simp at run
+
+private theorem bound_constructor_taken {tag : U8} {next : Result Bool}
+    (run : (match tag with | 1#uscalar => ok true | 2#uscalar => next | _ => ok false) = .ok true) :
+    tag = 1#u8 ∨ tag = 2#u8 ∧ next = .ok true := by
+  split at run
+  · exact .inl rfl
+  · exact .inr ⟨rfl, run⟩
+  · simp at run
+
+private theorem constructor_receipt {input : machine.Input} {pattern bound : Usize}
+    (ran : table.endpoint_conflict input (some bound) pattern = .ok true) :
+    (input.term_ground.val[pattern.val]? = some true ∧ pattern ≠ bound) ∨
+    ConstructorClash input pattern bound := by
+  unfold table.endpoint_conflict at ran
+  obtain ⟨isGround, checked, tail⟩ := returnedBind ran
+  cases isGround
+  · simp only [Bool.false_eq_true, ite_false, read_vec, bind_ok] at tail
+    cases patternAt : input.terms.val[pattern.val]? with
+    | none => simp [patternAt] at tail
+    | some descriptor =>
+      obtain ⟨tag, fn, arg⟩ := descriptor
+      simp only [patternAt] at tail
+      obtain ⟨applied, actual⟩ := application_taken tail
+      subst tag
+      cases boundAt : input.terms.val[bound.val]? with
+      | none => simp [boundAt] at actual
+      | some opposite =>
+        obtain ⟨tag, fixed, tailId⟩ := opposite
+        simp only [boundAt] at actual
+        rcases bound_constructor_taken actual with atomic | ⟨applied, compared⟩
+        · subst tag
+          exact .inr ⟨fn, arg, patternAt, .inl ⟨fixed, tailId, boundAt⟩⟩
+        · subst tag
+          obtain ⟨lhs, readLeft, unread⟩ := returnedBind compared
+          obtain ⟨rhs, readRight, verdict⟩ := returnedBind unread
+          cases lhs with
+          | none => simp at verdict
+          | some a =>
+            cases rhs with
+            | none => simp at verdict
+            | some b =>
+              exact .inr ⟨fn, arg, patternAt, .inr ⟨fixed, tailId, a, b, boundAt,
+                GroundCertificate.symbol_read readLeft, GroundCertificate.symbol_read readRight,
+                by simpa using verdict⟩⟩
+  · exact .inl ⟨tested_ground checked, by simpa using tail⟩
+
+private theorem impossible_endpoint {tape : source.SourceTape} {scope : ground.Scope}
+    {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts}
+    (groundAt : GroundCertificate.ScopeAt tape scope spell key S)
+    {term : Usize} {raw : SourceCertificate.RawTerm}
+    (typed : SourceCertificate.TermAt tape.symbols tape.terms term raw) (σ : Nat → GTerm)
+    {bound : Option Usize} (conflict : EndpointConflict scope.input bound term)
+    (same : ∀ required, bound = some required → (SourceCertificate.rawPattern raw).bind σ = key required.val) : False := by
+  obtain ⟨valid, excluded⟩ := conflict
+  cases bound with
+  | none => simp [table.endpoint_conflict] at excluded
+  | some required =>
+    have known := (groundAt.keys required.val).mp (tested_ground (by simpa [table.valid_bound] using valid))
+    rcases constructor_receipt excluded with ⟨flag, unequal⟩ | distinct
+    · have fixed := GroundCertificate.ground_pattern groundAt.spells typed
+        (groundAt.terms.symm ▸ (groundAt.keys _).mp flag) σ
+      exact unequal (UScalar.eq_of_val_eq (groundAt.key_injective (fixed.symm.trans (same required rfl))))
+    · exact constructor_clash groundAt typed known σ distinct (same required rfl)
+
 private theorem span_conflict {tape : source.SourceTape} {scope : ground.Scope}
     {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts}
     (groundAt : GroundCertificate.ScopeAt tape scope spell key S)
@@ -481,21 +566,13 @@ private theorem span_conflict {tape : source.SourceTape} {scope : ground.Scope}
     (shape : SourceCertificate.SpanAt tape span left right window)
     {demand : table.DemandKey} {point : GTerm × GTerm}
     (matched : Matches key demand point) (member : point ∈ (sourceSpan span).denAt S.interp)
-    (conflict :
-      (scope.input.term_ground.val[left.val]? = some true ∧
-        ∃ required, demand.left = some required ∧ required ≠ left) ∨
-      (scope.input.term_ground.val[right.val]? = some true ∧
-        ∃ required, demand.right = some required ∧ required ≠ right)) : False := by
+    (conflict : EndpointConflict scope.input demand.left left ∨ EndpointConflict scope.input demand.right right) : False := by
   obtain ⟨σ, lhs, rhs, _⟩ := member
-  rcases conflict with ⟨flag, required, bound, different⟩ | ⟨flag, required, bound, different⟩
-  · have fixed := GroundCertificate.ground_pattern groundAt.spells shape.lhs
-      (groundAt.terms.symm ▸ (groundAt.keys _).mp flag) σ
-    exact different (UScalar.eq_of_val_eq (groundAt.key_injective
-      ((matched.1 required bound).symm.trans (lhs.trans fixed))))
-  · have fixed := GroundCertificate.ground_pattern groundAt.spells shape.rhs
-      (groundAt.terms.symm ▸ (groundAt.keys _).mp flag) σ
-    exact different (UScalar.eq_of_val_eq (groundAt.key_injective
-      ((matched.2 required bound).symm.trans (rhs.trans fixed))))
+  rcases conflict with left | right
+  · exact impossible_endpoint groundAt shape.lhs σ left fun required bound =>
+      lhs.symm.trans (matched.1 required bound)
+  · exact impossible_endpoint groundAt shape.rhs σ right fun required bound =>
+      rhs.symm.trans (matched.2 required bound)
 
 /-- Each table restricts only points that match its demand. A definition
 without a matching stored demand places no restriction on that point. -/

@@ -58,6 +58,8 @@ remaining backend capabilities are tracked below.
 - [x] Carry scoped rows through ground-restricted demands. Apply the endpoint
   restriction to the row relation and use the shared unifier to produce
   terms absent from the source when composing mixed rows.
+- [x] Prune a symbolic seed under a ground endpoint restriction when its
+  application shape or constructor cannot match the bound term.
 - [x] Refute shared source terms in self-disequality guards, including
   hidden variables, before scheduling the span as a table seed.
 - [x] Resume demand discovery, indexed delivery and table export across

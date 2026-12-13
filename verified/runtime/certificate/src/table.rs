@@ -3,7 +3,7 @@
 use crate::family_spans::{Operand, SpanWork, SpanWorkStep};
 use crate::ground::{self, Scope, Seed};
 use crate::machine::{Binary, Input, Row as SpanRow};
-use crate::source::Instruction;
+use crate::source::{Instruction, APPLICATION, SYMBOL};
 use rwlog_graph::lowering::{stack_pop, stack_push, Stack};
 use rwlog_term::Node;
 
@@ -467,6 +467,29 @@ fn valid_bound(input: &Input, bound: Option<usize>) -> bool {
     }
 }
 
+fn endpoint_conflict(input: &Input, bound: Option<usize>, pattern: usize) -> bool {
+    let Some(bound) = bound else {
+        return false;
+    };
+    if is_ground(input, pattern) {
+        return pattern != bound;
+    }
+    let Some(&(APPLICATION, function, _)) = input.terms.get(pattern) else {
+        return false;
+    };
+    match input.terms.get(bound) {
+        Some(&(SYMBOL, _, _)) => true,
+        Some(&(APPLICATION, fixed, _)) => match (
+            ground::symbol(input, function),
+            ground::symbol(input, fixed),
+        ) {
+            (Some(pattern_head), Some(bound_head)) => pattern_head != bound_head,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 /// A mismatch on a known endpoint is decisive before evaluating the other endpoint or guards.
 pub fn restricted_seed(scope: Scope<'_>, key: DemandKey) -> Seed {
     let input = scope.input;
@@ -477,10 +500,10 @@ pub fn restricted_seed(scope: Scope<'_>, key: DemandKey) -> Seed {
     if !valid_bound(input, key.left) || !valid_bound(input, key.right) {
         return Seed::Unsupported;
     }
-    if is_ground(input, left) && !matches_endpoint(key.left, left) {
+    if endpoint_conflict(input, key.left, left) {
         return Seed::Empty;
     }
-    if is_ground(input, right) && !matches_endpoint(key.right, right) {
+    if endpoint_conflict(input, key.right, right) {
         return Seed::Empty;
     }
     ground::seed(scope, key.instruction)
