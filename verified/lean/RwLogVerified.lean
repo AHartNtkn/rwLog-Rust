@@ -25,6 +25,9 @@ import RwLogVerified.GroundAutomaton
 import RwLogVerified.Publication
 import RwLogVerified.RelationalAdvance
 import RwLogVerified.RelationalReserve
+import RwLogVerified.RelationalFrontier
+import RwLogVerified.RelationalPattern
+import RwLogVerified.RelationalConverse
 
 /-- info: 'RwLogVerified.Runtime.Sorts.SortWellFormedNative.check_prepared_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.SortWellFormedNative.check_prepared_spec
@@ -171,3 +174,42 @@ import RwLogVerified.RelationalReserve
 
 /-- info: 'RwLogVerified.RelationalAdvance.advance_from_grant' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalAdvance.advance_from_grant
+
+/-- info: 'RwLogVerified.RelationalTrie.extend_effect' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalTrie.extend_effect
+
+/-- info: 'RwLogVerified.RelationalKey.intern_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalKey.intern_exact
+
+/-- info: 'RwLogVerified.RelationalKey.reuse_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalKey.reuse_iff
+
+/-- info: 'RwLogVerified.RelationalColumns.scatter_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalColumns.scatter_spec
+
+/-- info: 'RwLogVerified.RelationalPattern.include_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalPattern.include_exact
+
+/-- info: 'RwLogVerified.RelationalFrontier.open_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalFrontier.open_exact
+
+/-- info: 'RwLogVerified.RelationalFrontier.new_demand' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalFrontier.new_demand
+
+/-- info: 'RwLogVerified.CombinedService.checked_combined_service' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CombinedService.checked_combined_service
+
+/-- info: 'RwLogVerified.CombinedService.advance_receipt' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CombinedService.advance_receipt
+
+/-- info: 'RwLogVerified.CombinedService.mixed_guarantees' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CombinedService.mixed_guarantees
+
+/-- info: 'RwLogVerified.CombinedService.observations_eq_of_progress' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CombinedService.observations_eq_of_progress
+
+/-- info: 'RwLogVerified.RelationalConverse.mixed_membership' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalConverse.mixed_membership
+
+/-- info: 'RwLogVerified.RelationalConverse.mixed_completed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalConverse.mixed_completed

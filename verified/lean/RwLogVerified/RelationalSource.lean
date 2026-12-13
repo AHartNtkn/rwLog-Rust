@@ -42,4 +42,20 @@ theorem sourceReader_exact (state : gate.Query) (position : Usize) :
         (encode state.reference.input.bodies.val)) :=
   plan_record_exact state position
 
+def admittedReader : planner.Source gate.AdmittedSource :=
+  ⟨fun admitted => sourceReader.record admitted.protected⟩
+
+def scope (admitted : gate.AdmittedSource) : ground.Scope :=
+  ⟨admitted.protected.reference.input, admitted.automaton⟩
+
+/-- The native adapter forwards the extracted seed decision. The planner
+already retains the checked pattern's term handles and origin. -/
+def patternReader : demand.Patterns gate.AdmittedSource :=
+  ⟨fun admitted origin => do
+    let seed ← ground.seed (scope admitted) origin
+    match seed with
+    | .Unsupported => ok none
+    | .Empty => ok (some false)
+    | .Pair _ _ => ok (some true)⟩
+
 end RwLogVerified.RelationalSource

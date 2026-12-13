@@ -19,12 +19,17 @@ the same span.
 The protected cursor supplies the published spans and terminal status.
 `Pending` allows further service, `Complete` reports the final relation
 represented by the retained spans, and `Failed` reports a runtime error.
-While the graph planner has work, it uses reserved service slots to lower
-reached source instructions into scoped relational regions. Each region
-keeps its shared variables and exposes its projected interface. Graph
-publication and early completion require verified graph execution.
-The planner and its radix index and FIFO have a separate stock extraction.
-The gate supplies numeric records from the checked source tape.
+The relational unit uses reserved service slots to lower reached source
+instructions into scoped regions and join finite ground factors one
+variable at a time. It checks the smallest incident domain against the
+other factors, caches extensions by separator and reuses projected rows
+of shared calls. Unsupported patterns and recursion still require protected
+service. Graph results currently feed other graph demands only.
+
+`Advance::graph_work` counts the slots reserved for the graph during this
+call. `join_probes` counts tested candidates and `separator_reuses` counts
+cache hits. A candidate can require several index lookups. The relational
+unit and its containers have a separate stock extraction.
 
 Run the counting example from the repository root. The argument bounds
 the number of protected spans printed.
@@ -37,8 +42,9 @@ cargo test --locked --manifest-path verified/runtime/Cargo.toml --workspace --al
 ## Verification
 
 Lean defines the source semantics and verifies the pinned reference.
-Stock Charon and Aeneas extract the Rust gate, protected cursor and
-startup checks. The gate checks source structure and validates the owned
+Stock Charon and Aeneas extract the driver, relational execution and
+protected gate in three separate units. The driver initializes the
+relational state and hands it the budget granted by the protected gate. The gate checks source structure and validates the owned
 integer tape against the typed program and query. It checks sort
 admissibility against the ordered declarations read from that tape before
 releasing the query.
@@ -66,4 +72,5 @@ nix shell "$flake#aeneas" "$flake#charon" -c verified/extract-runtime.sh --check
 ```
 
 The check compares generated `Types.lean` and `Funs.lean` byte for byte.
-Omit `--check` to regenerate them.
+Select `driver`, `relational` or `gate` after `--check` to check one unit.
+Omit `--check` to regenerate the selected files.

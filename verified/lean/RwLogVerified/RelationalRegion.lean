@@ -248,7 +248,7 @@ theorem lower_pattern (before : NativePlanner) (rest : WorkQueue) (work : planne
     (factorRoom : original.factors.val.length < Usize.max) :
     planner.Planner.lower regionIndex workFifo before (1#u8, left, right, firstGuard, endGuard)
       ⦃ after => LoweredLeaf before after rest work original (fun predicate =>
-        ∃ terms, predicate = .Pattern terms firstGuard endGuard ∧ terms.val = [left, right]) ⦄ := by
+        ∃ terms, predicate = .Pattern work.source terms firstGuard endGuard ∧ terms.val = [left, right]) ⦄ := by
   simp only [planner.Planner.lower, workFifo, queue.Queue.Insts.Rwlog_relationalQueueFifo,
     queue.Queue.Insts.Rwlog_relationalQueueFifo.take, taken, bind_ok]
   change (do
@@ -258,18 +258,18 @@ theorem lower_pattern (before : NativePlanner) (rest : WorkQueue) (work : planne
     let arguments ← alloc.vec.Vec.push arguments work.last
     let (region, write) ← alloc.vec.Vec.index_mut
       (core.slice.index.SliceIndexUsizeSlice planner.Region) before.regions work.region
-    let updated ← region.factor (.Pattern terms firstGuard endGuard) arguments
+    let updated ← region.factor (.Pattern work.source terms firstGuard endGuard) arguments
     ok { before with frontier := rest, regions := write updated }
   ) ⦃ after => LoweredLeaf before after rest work original (fun predicate =>
-    ∃ terms, predicate = .Pattern terms firstGuard endGuard ∧ terms.val = [left, right]) ⦄
+    ∃ terms, predicate = .Pattern work.source terms firstGuard endGuard ∧ terms.val = [left, right]) ⦄
   step with alloc.vec.Vec.push_spec (alloc.vec.Vec.new Usize) left
     (by change 0 < Usize.max; scalar_tac) as ⟨first, madeFirst⟩
   step with alloc.vec.Vec.push_spec first right
     (by rw [madeFirst]; change 1 < Usize.max; scalar_tac) as ⟨terms, madeBoth⟩
   have pair : terms.val = [left, right] := by simp [madeBoth, madeFirst, alloc.vec.Vec.new]
   simpa only [alloc.vec.Vec.index_mut_slice_index] using
-    lower_leaf_append before rest work original (.Pattern terms firstGuard endGuard)
-    (fun predicate => ∃ fields, predicate = .Pattern fields firstGuard endGuard ∧ fields.val = [left, right])
+    lower_leaf_append before rest work original (.Pattern work.source terms firstGuard endGuard)
+    (fun predicate => ∃ fields, predicate = .Pattern work.source fields firstGuard endGuard ∧ fields.val = [left, right])
     ⟨terms, rfl, pair⟩ regionAt firstIn lastIn room factorRoom
 
 abbrev pushWork := queue.Queue.push_last planner.Work.Insts.CoreMarkerCopy

@@ -20,14 +20,11 @@ set_option maxRecDepth 2048
 
 namespace rwlog_relational
 
-/-- Trait declaration: [rwlog_relational::index::Index]
-    Source: 'relational/src/index.rs', lines 4:0-8:1
+/-- Trait declaration: [rwlog_relational::demand::Patterns]
+    Source: 'relational/src/demand.rs', lines 12:0-14:1
     Visibility: public -/
-structure index.Index (Self : Type _) where
-  get : Self → Std.Usize → Result (Option Std.Usize)
-  insert : Self → Std.Usize → Std.Usize → Result ((Option Std.Usize) ×
-    Self)
-  len : Self → Result Std.Usize
+structure demand.Patterns (Self : Type _) where
+  inhabited : Self → Std.Usize → Result (Option Bool)
 
 /-- [rwlog_relational::index::Node]
     Source: 'relational/src/index.rs', lines 10:0-14:1 -/
@@ -43,20 +40,49 @@ structure index.Radix where
   nodes : alloc.vec.Vec index.Node
   keys : Std.Usize
 
-/-- Trait declaration: [rwlog_relational::planner::Source]
-    Source: 'relational/src/planner.rs', lines 10:0-12:1
+/-- [rwlog_relational::trie::Branch]
+    Source: 'relational/src/trie.rs', lines 6:0-9:1
     Visibility: public -/
-structure planner.Source (Self : Type _) where
-  record : Self → Std.Usize → Result (Option (Std.U8 × Std.Usize ×
-    Std.Usize × Std.Usize × Std.Usize))
+structure trie.Branch where
+  edges : index.Radix
+  labels : alloc.vec.Vec Std.Usize
+
+/-- [rwlog_relational::trie::Trie]
+    Source: 'relational/src/trie.rs', lines 11:0-13:1
+    Visibility: public -/
+structure trie.Trie where
+  nodes : alloc.vec.Vec trie.Branch
+
+/-- [rwlog_relational::demand::Rows]
+    Source: 'relational/src/demand.rs', lines 16:0-20:1 -/
+structure demand.Rows where
+  key : trie.Trie
+  seen : index.Radix
+  delta : alloc.vec.Vec (alloc.vec.Vec Std.Usize)
+
+/-- [rwlog_relational::demand::Edge]
+    Source: 'relational/src/demand.rs', lines 61:0-64:1 -/
+structure demand.Edge where
+  region : Std.Usize
+  inline : Bool
+
+/-- [rwlog_relational::demand::Input]
+    Source: 'relational/src/demand.rs', lines 66:0-72:1 -/
+structure demand.Input where
+  arena : trie.Trie
+  root : Std.Usize
+  order : alloc.vec.Vec Std.Usize
+  pending : alloc.vec.Vec demand.Edge
+  offset : Std.Usize
 
 /-- [rwlog_relational::planner::Predicate]
-    Source: 'relational/src/planner.rs', lines 14:0-23:1
+    Source: 'relational/src/planner.rs', lines 14:0-24:1
     Visibility: public -/
 @[discriminant isize]
 inductive planner.Predicate where
 | Empty : planner.Predicate
 | Pattern :
+  Std.Usize →
   alloc.vec.Vec Std.Usize →
   Std.Usize →
   Std.Usize →
@@ -64,37 +90,53 @@ inductive planner.Predicate where
 | Call : Std.Usize → planner.Predicate
 | Choice : alloc.vec.Vec Std.Usize → planner.Predicate
 
-/-- [rwlog_relational::planner::Factor]
-    Source: 'relational/src/planner.rs', lines 25:0-28:1
-    Visibility: public -/
-structure planner.Factor where
-  predicate : planner.Predicate
-  arguments : alloc.vec.Vec Std.Usize
+/-- [rwlog_relational::join::Frame]
+    Source: 'relational/src/join.rs', lines 65:0-68:1 -/
+structure join.Frame where
+  fiber : Std.Usize
+  next : Std.Usize
 
-/-- [rwlog_relational::planner::Region]
-    Source: 'relational/src/planner.rs', lines 30:0-34:1
-    Visibility: public -/
-structure planner.Region where
-  interface : alloc.vec.Vec Std.Usize
-  factors : alloc.vec.Vec planner.Factor
-  incidence : alloc.vec.Vec (alloc.vec.Vec Std.Usize)
+/-- [rwlog_relational::join::Fiber]
+    Source: 'relational/src/join.rs', lines 42:0-47:1 -/
+structure join.Fiber where
+  prefixes : alloc.vec.Vec Std.Usize
+  driver : Std.Usize
+  scanned : Std.Usize
+  answers : alloc.vec.Vec (Std.Usize × (alloc.vec.Vec Std.Usize))
 
-/-- [rwlog_relational::planner::Work]
-    Source: 'relational/src/planner.rs', lines 72:0-77:1
+/-- [rwlog_relational::join::Join]
+    Source: 'relational/src/join.rs', lines 70:0-79:1
     Visibility: public -/
-structure planner.Work where
+structure join.Join where
+  keys : trie.Trie
+  by_key : index.Radix
+  fibers : alloc.vec.Vec join.Fiber
+  stack : alloc.vec.Vec join.Frame
+  tips : alloc.vec.Vec Std.Usize
+  values : alloc.vec.Vec Std.Usize
+
+/-- [rwlog_relational::demand::Task]
+    Source: 'relational/src/demand.rs', lines 121:0-127:1 -/
+structure demand.Task where
   region : Std.Usize
-  source : Std.Usize
-  first : Std.Usize
-  last : Std.Usize
+  factor : Std.Usize
+  input : demand.Input
+  join : join.Join
+  supported : Bool
 
-/-- [rwlog_relational::planner::Planner]
-    Source: 'relational/src/planner.rs', lines 79:0-83:1
-    Visibility: public -/
-structure planner.Planner (M : Type _) (Q : Type _) where
-  frontier : Q
-  regions_at : M
-  regions : alloc.vec.Vec planner.Region
+/-- [rwlog_relational::demand::State]
+    Source: 'relational/src/demand.rs', lines 131:0-135:1 -/
+@[discriminant isize]
+inductive demand.State where
+| Active : demand.State
+| Sealed : demand.State
+| Unsupported : demand.State
+
+/-- [rwlog_relational::demand::Table]
+    Source: 'relational/src/demand.rs', lines 137:0-140:1 -/
+structure demand.Table where
+  state : demand.State
+  rows : demand.Rows
 
 /-- [rwlog_relational::queue::Slot]
     Source: 'relational/src/queue.rs', lines 9:0-12:1 -/
@@ -111,6 +153,48 @@ structure queue.Queue (T : Type _) where
   last : Option Std.Usize
   free : Option Std.Usize
 
+/-- [rwlog_relational::planner::Factor]
+    Source: 'relational/src/planner.rs', lines 26:0-29:1
+    Visibility: public -/
+structure planner.Factor where
+  predicate : planner.Predicate
+  arguments : alloc.vec.Vec Std.Usize
+
+/-- [rwlog_relational::planner::Region]
+    Source: 'relational/src/planner.rs', lines 31:0-35:1
+    Visibility: public -/
+structure planner.Region where
+  interface : alloc.vec.Vec Std.Usize
+  factors : alloc.vec.Vec planner.Factor
+  incidence : alloc.vec.Vec (alloc.vec.Vec Std.Usize)
+
+/-- [rwlog_relational::planner::Planner]
+    Source: 'relational/src/planner.rs', lines 80:0-84:1
+    Visibility: public -/
+structure planner.Planner (M : Type _) (Q : Type _) where
+  frontier : Q
+  regions_at : M
+  regions : alloc.vec.Vec planner.Region
+
+/-- [rwlog_relational::planner::Work]
+    Source: 'relational/src/planner.rs', lines 73:0-78:1
+    Visibility: public -/
+structure planner.Work where
+  region : Std.Usize
+  source : Std.Usize
+  first : Std.Usize
+  last : Std.Usize
+
+/-- [rwlog_relational::demand::Execution]
+    Source: 'relational/src/demand.rs', lines 142:0-148:1
+    Visibility: public -/
+structure demand.Execution where
+  plan : planner.Planner index.Radix (queue.Queue planner.Work)
+  table_at : index.Radix
+  tables : alloc.vec.Vec demand.Table
+  stack : alloc.vec.Vec (Option demand.Task)
+  height : Std.Usize
+
 /-- Trait declaration: [rwlog_relational::queue::Fifo]
     Source: 'relational/src/queue.rs', lines 3:0-7:1
     Visibility: public -/
@@ -118,5 +202,32 @@ structure queue.Fifo (Self : Type _) (T : Type _) where
   front : Self → Result (Option T)
   take : Self → Result ((Option T) × Self)
   push : Self → T → Result Self
+
+/-- Trait declaration: [rwlog_relational::index::Index]
+    Source: 'relational/src/index.rs', lines 4:0-8:1
+    Visibility: public -/
+structure index.Index (Self : Type _) where
+  get : Self → Std.Usize → Result (Option Std.Usize)
+  insert : Self → Std.Usize → Std.Usize → Result ((Option Std.Usize) ×
+    Self)
+  len : Self → Result Std.Usize
+
+/-- [rwlog_relational::join::JoinStep]
+    Source: 'relational/src/join.rs', lines 81:0-87:1
+    Visibility: public -/
+@[discriminant isize]
+inductive join.JoinStep where
+| Pending : join.JoinStep
+| Probe : join.JoinStep
+| Reuse : join.JoinStep
+| Row : alloc.vec.Vec Std.Usize → join.JoinStep
+| Exhausted : join.JoinStep
+
+/-- Trait declaration: [rwlog_relational::planner::Source]
+    Source: 'relational/src/planner.rs', lines 10:0-12:1
+    Visibility: public -/
+structure planner.Source (Self : Type _) where
+  record : Self → Std.Usize → Result (Option (Std.U8 × Std.Usize ×
+    Std.Usize × Std.Usize × Std.Usize))
 
 end rwlog_relational

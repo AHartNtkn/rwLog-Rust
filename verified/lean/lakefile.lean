@@ -11,6 +11,9 @@ package RwLogVerified where
 lean_lib RwlogCertificate where
   globs := #[.submodules `RwlogCertificate]
 
+lean_lib RwlogDriver where
+  globs := #[.submodules `RwlogDriver]
+
 lean_lib RwlogRelational where
   globs := #[.submodules `RwlogRelational]
 

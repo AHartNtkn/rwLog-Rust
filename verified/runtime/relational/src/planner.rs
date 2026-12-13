@@ -14,6 +14,7 @@ pub trait Source {
 pub enum Predicate {
     Empty,
     Pattern {
+        origin: usize,
         terms: Vec<usize>,
         first_guard: usize,
         end_guard: usize,
@@ -126,20 +127,6 @@ impl<M: Index, Q: Fifo<Work>> Planner<M, Q> {
         self.regions.get(id)
     }
 
-    pub fn advance<S: Source>(&mut self, source: &S, credits: usize) {
-        let mut consumed = 0;
-        while consumed < credits {
-            let Some(position) = self.request() else {
-                return;
-            };
-            let Some(record) = source.record(position) else {
-                return;
-            };
-            self.lower(record);
-            consumed += 1;
-        }
-    }
-
     /// Apply one source instruction to the front of the lowering queue.
     pub fn lower(&mut self, (op, left, right, first_guard, end_guard): Record) {
         let Some(work) = self.frontier.take() else {
@@ -152,6 +139,7 @@ impl<M: Index, Q: Fifo<Work>> Planner<M, Q> {
                 terms.push(left);
                 terms.push(right);
                 Predicate::Pattern {
+                    origin: work.source,
                     terms,
                     first_guard,
                     end_guard,

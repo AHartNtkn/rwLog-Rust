@@ -1,93 +1,151 @@
 import RwLogVerified.RelationalSource
 import RwLogVerified.DirectReference.AdvancePrefix
 
-/-! Charged lowering on the concrete arena radix and FIFO. -/
+/-! Charged lowering and demand service on the checked source. -/
 
 namespace RwLogVerified.RelationalAdvance
 
 open Aeneas Aeneas.Std Result rwlog_certificate rwlog_relational
 open SourceCertificate (returnedBind)
+open RelationalSource (Record admittedReader patternReader)
 
-abbrev State := planner.Planner index.Radix (queue.Queue planner.Work)
+abbrev State := demand.Execution
 abbrev keyIndex := index.Radix.Insts.Rwlog_relationalIndexIndex
 abbrev workQueue := queue.Queue.Insts.Rwlog_relationalQueueFifo planner.Work.Insts.CoreMarkerCopy
 
-/-- A planner trace reads the instruction requested by its concrete
-frontier and performs the extracted lowering on exactly that record. -/
-inductive Run (source : gate.Query) : State → Nat → State → Prop where
-  | stop (state : State) : Run source state 0 state
-  | next {start middle final : State} {position : Usize} {record : RelationalSource.Record}
-      {rest : Nat}
-      (requested : planner.Planner.request keyIndex workQueue start = .ok (some position))
-      (read : source.plan_record position = .ok (some record))
-      (lowered : planner.Planner.lower keyIndex workQueue start record = .ok middle)
-      (remaining : Run source middle rest final) :
-      Run source start (rest + 1) final
+/-- Each charged action lowers the instruction read from the admitted source,
+or performs one actual demand tick with that same source's pattern reader. -/
+inductive Run (source : gate.AdmittedSource) : State → Nat → Nat → Nat → State → Prop where
+  | stop (state : State) : Run source state 0 0 0 state
+  | lower {start final : State} {plan : planner.Planner index.Radix (queue.Queue planner.Work)}
+      {position : Usize} {record : Record} {used probes reuses : Nat}
+      (available : start.available = .ok true)
+      (requested : planner.Planner.request keyIndex workQueue start.plan = .ok (some position))
+      (read : admittedReader.record source position = .ok (some record))
+      (lowered : planner.Planner.lower keyIndex workQueue start.plan record = .ok plan)
+      (remaining : Run source { start with plan } used probes reuses final) :
+      Run source start (used + 1) probes reuses final
+  | tick {start middle final : State} {probe reuse : Bool} {used probes reuses : Nat}
+      (available : start.available = .ok true)
+      (requested : planner.Planner.request keyIndex workQueue start.plan = .ok none)
+      (stepped : start.tick patternReader source = .ok ((probe, reuse), middle))
+      (remaining : Run source middle used probes reuses final) :
+      Run source start (used + 1) (probes + probe.toNat) (reuses + reuse.toNat) final
 
-private theorem loop_trace (source : gate.Query) (credits : Usize) {start final : State}
-    {consumed : Usize} (within : consumed.val ≤ credits.val)
-    (executed : planner.Planner.advance_loop keyIndex workQueue RelationalSource.sourceReader
-      start source credits consumed = .ok final) :
-    ∃ used, Run source start used final ∧ consumed.val + used ≤ credits.val := by
-  generalize ranked : credits.val - consumed.val = rank
-  induction rank using Nat.strong_induction_on generalizing start consumed with
+theorem Run.counters_le {source : gate.AdmittedSource} {start final : State}
+    {used probes reuses : Nat} (trace : Run source start used probes reuses final) :
+    probes ≤ used ∧ reuses ≤ used := by
+  induction trace with
+  | stop => simp
+  | lower _ _ _ _ _ ih => omega
+  | @tick start middle final probe reuse used probes reuses _ _ _ _ ih =>
+    cases probe <;> cases reuse <;> simp at ih ⊢ <;> omega
+
+private theorem increment_value {before after : Usize}
+    (step : (before + 1#usize : Result Usize) = .ok after) : after.val = before.val + 1 := by
+  have measured := UScalar.add_equiv before 1#usize
+  rw [step] at measured
+  simpa using measured.2.1
+
+private theorem counter_value {before after : Usize} {flag : Bool}
+    (step : (if flag then before + 1#usize else ok before) = .ok after) :
+    after.val = before.val + flag.toNat := by
+  cases flag with
+  | false =>
+    have same : before = after := Result.ok_injective step
+    simp [same]
+  | true => simpa using increment_value step
+
+private theorem loop_trace (source : gate.AdmittedSource) (credits : Usize) {start final : State}
+    {spent probes reuses finalProbes finalReuses : Usize} (within : spent.val ≤ credits.val)
+    (executed : demand.Execution.advance_loop admittedReader patternReader start source credits
+      spent probes reuses = .ok (final, finalProbes, finalReuses)) :
+    ∃ used observedProbes observedReuses, Run source start used observedProbes observedReuses final ∧
+      spent.val + used ≤ credits.val ∧ finalProbes.val = probes.val + observedProbes ∧
+      finalReuses.val = reuses.val + observedReuses := by
+  generalize ranked : credits.val - spent.val = rank
+  induction rank using Nat.strong_induction_on generalizing start spent probes reuses with
   | h rank ih =>
-    unfold planner.Planner.advance_loop at executed
+    unfold demand.Execution.advance_loop at executed
     rw [loop.eq_1] at executed
-    obtain ⟨outcome, tick, finish⟩ := returnedBind executed
-    change planner.Planner.advance_loop.body keyIndex workQueue RelationalSource.sourceReader
-      source credits start consumed = .ok outcome at tick
-    unfold planner.Planner.advance_loop.body at tick
-    split at tick
+    obtain ⟨outcome, step, finish⟩ := returnedBind executed
+    change demand.Execution.advance_loop.body admittedReader patternReader source credits
+      start spent probes reuses = .ok outcome at step
+    unfold demand.Execution.advance_loop.body at step
+    split at step
     · rename_i openSlot
-      have openSlotAt : consumed.val < credits.val := by scalar_tac
-      obtain ⟨request, requested, tick⟩ := returnedBind tick
-      cases request with
-      | none =>
-        obtain rfl := (Result.ok_injective tick).symm
+      have openSlotAt : spent.val < credits.val := by scalar_tac
+      obtain ⟨available, readAvailable, step⟩ := returnedBind step
+      cases available with
+      | false =>
+        obtain rfl := (Result.ok_injective step).symm
         cases Result.ok_injective finish
-        exact ⟨0, .stop _, by omega⟩
-      | some position =>
-        obtain ⟨record, read, tick⟩ := returnedBind tick
-        cases record with
+        exact ⟨0, 0, 0, .stop _, by omega, by simp, by simp⟩
+      | true =>
+        obtain ⟨requestedPosition, requested, step⟩ := returnedBind step
+        cases requestedPosition with
         | none =>
-          obtain rfl := (Result.ok_injective tick).symm
-          cases Result.ok_injective finish
-          exact ⟨0, .stop _, by omega⟩
-        | some record =>
-          obtain ⟨middle, lowered, tick⟩ := returnedBind tick
-          obtain ⟨charged, clock, tick⟩ := returnedBind tick
-          obtain rfl := (Result.ok_injective tick).symm
-          have chargedAt := UScalar.add_equiv consumed 1#usize
-          rw [clock] at chargedAt
-          have stepCount : charged.val = consumed.val + 1 := by simpa using chargedAt.2.1
-          change planner.Planner.advance_loop keyIndex workQueue RelationalSource.sourceReader
-            middle source credits charged = .ok final at finish
-          obtain ⟨used, trace, bounds⟩ :=
+          obtain ⟨⟨⟨probe, reuse⟩, middle⟩, stepped, step⟩ := returnedBind step
+          obtain ⟨nextProbes, countedProbes, step⟩ := returnedBind step
+          obtain ⟨nextReuses, countedReuses, step⟩ := returnedBind step
+          obtain ⟨charged, clock, step⟩ := returnedBind step
+          obtain rfl := (Result.ok_injective step).symm
+          have stepCount := increment_value clock
+          have probeCount := counter_value countedProbes
+          have reuseCount := counter_value countedReuses
+          change demand.Execution.advance_loop admittedReader patternReader middle source credits
+            charged nextProbes nextReuses = .ok (final, finalProbes, finalReuses) at finish
+          obtain ⟨used, p, r, trace, bounds, pAt, rAt⟩ :=
             ih (credits.val - charged.val) (by omega) (by omega) finish rfl
-          exact ⟨used + 1, .next requested read lowered trace, by omega⟩
-    · obtain rfl := (Result.ok_injective tick).symm
+          exact ⟨used + 1, p + probe.toNat, r + reuse.toNat,
+            .tick readAvailable requested stepped trace, by omega, by omega, by omega⟩
+        | some position =>
+          obtain ⟨record, read, step⟩ := returnedBind step
+          cases record with
+          | none =>
+            obtain rfl := (Result.ok_injective step).symm
+            cases Result.ok_injective finish
+            exact ⟨0, 0, 0, .stop _, by omega, by simp, by simp⟩
+          | some record =>
+            obtain ⟨plan, lowered, step⟩ := returnedBind step
+            obtain ⟨charged, clock, step⟩ := returnedBind step
+            obtain rfl := (Result.ok_injective step).symm
+            have stepCount := increment_value clock
+            change demand.Execution.advance_loop admittedReader patternReader
+              { start with plan } source credits charged probes reuses = .ok (final, finalProbes, finalReuses) at finish
+            obtain ⟨used, p, r, trace, bounds, pAt, rAt⟩ :=
+              ih (credits.val - charged.val) (by omega) (by omega) finish rfl
+            exact ⟨used + 1, p, r, .lower readAvailable requested read lowered trace, by omega, pAt, rAt⟩
+    · obtain rfl := (Result.ok_injective step).symm
       cases Result.ok_injective finish
-      exact ⟨0, .stop _, by omega⟩
+      exact ⟨0, 0, 0, .stop _, by omega, by simp, by simp⟩
 
-theorem advance_trace (source : gate.Query) (credits : Usize) {start final : State}
-    (executed : planner.Planner.advance keyIndex workQueue RelationalSource.sourceReader
-      start source credits = .ok final) :
-    ∃ used, Run source start used final ∧ used ≤ credits.val := by
-  obtain ⟨used, trace, bounds⟩ := loop_trace source credits (Nat.zero_le _) executed
-  exact ⟨used, trace, by simpa using bounds⟩
+theorem advance_trace (source : gate.AdmittedSource) (credits : Usize) {start final : State}
+    {probes reuses : Usize}
+    (executed : demand.Execution.advance admittedReader patternReader start source credits =
+      .ok ((probes, reuses), final)) :
+    ∃ used, Run source start used probes.val reuses.val final ∧ used ≤ credits.val := by
+  unfold demand.Execution.advance at executed
+  obtain ⟨⟨after, countedProbes, countedReuses⟩, ran, finish⟩ := returnedBind executed
+  cases Result.ok_injective finish
+  obtain ⟨used, p, r, trace, bounds, pAt, rAt⟩ := loop_trace source credits (Nat.zero_le _) ran
+  simp only [show (0#usize).val = 0 by rfl, Nat.zero_add] at bounds pAt rAt
+  exact ⟨used, by simpa only [pAt, rAt] using trace, bounds⟩
 
-/-- The live planner receives the graph slots reported by the actual gate
-call. Its lowering trace fits inside those slots and the caller's budget. -/
-theorem advance_from_grant {gateBefore gateAfter : gate.Query}
+/-- The relational phase uses the protected gate's actual graph grant and
+reads the post-gate source with the same checked automaton. -/
+theorem advance_from_grant {source : gate.AdmittedSource} {gateAfter : gate.Query}
     {work : Usize} {available : Bool} {report : gate.Advance} {start final : State}
-    (granted : gateBefore.advance work available = .ok (report, gateAfter))
-    (planned : planner.Planner.advance keyIndex workQueue RelationalSource.sourceReader
-      start gateAfter report.graph_slots = .ok final) :
-    ∃ used, Run gateAfter start used final ∧
-      used ≤ report.graph_slots.val ∧ report.graph_slots.val ≤ work.val := by
-  obtain ⟨used, trace, within⟩ := advance_trace gateAfter report.graph_slots planned
+    {probes reuses : Usize}
+    (granted : source.protected.advance work available = .ok (report, gateAfter))
+    (planned : demand.Execution.advance admittedReader patternReader start
+      { source with «protected» := gateAfter } report.graph_slots = .ok ((probes, reuses), final)) :
+    ∃ used, Run { source with «protected» := gateAfter } start used probes.val reuses.val final ∧
+      used ≤ report.graph_slots.val ∧ probes.val ≤ report.graph_slots.val ∧
+      reuses.val ≤ report.graph_slots.val ∧ report.graph_slots.val ≤ work.val := by
+  obtain ⟨used, trace, within⟩ := advance_trace _ _ planned
+  obtain ⟨probeBound, reuseBound⟩ := trace.counters_le
   obtain ⟨slots, spent, _⟩ := Gate.advance_portfolio_credits granted
-  exact ⟨used, trace, within, slots.trans spent⟩
+  exact ⟨used, trace, within, probeBound.trans within, reuseBound.trans within, slots.trans spent⟩
 
 end RwLogVerified.RelationalAdvance

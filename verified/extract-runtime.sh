@@ -11,8 +11,8 @@ if [[ "${1:-}" == --check ]]; then
   shift
 fi
 unit="${1:-all}"
-if [[ $# -gt 1 || ( "$unit" != all && "$unit" != gate && "$unit" != relational ) ]]; then
-  echo "usage: $0 [--check] [all|gate|relational]" >&2
+if [[ $# -gt 1 || ( "$unit" != all && "$unit" != gate && "$unit" != relational && "$unit" != driver ) ]]; then
+  echo "usage: $0 [--check] [all|gate|relational|driver]" >&2
   exit 2
 fi
 
@@ -62,7 +62,7 @@ extract() {
 }
 
 # The protected gate owns the checked source, term, and sort types.
-if [[ "$unit" != relational ]]; then
+if [[ "$unit" == all || "$unit" == gate ]]; then
   extract certificate rwlog_certificate RwlogCertificate \
     --include rwlog_term::arena \
     --include rwlog_term::view \
@@ -97,6 +97,11 @@ if [[ "$unit" != relational ]]; then
 fi
 
 # The relational unit only receives numeric records from the gate.
-if [[ "$unit" != gate ]]; then
+if [[ "$unit" == all || "$unit" == relational ]]; then
   extract relational rwlog_relational RwlogRelational --include rwlog_relational
+fi
+
+# This unit links the two verified services without re-extracting either.
+if [[ "$unit" == all || "$unit" == driver ]]; then
+  extract driver rwlog_driver RwlogDriver --include rwlog_driver
 fi

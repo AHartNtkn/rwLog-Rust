@@ -1,0 +1,5 @@
+[package]
+name = "rwlog_driver"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true

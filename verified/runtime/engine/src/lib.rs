@@ -1,4 +1,4 @@
-//! Source queries serviced by the extracted protected cursor.
+//! One checked source for protected service and relational execution.
 
 mod source_tape;
 mod validation;
@@ -12,12 +12,55 @@ pub use validation::{ValidationBudget, ValidationError};
 
 use rwlog_certificate::answer::SpanReadout;
 use rwlog_certificate::gate::{AdmittedSource, Status};
+use rwlog_driver::Cursor;
+use rwlog_relational::demand::Execution;
 
-struct PlanTape<'a>(&'a rwlog_certificate::gate::Query);
+struct PlanTape(AdmittedSource);
 
-impl rwlog_relational::planner::Source for PlanTape<'_> {
+impl rwlog_relational::planner::Source for PlanTape {
     fn record(&self, position: usize) -> Option<rwlog_relational::planner::Record> {
-        self.0.plan_record(position)
+        self.0.protected().plan_record(position)
+    }
+}
+
+impl rwlog_relational::demand::Patterns for PlanTape {
+    fn inhabited(&self, origin: usize) -> Option<bool> {
+        use rwlog_certificate::ground::{seed, Seed};
+        match seed(self.0.scope(), origin) {
+            Seed::Unsupported => None,
+            Seed::Empty => Some(false),
+            Seed::Pair(_, _) => Some(true),
+        }
+    }
+}
+
+impl rwlog_driver::Protected for PlanTape {
+    type Report = rwlog_certificate::gate::Advance;
+
+    fn root(&self) -> usize {
+        self.0.scope().input.root
+    }
+
+    fn advance(&mut self, work: usize, available: bool) -> Self::Report {
+        self.0.protected_mut().advance(work, available)
+    }
+
+    fn slots(report: &Self::Report) -> usize {
+        report.graph_slots
+    }
+}
+
+impl rwlog_driver::Relational<PlanTape> for Execution {
+    fn new(root: usize) -> Self {
+        Execution::new(root)
+    }
+
+    fn available(&self) -> bool {
+        Execution::available(self)
+    }
+
+    fn advance(&mut self, source: &PlanTape, slots: usize) -> (usize, usize) {
+        Execution::advance(self, source, slots)
     }
 }
 
@@ -43,16 +86,19 @@ pub struct Advance {
     pub status: EngineStatus,
     /// Number of service slots consumed by this call.
     pub spent: usize,
-    /// Slots reserved for optimization, including a successful family publication.
+    /// Slots reserved for relational planning and execution.
     pub graph_work: usize,
+    /// Distinct candidate labels tested at variable frontiers in this call.
+    pub join_probes: usize,
+    /// Previously opened separator demands reused in this call.
+    pub separator_reuses: usize,
     /// The answer range published by this call.
     pub emitted: std::ops::Range<u128>,
 }
 
 /// The public source cursor and its stable answer readout.
 pub struct Query {
-    checked: AdmittedSource,
-    planner: rwlog_relational::planner::Planner,
+    cursor: Cursor<PlanTape, Execution>,
     symbols: Vec<String>,
 }
 
@@ -66,10 +112,8 @@ pub fn start(
         let structure = validation::validate_structure(&program, &query)?;
         let (checked, symbols) =
             source_tape::start(&program, &query, structure, validation_budget)?;
-        let planner = rwlog_relational::planner::Planner::new(checked.scope().input.root);
         Ok(Query {
-            checked,
-            planner,
+            cursor: Cursor::start(PlanTape(checked)),
             symbols,
         })
     })();
@@ -88,36 +132,31 @@ fn engine_status(status: Status) -> EngineStatus {
 impl Query {
     /// Advance the query using the requested service budget.
     pub fn advance(&mut self, work: usize) -> Advance {
-        let step = self
-            .checked
-            .protected_mut()
-            .advance(work, self.planner.request().is_some());
-        if step.status == Status::Pending {
-            self.planner
-                .advance(&PlanTape(self.checked.protected()), step.graph_slots);
-        }
+        let (step, join_probes, separator_reuses) = self.cursor.advance(work);
         Advance {
             status: engine_status(step.status),
             spent: step.spent,
             graph_work: step.graph_slots,
+            join_probes,
+            separator_reuses,
             emitted: step.first as u128..step.end as u128,
         }
     }
 
     pub fn status(&self) -> EngineStatus {
-        engine_status(self.checked.protected().status())
+        engine_status(self.cursor.gate.0.protected().status())
     }
 
     /// Borrow the exact answers preserved by the gate.
     pub fn answers(&self) -> AnswerFamily<'_> {
         AnswerFamily {
-            checked: self.checked.protected(),
+            checked: self.cursor.gate.0.protected(),
         }
     }
 
     /// Inspect a term from a published row. Slot numbers are local to the row.
     pub fn node(&self, id: TermId) -> Option<Node> {
-        self.checked.protected().nodes().get(id).copied()
+        self.cursor.gate.0.protected().nodes().get(id).copied()
     }
 
     pub fn symbol(&self, id: SymbolId) -> Option<&str> {
