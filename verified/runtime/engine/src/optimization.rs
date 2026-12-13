@@ -46,7 +46,12 @@ impl Rule {
                 let left = get(left)?;
                 let right = get(right)?;
                 let entries = &optimizer.entries;
-                let key = entries[left.0].keys.right.or(entries[right.0].keys.left)?;
+                let key = entries[left.0].keys.right.or(entries[right.0].keys.left);
+                if key.is_none()
+                    && !(optimizer.span_valued[left.0] && optimizer.span_valued[right.0])
+                {
+                    return None;
+                }
                 Some(FamilyNode::Join { left, right, key })
             }
         }
@@ -85,6 +90,7 @@ pub(crate) struct Optimizer {
     pending: Vec<Work>,
     demands: HashMap<usize, DemandState>,
     entries: Vec<ClaimEntry>,
+    span_valued: Vec<bool>,
     saturation: Option<Saturation>,
     awaiting_table: Option<(usize, TableFallback)>,
     export: Option<Export>,
@@ -96,6 +102,7 @@ impl Optimizer {
             pending: vec![Work::Demand(root)],
             demands: HashMap::new(),
             entries: Vec::new(),
+            span_valued: Vec::new(),
             saturation: None,
             awaiting_table: None,
             export: None,
@@ -343,6 +350,15 @@ impl Optimizer {
             _ => false,
         };
         let id = FamilyId(self.entries.len());
+        let span_valued = match node {
+            FamilyNode::Span(_) | FamilyNode::Pair { .. } => true,
+            FamilyNode::Alias(child) | FamilyNode::Converse(child) => self.span_valued[child.0],
+            FamilyNode::Meet(left, right) | FamilyNode::Join { left, right, .. } => {
+                self.span_valued[left.0] && self.span_valued[right.0]
+            }
+            _ => false,
+        };
+        self.span_valued.push(span_valued);
         self.demands.insert(instruction, DemandState::Ready(id));
         self.entries.push(ClaimEntry {
             instruction,

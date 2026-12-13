@@ -359,6 +359,9 @@ theorem cached_enumerates {scope : ground.Scope} {tape : source.SourceTape} {M :
         rw [RankAt]
         simp [found, cached, node, beforeA, beforeB, different, aCount, total]
     case Join left right middle =>
+      cases middle
+      · exact plan.elim
+      rename_i middle
       obtain ⟨first, second, a, b, foundA, foundB, checkedA, checkedB, fixedA, fixedB, total⟩ := plan
       obtain ⟨beforeA, _, exactA⟩ := operand checkedA
       obtain ⟨beforeB, bCount, exactB⟩ := operand checkedB

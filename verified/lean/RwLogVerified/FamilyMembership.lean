@@ -562,21 +562,34 @@ private theorem step_exact {nodes : Slice Node} {spell : Spelling} {terms : Read
           · simp only [meaning, member]
             conv_rhs => rw [pairs, found]
             simp [node, prior, point, PRel.inv]
-    | Union a b | Meet a b | Join a b _ =>
+    | Union a b | Meet a b =>
       all_goals
         simp only [node] at ran
         obtain ⟨candidate, tested, returned⟩ := returnedBind ran
-        obtain ⟨same, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
-        subst candidate
+        obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
         obtain ⟨leftAt, rightAt, rfl⟩ := combined_at tested
         refine ⟨Nat.le_refl _, cached, ?_, ?_⟩
         · have first := childTyped (child := a) (by simp [node, FamilyCertificate.CircuitChild])
           have second := childTyped (child := b) (by simp [node, FamilyCertificate.CircuitChild])
-          first
-          | exact ⟨⟨ports, first⟩, ⟨ports, second⟩⟩
-          | have exactAt := checked.non_table found (by intro address; simp [node])
-            have middle := FamilyCertificate.join_ground groundAt exactAt found node
-            exact ⟨⟨⟨ports.1, ⟨middle, rfl⟩⟩, first⟩, ⟨⟨⟨middle, rfl⟩, ports.2⟩, second⟩⟩
+          exact ⟨⟨ports, first⟩, ⟨ports, second⟩⟩
+        · simp only [meaning, member, operand]
+          conv_rhs => rw [pairs, found]
+          simp [node, leftAt, rightAt, point, portValue]
+    | Join a b middle =>
+      cases middle with
+      | none => simp [node] at ran
+      | some middle =>
+        simp only [node] at ran
+        obtain ⟨candidate, tested, returned⟩ := returnedBind ran
+        obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
+        obtain ⟨leftAt, rightAt, rfl⟩ := combined_at tested
+        refine ⟨Nat.le_refl _, cached, ?_, ?_⟩
+        · have first := childTyped (child := a) (by simp [node, FamilyCertificate.CircuitChild])
+          have second := childTyped (child := b) (by simp [node, FamilyCertificate.CircuitChild])
+          have exactAt := checked.non_table found (by intro address; simp [node])
+          have groundMiddle := FamilyCertificate.join_ground groundAt exactAt found node
+          exact ⟨⟨⟨ports.1, ⟨groundMiddle, rfl⟩⟩, first⟩,
+            ⟨⟨⟨groundMiddle, rfl⟩, ports.2⟩, second⟩⟩
         · simp only [meaning, member, operand]
           conv_rhs => rw [pairs, found]
           simp [node, leftAt, rightAt, point, portValue]

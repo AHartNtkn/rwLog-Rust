@@ -4048,7 +4048,7 @@ def family.fixed_column
               else ok none
 
 /-- [rwlog_certificate::family::column_keys]:
-    Source: 'certificate/src/family.rs', lines 109:0-191:1
+    Source: 'certificate/src/family.rs', lines 108:0-191:1
     Visibility: public -/
 def family.column_keys
   (input : machine.Input) (entries : Slice family.ClaimEntry)
@@ -4143,14 +4143,17 @@ def family.column_keys
       match o1 with
       | none => ok none
       | some right1 =>
-        let b ← family.same_key left1.keys.right (some key)
-        if b
-        then ok (some { left1.keys with right := right1.keys.right })
-        else
-          let b1 ← family.same_key right1.keys.left (some key)
-          if b1
+        match key with
+        | none => ok (some { left1.keys with right := right1.keys.right })
+        | some _ =>
+          let b ← family.same_key left1.keys.right key
+          if b
           then ok (some { left1.keys with right := right1.keys.right })
-          else ok none
+          else
+            let b1 ← family.same_key right1.keys.left key
+            if b1
+            then ok (some { left1.keys with right := right1.keys.right })
+            else ok none
 
 /-- [rwlog_certificate::family::publication_size]:
     Source: 'certificate/src/family.rs', lines 376:0-381:1 -/
@@ -6119,7 +6122,7 @@ def family_cardinality.operand
     | some size => ok (some (entry, size))
 
 /-- [rwlog_certificate::family_cardinality::size_at]:
-    Source: 'certificate/src/family_cardinality.rs', lines 83:0-156:1 -/
+    Source: 'certificate/src/family_cardinality.rs', lines 83:0-159:1 -/
 def family_cardinality.size_at
   (claim : family.FamilyClaim) (sizes : Slice family_cardinality.Cardinality)
   (node : family.FamilyNode) :
@@ -6215,58 +6218,62 @@ def family_cardinality.size_at
     | none => ok family_cardinality.Cardinality.Unknown
     | some size => ok size
   | family.FamilyNode.Join left right key =>
-    let o ← family_cardinality.operand claim sizes left
-    match o with
+    match key with
     | none => ok family_cardinality.Cardinality.Unknown
-    | some p =>
-      let (left_entry, left_size) := p
-      let o1 ← family_cardinality.operand claim sizes right
-      match o1 with
+    | some key1 =>
+      let o ← family_cardinality.operand claim sizes left
+      match o with
       | none => ok family_cardinality.Cardinality.Unknown
-      | some p1 =>
-        let (right_entry, right_size) := p1
-        let b ← family_cardinality.different left_entry.keys.right (some key)
-        if b
-        then ok (family_cardinality.Cardinality.Finite 0#u128)
-        else
-          let b1 ←
-            family_cardinality.different right_entry.keys.left (some key)
-          if b1
+      | some p =>
+        let (left_entry, left_size) := p
+        let o1 ← family_cardinality.operand claim sizes right
+        match o1 with
+        | none => ok family_cardinality.Cardinality.Unknown
+        | some p1 =>
+          let (right_entry, right_size) := p1
+          let b ← family_cardinality.different left_entry.keys.right key
+          if b
           then ok (family_cardinality.Cardinality.Finite 0#u128)
           else
-            let b2 ←
-              match left_size with
-              | family_cardinality.Cardinality.Finite i =>
-                match i with
-                | 0#uscalar => ok true
-                | _ => ok false
-              | family_cardinality.Cardinality.Infinite => ok false
-              | family_cardinality.Cardinality.Unknown => ok false
-            if b2
+            let b1 ← family_cardinality.different right_entry.keys.left key
+            if b1
             then ok (family_cardinality.Cardinality.Finite 0#u128)
             else
-              let b3 ←
-                match right_size with
+              let b2 ←
+                match left_size with
                 | family_cardinality.Cardinality.Finite i =>
                   match i with
                   | 0#uscalar => ok true
                   | _ => ok false
                 | family_cardinality.Cardinality.Infinite => ok false
                 | family_cardinality.Cardinality.Unknown => ok false
-              if b3
+              if b2
               then ok (family_cardinality.Cardinality.Finite 0#u128)
               else
-                let b4 ← family_cardinality.fixed left_entry.keys.right key
-                if b4
-                then
-                  let b5 ← family_cardinality.fixed right_entry.keys.left key
-                  if b5
-                  then family_cardinality.product left_size right_size
+                let b3 ←
+                  match right_size with
+                  | family_cardinality.Cardinality.Finite i =>
+                    match i with
+                    | 0#uscalar => ok true
+                    | _ => ok false
+                  | family_cardinality.Cardinality.Infinite => ok false
+                  | family_cardinality.Cardinality.Unknown => ok false
+                if b3
+                then ok (family_cardinality.Cardinality.Finite 0#u128)
+                else
+                  let b4 ←
+                    family_cardinality.fixed left_entry.keys.right key1
+                  if b4
+                  then
+                    let b5 ←
+                      family_cardinality.fixed right_entry.keys.left key1
+                    if b5
+                    then family_cardinality.product left_size right_size
+                    else ok family_cardinality.Cardinality.Unknown
                   else ok family_cardinality.Cardinality.Unknown
-                else ok family_cardinality.Cardinality.Unknown
 
 /-- [rwlog_certificate::family_cardinality::{rwlog_certificate::family_cardinality::FamilyCount<'a>}::new]:
-    Source: 'certificate/src/family_cardinality.rs', lines 166:4-175:5 -/
+    Source: 'certificate/src/family_cardinality.rs', lines 169:4-178:5 -/
 def family_cardinality.FamilyCount.new
   (claim : family.FamilyClaim) (root : family.FamilyId) :
   Result (Option family_cardinality.FamilyCount)
@@ -6474,7 +6481,7 @@ def family_rank.pair_at
       ok family_rank.RankRead.Unsupported
 
 /-- [rwlog_certificate::family_cardinality::{rwlog_certificate::family_cardinality::FamilyCount<'a>}::pair_at]:
-    Source: 'certificate/src/family_cardinality.rs', lines 179:4-181:5
+    Source: 'certificate/src/family_cardinality.rs', lines 182:4-184:5
     Visibility: public -/
 def family_cardinality.FamilyCount.pair_at
   (self : family_cardinality.FamilyCount) (index : Std.U128) (work : Std.Usize)
@@ -6485,7 +6492,7 @@ def family_cardinality.FamilyCount.pair_at
   family_rank.pair_at self.claim s self.root index work
 
 /-- [rwlog_certificate::family_cardinality::{rwlog_certificate::family_cardinality::FamilyCount<'a>}::advance]: loop body 0:
-    Source: 'certificate/src/family_cardinality.rs', lines 186:8-191:9
+    Source: 'certificate/src/family_cardinality.rs', lines 189:8-194:9
     Visibility: public -/
 @[rust_loop_body]
 def family_cardinality.FamilyCount.advance_loop.body
@@ -6513,7 +6520,7 @@ def family_cardinality.FamilyCount.advance_loop.body
   else ok (done (fc, fi, v))
 
 /-- [rwlog_certificate::family_cardinality::{rwlog_certificate::family_cardinality::FamilyCount<'a>}::advance]: loop 0:
-    Source: 'certificate/src/family_cardinality.rs', lines 186:8-191:9
+    Source: 'certificate/src/family_cardinality.rs', lines 189:8-194:9
     Visibility: public -/
 @[rust_loop]
 def family_cardinality.FamilyCount.advance_loop
@@ -6528,7 +6535,7 @@ def family_cardinality.FamilyCount.advance_loop
     (fi, v, work)
 
 /-- [rwlog_certificate::family_cardinality::{rwlog_certificate::family_cardinality::FamilyCount<'a>}::advance]:
-    Source: 'certificate/src/family_cardinality.rs', lines 185:4-196:5
+    Source: 'certificate/src/family_cardinality.rs', lines 188:4-199:5
     Visibility: public -/
 def family_cardinality.FamilyCount.advance
   (self : family_cardinality.FamilyCount) (work : Std.Usize) :
@@ -8006,7 +8013,7 @@ def span_match.contains
     | source.Instruction.Call _ => ok (none, fuel)
 
 /-- [rwlog_certificate::family_membership::combine]:
-    Source: 'certificate/src/family_membership.rs', lines 305:0-318:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 306:0-319:1 -/
 def family_membership.combine
   (parent : family_membership.Demand)
   (operands : (family.FamilyId × family.FamilyId))
@@ -8027,7 +8034,7 @@ def family_membership.combine
       ok (some (family_membership.Step.Test first { other, decisive }))
 
 /-- [rwlog_certificate::family_membership::step]:
-    Source: 'certificate/src/family_membership.rs', lines 236:0-303:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 236:0-304:1 -/
 def family_membership.step
   (scope : ground.Scope) (claim : family.FamilyClaim)
   (nodes : Slice rwlog_term.view.Node) (demand : family_membership.Demand)
@@ -8110,14 +8117,17 @@ def family_membership.step
       | none => ok (none, cache, fuel)
       | some next =>
         ok (some (family_membership.Step.Descend next), cache, fuel)
-    | family.FamilyNode.Join a b key =>
-      let o1 ←
-        family_membership.combine demand (a, b) (family_membership.Port.Key
-          key, family_membership.Port.Key key) false
-      ok (o1, cache, fuel)
+    | family.FamilyNode.Join a b o1 =>
+      match o1 with
+      | none => ok (none, cache, fuel)
+      | some key =>
+        let o2 ←
+          family_membership.combine demand (a, b) (family_membership.Port.Key
+            key, family_membership.Port.Key key) false
+        ok (o2, cache, fuel)
 
 /-- [rwlog_certificate::family_membership::follow]: loop body 0:
-    Source: 'certificate/src/family_membership.rs', lines 321:4-327:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 322:4-328:1 -/
 @[rust_loop_body]
 def family_membership.follow_loop.body
   (value : Bool) (stack : rwlog_graph.lowering.Stack family_membership.Branch)
@@ -8135,7 +8145,7 @@ def family_membership.follow_loop.body
     else ok (cont stack1)
 
 /-- [rwlog_certificate::family_membership::follow]: loop 0:
-    Source: 'certificate/src/family_membership.rs', lines 321:4-327:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 322:4-328:1 -/
 @[rust_loop]
 def family_membership.follow_loop
   (stack : rwlog_graph.lowering.Stack family_membership.Branch) (value : Bool)
@@ -8148,7 +8158,7 @@ def family_membership.follow_loop
     stack
 
 /-- [rwlog_certificate::family_membership::follow]:
-    Source: 'certificate/src/family_membership.rs', lines 320:0-327:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 321:0-328:1 -/
 @[reducible]
 def family_membership.follow
   (stack : rwlog_graph.lowering.Stack family_membership.Branch) (value : Bool)
@@ -8159,7 +8169,7 @@ def family_membership.follow
   family_membership.follow_loop stack value
 
 /-- [rwlog_certificate::family_membership::contains]: loop body 0:
-    Source: 'certificate/src/family_membership.rs', lines 348:4-369:5 -/
+    Source: 'certificate/src/family_membership.rs', lines 349:4-370:5 -/
 @[rust_loop_body]
 def family_membership.contains_loop.body
   (i : machine.Input) (a : ground.Automaton) (claim : family.FamilyClaim)
@@ -8194,7 +8204,7 @@ def family_membership.contains_loop.body
         | some child => ok (cont (remaining1, child, stack1, cache1))
 
 /-- [rwlog_certificate::family_membership::contains]: loop 0:
-    Source: 'certificate/src/family_membership.rs', lines 348:4-369:5 -/
+    Source: 'certificate/src/family_membership.rs', lines 349:4-370:5 -/
 @[rust_loop]
 def family_membership.contains_loop
   (i : machine.Input) (a : ground.Automaton) (claim : family.FamilyClaim)
@@ -8210,7 +8220,7 @@ def family_membership.contains_loop
     (fuel, next, stack, cache)
 
 /-- [rwlog_certificate::family_membership::contains]:
-    Source: 'certificate/src/family_membership.rs', lines 329:0-370:1 -/
+    Source: 'certificate/src/family_membership.rs', lines 330:0-371:1 -/
 @[reducible]
 def family_membership.contains
   (scope : ground.Scope) (claim : family.FamilyClaim)

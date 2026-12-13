@@ -67,8 +67,11 @@ def pairs (tape : source.SourceTape) (M : Interp) (spell : Nat → Sym) (decode 
       if child.val < index then pairs tape M spell decode snapshot entries child.val else ∅
     | .Join left right key =>
       if left.val < index ∧ right.val < index then
-        {p | (p.1, decode key.val) ∈ pairs tape M spell decode snapshot entries left.val ∧
-          (decode key.val, p.2) ∈ pairs tape M spell decode snapshot entries right.val}
+        let lhs := pairs tape M spell decode snapshot entries left.val
+        let rhs := pairs tape M spell decode snapshot entries right.val
+        match key with
+        | none => lhs.comp rhs
+        | some key => {p | (p.1, decode key.val) ∈ lhs ∧ (decode key.val, p.2) ∈ rhs}
       else ∅
 termination_by index
 
@@ -162,9 +165,9 @@ private inductive NodeKeys (input : machine.Input) (entries : Slice family.Claim
       NodeKeys input entries (.Converse child) ⟨a.keys.right, a.keys.left⟩
   | forward {child : Usize} {a : family.ClaimEntry} (read : entries.val[child.val]? = some a) :
       NodeKeys input entries (.Alias child) a.keys
-  | join {left right key : Usize} {a b : family.ClaimEntry}
+  | join {left right : Usize} {key : Option Usize} {a b : family.ClaimEntry}
       (l : entries.val[left.val]? = some a) (r : entries.val[right.val]? = some b)
-      (fixed : a.keys.right = some key ∨ b.keys.left = some key) :
+      (fixed : ∀ middle, key = some middle → a.keys.right = some middle ∨ b.keys.left = some middle) :
       NodeKeys input entries (.Join left right key) ⟨a.keys.left, b.keys.right⟩
 
 private theorem keys_accepted {input : machine.Input} {entries : Slice family.ClaimEntry} {node : family.FamilyNode}
@@ -223,15 +226,21 @@ private theorem keys_accepted {input : machine.Input} {entries : Slice family.Cl
       cases r : entries.val[right.val]? with
       | none => simp [family.column_keys, read_slice, l, r] at checked
       | some b =>
-        by_cases bound : a.keys.right = some key
-        · simp [family.column_keys, read_slice, l, r, same_key, bound] at checked
+        cases key with
+        | none =>
+          simp [family.column_keys, read_slice, l, r] at checked
           subst keys
-          exact .join l r (.inl bound)
-        · by_cases second : b.keys.left = some key
-          · simp [family.column_keys, read_slice, l, r, same_key, second] at checked
+          exact .join l r (by simp)
+        | some key =>
+          by_cases bound : a.keys.right = some key
+          · simp [family.column_keys, read_slice, l, r, same_key, bound] at checked
             subst keys
-            exact .join l r (.inr second)
-          · simp [family.column_keys, read_slice, l, r, same_key, bound, second] at checked
+            exact .join l r (fun _ same => .inl (Option.some.inj same ▸ bound))
+          · by_cases second : b.keys.left = some key
+            · simp [family.column_keys, read_slice, l, r, same_key, second] at checked
+              subst keys
+              exact .join l r (fun _ same => .inr (Option.some.inj same ▸ second))
+            · simp [family.column_keys, read_slice, l, r, same_key, bound, second] at checked
 
 private theorem entry_receipts {scope : ground.Scope} {claim : family.FamilyClaim}
     {index : Usize} {entry : family.ClaimEntry}
@@ -480,7 +489,11 @@ private theorem entry_keys {scope : ground.Scope} {tape : source.SourceTape} {S 
     by_cases before : left.val < index ∧ right.val < index
     · simp only [before]
       intro p mem
-      exact ⟨(prior before.1 l _ mem.1).1, (prior before.2 r _ mem.2).2⟩
+      cases key with
+      | none =>
+        obtain ⟨_, first, second⟩ := mem
+        exact ⟨(prior before.1 l _ first).1, (prior before.2 r _ second).2⟩
+      | some key => exact ⟨(prior before.1 l _ mem.1).1, (prior before.2 r _ mem.2).2⟩
     · simp [before, Keyed]
 
 private theorem keyed_join {decode : Nat → GTerm} {key : Usize} {a b : PRel}
@@ -739,10 +752,14 @@ private theorem entry_exact {scope : ground.Scope} {tape : source.SourceTape}
       obtain ⟨r, sameRight⟩ := child rhs rightCheck
       cases metadata with
       | join leftAt rightAt fixed =>
-        have factored := keyed_join (known l leftAt) (known r rightAt) fixed
         simp only [l, r, and_self, ite_true]
-        rw [factored, sameLeft, sameRight]
-        rfl
+        cases key with
+        | none => rw [sameLeft, sameRight]; rfl
+        | some key =>
+          have factored := keyed_join (known l leftAt) (known r rightAt) (fixed key rfl)
+          dsimp only
+          rw [factored, sameLeft, sameRight]
+          rfl
     | _ => simp_all
 
 private def TableChecked (scope : ground.Scope) (claim : family.FamilyClaim) : Prop :=
@@ -951,7 +968,7 @@ private theorem fixed_ground (scope : ground.Scope) (term : Usize) :
   exact flag
 
 private def GroundJoin (scope : ground.Scope) : family.FamilyNode → Prop
-  | .Join _ _ middle => scope.input.term_ground.val[middle.val]? = some true
+  | .Join _ _ middle => GroundKey scope middle
   | _ => True
 
 private theorem common_ground {scope : ground.Scope} {left right : Option Usize}
@@ -1010,15 +1027,16 @@ private theorem stored_ground_keys {tape : source.SourceTape} {scope : ground.Sc
       obtain ⟨leftIn, rightIn⟩ := earlier
       have first := prior leftIn l
       have second := prior rightIn r
-      exact ⟨⟨first.1, second.2⟩, fixed.elim (fun equal => first.2 equal) (fun equal => second.1 equal)⟩
+      exact ⟨⟨first.1, second.2⟩, fun {middle} mt =>
+        (fixed middle mt).elim (fun equal => first.2 equal) (fun equal => second.1 equal)⟩
 
 theorem join_ground {tape : source.SourceTape} {scope : ground.Scope} {S : Sorts}
     {spell : Nat → Sym} {decode : Nat → GTerm} {claim : family.FamilyClaim}
     {id left right middle : Usize} {entry : family.ClaimEntry}
     (groundAt : GroundCertificate.ScopeAt tape scope spell decode S)
     (accepted : CheckedPrefix scope claim .Accepted) (found : claim.entries.val[id.val]? = some entry)
-    (node : entry.node = .Join left right middle) : scope.input.term_ground.val[middle.val]? = some true := by
-  simpa only [node, GroundJoin] using (stored_ground_keys groundAt accepted found).2
+    (node : entry.node = .Join left right (some middle)) : scope.input.term_ground.val[middle.val]? = some true := by
+  exact (node ▸ (stored_ground_keys groundAt accepted found).2) rfl
 
 private theorem extend_entries {scope : ground.Scope} {claim : family.FamilyClaim}
     {index : Usize} {entry : family.ClaimEntry} (prior : EntriesChecked scope claim index.val)
@@ -1234,14 +1252,14 @@ theorem accepted_arena {scope : ground.Scope} {claim : family.FamilyClaim}
   intro i entry inside read
   exact tested inside read
 
-/-- A checked separator expresses the full product of its operand relations. -/
+/-- A checked join expresses relational composition with an optional fixed separator. -/
 theorem checked_join_pairs {scope : ground.Scope} {tape : source.SourceTape}
     {raw : RawProgram} {query : RawExpr} {spell : Nat → Sym} {decode : Nat → GTerm}
     {claim : family.FamilyClaim} (sourceAt : SourceAt raw query tape)
     (groundAt : GroundCertificate.ScopeAt tape scope spell decode (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val)
     (accepted : CheckedPrefix scope claim .Accepted)
-    {id left right key : Usize} {entry : family.ClaimEntry}
+    {id left right : Usize} {key : Option Usize} {entry : family.ClaimEntry}
     (stored : claim.entries.val[id.val]? = some entry) (node : entry.node = .Join left right key)
     (beforeLeft : left.val < id.val) (beforeRight : right.val < id.val) :
     let compiled := pairs tape (sourceProgram raw).sorts.interp spell decode claim.table claim.entries.val
@@ -1260,7 +1278,9 @@ theorem checked_join_pairs {scope : ground.Scope} {tape : source.SourceTape}
     conv_lhs =>
       rw [pairs, stored]
       simp only [node, earlier, ite_true]
-    exact keyed_join lhs rhs fixed
+    cases key with
+    | none => rfl
+    | some key => exact keyed_join lhs rhs (fixed key rfl)
 
 theorem checked_entry_pairs {scope : ground.Scope} {tape : source.SourceTape}
     {raw : RawProgram} {query expr : RawExpr} {spell : Nat → Sym} {decode : Nat → GTerm}

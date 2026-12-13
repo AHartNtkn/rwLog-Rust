@@ -132,6 +132,9 @@ fn size_at(claim: &FamilyClaim, sizes: &[Cardinality], node: FamilyNode) -> Card
             }
         }
         FamilyNode::Join { left, right, key } => {
+            let Some(key) = key else {
+                return Unknown;
+            };
             let Some((left_entry, left_size)) = operand(claim, sizes, left) else {
                 return Unknown;
             };

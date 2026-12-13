@@ -25,7 +25,8 @@ def Plan (claim : family.FamilyClaim) (sizes : Slice Cardinality) (count : U128)
         claim.entries.val[right.val]? = some rightEntry ∧
         FiniteAt sizes left a ∧ FiniteAt sizes right b ∧ count.val = a.val + b.val ∧
         (a.val = 0 ∨ b.val = 0 ∨ family_cardinality.disjoint leftEntry rightEntry = .ok true))
-  | .Join left right middle => ∃ leftEntry rightEntry a b,
+  | .Join _ _ none => False
+  | .Join left right (some middle) => ∃ leftEntry rightEntry a b,
       claim.entries.val[left.val]? = some leftEntry ∧
       claim.entries.val[right.val]? = some rightEntry ∧
       FiniteAt sizes left a ∧ FiniteAt sizes right b ∧
@@ -235,6 +236,9 @@ theorem positive_of_ok {claim : family.FamilyClaim} {sizes : Slice Cardinality}
           | true => exact (zero_impossible positive done).elim
           | false => cases Result.ok_injective done
   case Join left right middle =>
+    cases middle
+    · cases Result.ok_injective ran
+    rename_i middle
     simp only [family_cardinality.size_at] at ran
     obtain ⟨first, second, firstAt, firstSize, secondAt, secondSize, continued⟩ :=
       both_operands (left := left) (right := right) ran

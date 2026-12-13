@@ -536,7 +536,7 @@ inductive family.FamilyNode where
 | Join :
   family.FamilyId →
   family.FamilyId →
-  Std.Usize →
+  Option Std.Usize →
   family.FamilyNode
 
 /-- [rwlog_certificate::family::ClaimEntry]
@@ -735,7 +735,7 @@ inductive family_cardinality.Cardinality where
 | Unknown : family_cardinality.Cardinality
 
 /-- [rwlog_certificate::family_cardinality::FamilyCount]
-    Source: 'certificate/src/family_cardinality.rs', lines 159:0-163:1
+    Source: 'certificate/src/family_cardinality.rs', lines 162:0-166:1
     Visibility: public -/
 structure family_cardinality.FamilyCount where
   claim : family.FamilyClaim

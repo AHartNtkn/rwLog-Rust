@@ -33,7 +33,7 @@ pub enum FamilyNode {
     Join {
         left: FamilyId,
         right: FamilyId,
-        key: usize,
+        key: Option<usize>,
     },
 }
 
@@ -104,8 +104,7 @@ fn fixed_column(ground: &[bool], term: usize) -> Option<usize> {
 }
 
 /// Infer fixed endpoint keys from checked source terms and operand families.
-/// A join uses one key from either side to store two restrictions without
-/// enumerating either input relation.
+/// A join can use a key from either side to restrict both operands.
 pub fn column_keys(input: &Input, entries: &[ClaimEntry], node: FamilyNode) -> Option<ColumnKeys> {
     match node {
         FamilyNode::Empty | FamilyNode::Table(_) => Some(ColumnKeys {
@@ -178,14 +177,15 @@ pub fn column_keys(input: &Input, entries: &[ClaimEntry], node: FamilyNode) -> O
             };
             let left = left.keys;
             let right = right.keys;
-            if same_key(left.right, Some(key)) || same_key(right.left, Some(key)) {
-                Some(ColumnKeys {
-                    left: left.left,
-                    right: right.right,
-                })
-            } else {
-                None
+            if let Some(key) = key {
+                if !same_key(left.right, Some(key)) && !same_key(right.left, Some(key)) {
+                    return None;
+                }
             }
+            Some(ColumnKeys {
+                left: left.left,
+                right: right.right,
+            })
         }
     }
 }

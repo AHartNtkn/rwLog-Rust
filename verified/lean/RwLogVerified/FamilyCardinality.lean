@@ -417,6 +417,9 @@ theorem size_at_exact {scope : ground.Scope} {tape : source.SourceTape} {M : Int
             rw [zero_decided (checkedSizes right second.2 secondSize) checkedR, Set.inter_empty]
           | false => exact unknown_result done
   case Join left right middle =>
+    cases middle
+    · exact unknown_result (by simpa only [family_cardinality.size_at, nodeAt] using ran)
+    rename_i middle
     simp only [family_cardinality.size_at, nodeAt] at ran
     apply two_operands (left := left) (right := right) ran
     intro first second firstAt firstSize secondAt secondSize continued

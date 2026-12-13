@@ -296,8 +296,9 @@ fn step(
         FamilyNode::Join {
             left: a,
             right: b,
-            key,
+            key: Some(key),
         } => return combine(demand, (a, b), (Port::Key(key), Port::Key(key)), false),
+        FamilyNode::Join { key: None, .. } => return None,
     };
     Some(next)
 }

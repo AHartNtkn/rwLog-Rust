@@ -26,7 +26,8 @@ remaining backend capabilities are tracked below.
   early completion. A refused circuit leaves every advance credit available
   to the protected cursor.
 - [x] Share compiled call bodies and compose exact families on a checked
-  single join key, including nested compositions with symbolic operands.
+  single join key. Use scoped unification for span-valued operands with
+  a variable middle term.
 - [x] Run indexed delta joins and deduplicate rows in recursive components and
   multi-key finite compositions over pairs of ground DAG handles. Verify finite
   derivations and closure before publishing tables through the family gate.
@@ -161,8 +162,8 @@ checks a canonical descriptor order, and verifies ground flags against the DAG.
 The live compiler uses an instruction-indexed demand map to identify active
 dependencies and share compiled subexpressions. It composes singleton pairs,
 source spans, and unary recurrence families through union, intersection, converse, calls,
-and composition when either operand fixes the join key. A join retains both
-operand handles and the shared key. The gate checks the instruction and
+and composition. Span-valued joins can compile without a fixed middle key.
+A join retains both operand handles and any fixed key. The gate checks the instruction and
 column evidence at each node before enabling publication and completion.
 `AnswerFamily::contains` takes a ground term arena and a fuel budget.
 It handles composite nodes, reuses the checked index to resolve ground terms,
