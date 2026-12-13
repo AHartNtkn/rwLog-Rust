@@ -1,6 +1,8 @@
 //! Append-only public slots, with one segment for each nonempty publication.
 
-use crate::family::FamilyId;
+/// Stable handle into the public gate's family store.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FamilyId(pub usize);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {

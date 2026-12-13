@@ -94,7 +94,7 @@ pub(crate) fn application_state(automaton: &Automaton, left: usize, right: usize
     }
 }
 
-pub(crate) fn singleton_state(automaton: &Automaton, state: usize) -> bool {
+pub fn singleton_state(automaton: &Automaton, state: usize) -> bool {
     matches!(automaton.singletons.get(state), Some(&true))
 }
 
@@ -259,7 +259,7 @@ fn member(automaton: &Automaton, name: usize, argument: usize) -> Option<bool> {
     column_member(automaton, column, state)
 }
 
-pub(crate) fn knows_symbol(automaton: &Automaton, name: usize) -> bool {
+pub fn knows_symbol(automaton: &Automaton, name: usize) -> bool {
     name < automaton.names.len()
 }
 
@@ -277,43 +277,6 @@ pub(crate) fn column_member(automaton: &Automaton, column: usize, state: usize) 
     match members.get(state) {
         Some(&decision) => Some(decision),
         None => None,
-    }
-}
-
-pub(crate) fn column_size(automaton: &Automaton, column: usize) -> Option<usize> {
-    match automaton.members.get(column) {
-        Some(members) => Some(members.len()),
-        None => None,
-    }
-}
-
-/// Decide a guard independent of its argument when every state agrees.
-pub(crate) fn uniform_member(
-    automaton: &Automaton,
-    column: usize,
-    fuel: &mut usize,
-) -> Option<bool> {
-    let Some(members) = automaton.members.get(column) else {
-        return None;
-    };
-    if *fuel == 0 {
-        return None;
-    }
-    *fuel -= 1;
-    let Some(&answer) = members.get(0) else {
-        return None;
-    };
-    let mut index = 1;
-    let mut uniform = true;
-    while index < members.len() && *fuel > 0 && uniform {
-        *fuel -= 1;
-        uniform = members[index] == answer;
-        index += 1;
-    }
-    if index == members.len() && uniform {
-        Some(answer)
-    } else {
-        None
     }
 }
 

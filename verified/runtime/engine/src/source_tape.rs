@@ -1,9 +1,8 @@
 //! Build and validate the raw tape retained by the protected reference lane.
 
 use crate::validation::{self, ValidationBudget, ValidationError};
-use rwlog_certificate::gate::{CheckedStructure, Query as Protected, SourceClaims};
+use rwlog_certificate::gate::{AdmittedSource, CheckedStructure, Query as Protected, SourceClaims};
 use rwlog_certificate::machine::Input;
-use rwlog_certificate::query::Query;
 use rwlog_certificate::source::{
     Bindings, Instruction, Sort, SortCase, SortDefault, TermRecord, Window, APPLICATION, SYMBOL,
     VARIABLE,
@@ -238,7 +237,7 @@ pub(crate) fn start(
     query: &Expr,
     structure: CheckedStructure<'_>,
     budget: ValidationBudget,
-) -> Result<(Query, Vec<String>), ValidationError> {
+) -> Result<(AdmittedSource, Vec<String>), ValidationError> {
     let mut encoder = Encoder {
         tape: Tape::default(),
         symbols: HashMap::new(),
@@ -320,5 +319,5 @@ pub(crate) fn start(
     .map_err(validation::sort_input_error)?
     .ok_or(ValidationError::SourceCertificateRejected)?;
     let checked = validation::validate_sorts(pending, budget, work)?;
-    Ok((Query::new(checked), symbols))
+    Ok((checked, symbols))
 }

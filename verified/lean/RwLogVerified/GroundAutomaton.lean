@@ -12,7 +12,7 @@ open Aeneas Aeneas.Std Result ControlFlow RwLog rwlog_certificate
 open RwLog.Optimized.TreeAutomata (Automaton)
 open Runtime.Sorts
 open SourceCertificate (RawTerm TermAt rawPattern returnedBind)
-open TableScan (read_vec read_slice row_read)
+open StorageRead (read_vec read_slice row_read)
 
 structure ModelAt (tape : source.SourceTape) (automaton : ground.Automaton)
     (spell : Nat → Sym) (S : Sorts) (stateAt : Usize → GTerm → Prop) : Prop where
@@ -48,16 +48,6 @@ structure ModelAt (tape : source.SourceTape) (automaton : ground.Automaton)
 def AutomatonAt (tape : source.SourceTape) (automaton : ground.Automaton)
     (spell : Nat → Sym) (S : Sorts) : Prop :=
   ∃ stateAt, ModelAt tape automaton spell S stateAt
-
-theorem ModelAt.sort_reduction {tape scope spell key S stateAt}
-    (model : ModelAt tape scope.automaton spell S stateAt)
-    (known : GroundCertificate.ScopeAt tape scope spell key S) :
-    TableScan.SortReductionAt scope spell S.interp := by
-  refine ⟨stateAt, ⟨model.total, model.atom, model.apply, ?_, model.singleton⟩⟩
-  intro code column state term recognized selected actual absent
-  obtain ⟨label, named⟩ := model.known_symbol recognized
-  rw [known.spells code label named, Sorts.sort_mem_interp]
-  exact fun held => Bool.false_ne_true ((model.column named selected actual absent).mpr held)
 
 theorem ModelAt.member {tape : source.SourceTape} {automaton : ground.Automaton}
     {spell : Nat → Sym} {S : Sorts} {stateAt : Usize → GTerm → Prop}

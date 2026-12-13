@@ -9,3 +9,4 @@ rwlog_term = { path = "../term" }
 rwlog_graph = { path = "../graph" }
 rwlog_certificate = { path = "../certificate" }
 rwlog_sorts = { path = "../sorts" }
+rwlog_relational = { path = "../relational" }

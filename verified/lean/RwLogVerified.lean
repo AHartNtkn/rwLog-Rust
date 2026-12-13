@@ -4,13 +4,6 @@ import RwLogVerified.DirectReference.PublicContract
 import RwLogVerified.DirectReference.Readout
 import RwLogVerified.DirectReference.NormalizeRun
 import AxiomAudit
-import RwLogVerified.FamilyContract
-import RwLogVerified.FamilyCount
-import RwLogVerified.FamilyMembership
-import RwLogVerified.FamilyRankRead
-import RwLogVerified.FamilyViews
-import RwLogVerified.FamilySpans
-import RwLogVerified.RecurrenceMembership
 import RwLogVerified.DirectReference.CrossRun
 import RwLogVerified.DirectReference.CrossWork
 import RwLogVerified.DirectReference.GuardCursor
@@ -23,10 +16,15 @@ import RwLogVerified.DirectReference.ReadExecution
 import RwLogVerified.DirectReference.ReadBank
 import RwLogVerified.DirectReference.ReadFamily
 import RwLogVerified.Gate
+import RwLogVerified.GateBudget
 import RwLogVerified.DirectTerm.Termination
 import RwLogVerified.Portfolio
 import RwLogVerified.SortCertificate.SortWellFormedNative
 import RwLogVerified.SourceCertificate
+import RwLogVerified.GroundAutomaton
+import RwLogVerified.Publication
+import RwLogVerified.RelationalAdvance
+import RwLogVerified.RelationalReserve
 
 /-- info: 'RwLogVerified.Runtime.Sorts.SortWellFormedNative.check_prepared_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.SortWellFormedNative.check_prepared_spec
@@ -121,21 +119,6 @@ import RwLogVerified.SourceCertificate
 /-- info: 'RwLogVerified.DirectReference.read_answer_decoded' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.read_answer_decoded
 
-/-- info: 'RwLogVerified.FamilyGate.checked_family_contract' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGate.checked_family_contract
-
-/-- info: 'RwLogVerified.FamilyGate.Run.public_slots' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGate.Run.public_slots
-
-/-- info: 'RwLogVerified.FamilyGate.read_answer_view' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGate.read_answer_view
-
-/-- info: 'RwLogVerified.FamilyCertificate.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyCertificate.check_exact
-
-/-- info: 'RwLogVerified.FamilyCertificate.check_budget' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyCertificate.check_budget
-
 /-- info: 'RwLogVerified.GuardPrefix.window_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GuardPrefix.window_exact
 
@@ -145,98 +128,46 @@ import RwLogVerified.SourceCertificate
 /-- info: 'RwLogVerified.GroundCertificate.guards_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GroundCertificate.guards_correct
 
-/-- info: 'RwLogVerified.FamilyMembership.public_contains_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyMembership.public_contains_exact
-
-/-- info: 'RwLogVerified.FamilyMembership.public_root_contains' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyMembership.public_root_contains
-
-/-- info: 'RwLogVerified.FamilyMembership.public_contains_partial' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyMembership.public_contains_partial
-
-/-- info: 'RwLogVerified.FamilyCount.advance_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyCount.advance_exact
-
-/-- info: 'RwLogVerified.FamilyCount.public_root_start' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyCount.public_root_start
-
-/-- info: 'RwLogVerified.FamilyCount.public_start_partial' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyCount.public_start_partial
-
-/-- info: 'RwLogVerified.FamilyCount.emptiness_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyCount.emptiness_exact
-
-/-- info: 'RwLogVerified.FamilyViews.public_span' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyViews.public_span
-
-/-- info: 'RwLogVerified.FamilyViews.public_table' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyViews.public_table
-
-/-- info: 'RwLogVerified.FamilyViews.public_partial_table' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyViews.public_partial_table
-
-/-- info: 'RwLogVerified.FamilyViews.rows_enumerate' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyViews.rows_enumerate
-
-/-- info: 'RwLogVerified.FamilyViews.rows_span' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyViews.rows_span
-
-/-- info: 'RwLogVerified.FamilyRankMeaning.cached_enumerates' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyRankMeaning.cached_enumerates
-
-/-- info: 'RwLogVerified.FamilyRankRead.pair_at_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyRankRead.pair_at_exact
-
-/-- info: 'RwLogVerified.FamilyRankRead.finite_pair_at' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyRankRead.finite_pair_at
-
-/-- info: 'RwLogVerified.FamilyRankRead.finite_pair_runs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyRankRead.finite_pair_runs
-
-/-- info: 'RwLogVerified.PartialAdmission.check_rows_preserves' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PartialAdmission.check_rows_preserves
-
-/-- info: 'RwLogVerified.FamilyKeys.ground_key_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyKeys.ground_key_exact
-
-/-- info: 'RwLogVerified.FamilyGate.read_family_node' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGate.read_family_node
-
-/-- info: 'RwLogVerified.TableCertificate.exact_pairs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.TableCertificate.exact_pairs
-
-/-- info: 'RwLogVerified.TableScan.checked_lookup' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.TableScan.checked_lookup
-
 /-- info: 'RwLogVerified.GroundCertificate.pair_meaning' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GroundCertificate.pair_meaning
 
 /-- info: 'RwLogVerified.GroundCertificate.empty_meaning' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GroundCertificate.empty_meaning
 
-/-- info: 'RwLogVerified.TableScan.contains_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.TableScan.contains_spec
-
-/-- info: 'RwLogVerified.RecurrenceCertificate.check_exact_pairs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RecurrenceCertificate.check_exact_pairs
-
-/-- info: 'RwLogVerified.RecurrenceMembership.contains_ground' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RecurrenceMembership.contains_ground
-
-/-- info: 'RwLogVerified.FamilyGate.Run.complete_after_reference' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGate.Run.complete_after_reference
-
-/-- info: 'RwLogVerified.FamilyGate.advance_budget' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGate.advance_budget
-
-/-- info: 'RwLogVerified.FamilyGate.Run.protected_service' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGate.Run.protected_service
-
 /-- info: 'RwLogVerified.DirectReference.reference_coverage_through' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.reference_coverage_through
+/-- info: 'RwLogVerified.DirectReference.checked_public_budget_contract' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.checked_public_budget_contract
 
-/-- info: 'RwLogVerified.FamilySpans.checked_compiled_span' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilySpans.checked_compiled_span
+/-- info: 'RwLogVerified.RelationalIndex.get_steps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalIndex.get_steps
 
-/-- info: 'RwLogVerified.SpanGuardMembership.window_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SpanGuardMembership.window_exact
+/-- info: 'RwLogVerified.RelationalIndex.insert_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalIndex.insert_exact
+
+/-- info: 'RwLogVerified.RelationalIndex.insert_steps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalIndex.insert_steps
+
+/-- info: 'RwLogVerified.RelationalQueue.take_first_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalQueue.take_first_spec
+
+/-- info: 'RwLogVerified.RelationalQueue.push_last_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalQueue.push_last_spec
+
+/-- info: 'RwLogVerified.RelationalRegion.lower_seq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalRegion.lower_seq
+
+/-- info: 'RwLogVerified.RelationalRegion.lower_choice' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalRegion.lower_choice
+
+/-- info: 'RwLogVerified.RelationalReserve.reserve_fresh' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalReserve.reserve_fresh
+
+/-- info: 'RwLogVerified.RelationalReserve.new_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalReserve.new_spec
+
+/-- info: 'RwLogVerified.RelationalSource.plan_record_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalSource.plan_record_exact
+
+/-- info: 'RwLogVerified.RelationalAdvance.advance_from_grant' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalAdvance.advance_from_grant

@@ -1,6 +1,6 @@
 import RwLogVerified.GroundIndex
 import RwLogVerified.SortCertificate.SortRegularAutomata
-import RwLogVerified.TableScan
+import RwLogVerified.StorageRead
 
 /-! A decision from the live ground cache agrees with source sort membership. -/
 
@@ -11,7 +11,7 @@ open Runtime.Sorts
 open SortMutualAutomata (Decl Candidate TableOf decoded ColumnFlag admittance_at)
 open SortRegularAutomata (TableChecks CommonColumn)
 open SortDecision (SortsAt symbol decodeDeclaration)
-open TableScan (read_vec)
+open StorageRead (read_vec)
 
 private theorem missing_sort {encoded : Slice Decl} {nm : Option Nat → Sym} {S : Sorts}
     {id : Nat} {label : Sym} {value : GTerm}

@@ -95,33 +95,6 @@ inductive MatchReadyAt (nodes : Slice Node) (names : Nat → Sym) (width : Usize
       (∃ θ rank, RankedMatch nodes names state.state θ rank) →
       MatchReadyAt nodes names width equations state
 
-theorem checked_add_has_room (count extra : Usize) :
-    core.option.Option.is_some (Usize.checked_add count extra) = true ↔
-      count.val + extra.val ≤ Usize.max := by
-  have exactSum := Usize.checked_add_bv_spec count extra
-  cases added : Usize.checked_add count extra with
-  | none =>
-    rw [added] at exactSum
-    change false = true ↔ _
-    exact ⟨by simp, fun bounded => (Nat.not_le_of_gt exactSum bounded).elim⟩
-  | some sum =>
-    rw [added] at exactSum
-    change true = true ↔ _
-    exact ⟨fun _ => exactSum.1, fun _ => rfl⟩
-
-/-- A successful capacity probe bounds exactly the two stacks used by
-the next unifier step. -/
-theorem match_has_room {state : direct.Unifier} (enough : state.has_room = .ok true) :
-    Room state.state := by
-  have pending := checked_add_has_room state.state.pending.len 2#usize
-  have occurs := checked_add_has_room state.state.occurs.len 2#usize
-  simp only [direct.Unifier.has_room, lift, bind_ok] at enough
-  split at enough
-  · rename_i allocated
-    exact ⟨by simpa using pending.mp allocated,
-      by simpa using occurs.mp (Result.ok_injective enough)⟩
-  · cases Result.ok_injective enough
-
 private theorem ranked_unifier_step {nodes : Slice Node} {names : Nat → Sym}
     {width : Usize} {equations : List Equation} {before after : direct.Unifier}
     {status : direct.Status}

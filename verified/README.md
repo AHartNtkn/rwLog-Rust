@@ -2,39 +2,32 @@
 
 The `rwlog` crate in `runtime/engine` accepts an ordered `SourceProgram` and
 an `Expr` with source string names. Call `rwlog::start` with a validation
-budget to validate the whole source and open the query. Query validation can
-reject malformed declarations or report that the budget was insufficient.
+budget to check the whole source and open the query. Startup distinguishes
+invalid source declarations from an exhausted validation budget.
 
-`Query::advance` runs a bounded number of scheduler actions and returns
-the range of newly published answers. Read an answer with
-`query.answers().get(index)`. The borrowed answer view materializes only
-the selected result.
+`Query::advance(work)` services a bounded number of actions and returns the
+newly published answer positions in `Advance::emitted`. The range indexes
+the cumulative sequence returned by `query.answers()`. Read a position with
+`query.answers().get(index)`.
 
-- `Answer::Span` contains ordered columns and residual constraints.
-  Variables are local to the span and existentially quantified together.
-  Inspect term and symbol IDs with `Query::node` and `Query::symbol`.
-- `Answer::Family` names a checked family circuit. Use `query.answers().node(id)`
-  to inspect singleton pairs, unary recurrences, unions, intersections, and
-  converses through the same interface. Calls refer to the compiled family
-  for their body. A join node identifies both operands and the proved shared
-  key, which represents the product of the two restrictions at that key.
-  A table node holds a finite relation over source symbols. Read its pairs by
-  index with `query.answers().ground_pair(id, index)`.
+An `Answer::Span` contains ordered columns and residual constraints. Its
+local variables are existentially quantified together. Inspect term and
+symbol handles with `Query::node` and `Query::symbol`. Reading a span
+materializes its columns and constraints. Different derivations can publish
+the same span.
 
-The extracted gate checks a proposed circuit against the validated source
-during startup. Each link targets the checked family of the required
-subexpression. Recursive ground-symbol demands use indexed delta tabling.
-The checker validates a finite derivation for each retained row and checks
-that the tables are closed under their source rules.
-Positive service emits an accepted circuit with `Complete`.
-Queries outside the compiler's supported fragment and rejected circuits use
-the protected cursor. Protected spans can retain their guards and occur
-through multiple derivations. `Pending`, `Complete`, and runtime failure
-have distinct statuses.
+The protected cursor supplies the published spans and terminal status.
+`Pending` allows further service, `Complete` reports the final relation
+represented by the retained spans, and `Failed` reports a runtime error.
+While the graph planner has work, it uses reserved service slots to lower
+reached source instructions into scoped relational regions. Each region
+keeps its shared variables and exposes its projected interface. Graph
+publication and early completion require verified graph execution.
+The planner and its radix index and FIFO have a separate stock extraction.
+The gate supplies numeric records from the checked source tape.
 
-Run the counting example from the repository root. It displays the
-certified recurrence when the gate accepts it. The numeric argument
-bounds the number of spans printed if evaluation uses the protected cursor.
+Run the counting example from the repository root. The argument bounds
+the number of protected spans printed.
 
 ```sh
 cargo run --locked --manifest-path verified/runtime/Cargo.toml --example count -- 4
@@ -43,25 +36,28 @@ cargo test --locked --manifest-path verified/runtime/Cargo.toml --workspace --al
 
 ## Verification
 
-Lean defines the source semantics and verifies the pinned reference evaluator.
-Stock Charon and Aeneas extract the gate, protected reference and
-certificate checks together so they share the same types. At startup, the
-gate checks source structure and the exact owned tape against the typed
-program and query. It releases the query after checking sort admissibility
-against the ordered declarations from that tape. The typed Rust entry supplies
-a private byte-view adapter whose only operation is `String::as_bytes`. The source
-correctness theorem assumes that this adapter returns the input spelling's
-exact UTF-8 bytes. Stock extraction uses the generic adapter interface.
-The protected cursor computes over the integer tape with dense local
-bindings. The [implementation manifest](../optimization_implementation.md) records
-verified behavior and the remaining public-path proof obligations.
+Lean defines the source semantics and verifies the pinned reference.
+Stock Charon and Aeneas extract the Rust gate, protected cursor and
+startup checks. The gate checks source structure and validates the owned
+integer tape against the typed program and query. It checks sort
+admissibility against the ordered declarations read from that tape before
+releasing the query.
+
+The typed Rust entry uses a private `String::as_bytes` adapter. Source
+correspondence uses the `NameBytesAt` law requiring the exact UTF-8 bytes of
+each original spelling. The protected cursor computes over the checked
+integer tape with dense local bindings. Its Lean contract states the native
+capacity premises and proves source soundness, finite observation,
+reference equivalence and honest completion. The implementation tracker
+records the retained proof boundary and remaining specification requirements.
+[Implementation tracker](../optimization_implementation.md)
 
 ```sh
 cd verified/lean
 lake build --wfail
 ```
 
-With Nix flakes available, run the extraction checks from the repository root.
+With Nix flakes available, run the extraction check from the repository root.
 
 ```sh
 source verified/versions.env
@@ -69,5 +65,5 @@ flake="github:AeneasVerif/aeneas/$AENEAS_COMMIT"
 nix shell "$flake#aeneas" "$flake#charon" -c verified/extract-runtime.sh --check
 ```
 
-The extraction check compares the generated `Types.lean` and `Funs.lean`
-files byte for byte. Omit `--check` to regenerate them.
+The check compares generated `Types.lean` and `Funs.lean` byte for byte.
+Omit `--check` to regenerate them.

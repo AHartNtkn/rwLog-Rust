@@ -1,5 +1,5 @@
 [workspace]
-members = ["term", "graph", "sorts", "engine", "certificate"]
+members = ["term", "graph", "sorts", "engine", "certificate", "relational"]
 resolver = "2"
 
 [workspace.package]

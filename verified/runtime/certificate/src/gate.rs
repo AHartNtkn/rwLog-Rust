@@ -1,11 +1,12 @@
 //! Owns required service and the public answer prefix.
 
 use crate::answer::SpanReadout;
-use crate::ground::{self, Automaton, Declarations};
+use crate::ground::{self, Automaton, Declarations, Scope};
 use crate::machine::{Input, Reference, Row, Step};
 use crate::portfolio::{Lane, Reservation};
 use crate::source::{
-    check_source_with_names, Bindings, NameBytes, Sort, SortCase, SourceTape, Utf8Bytes, Window,
+    check_source_with_names, Bindings, Instruction, NameBytes, Sort, SortCase, SourceTape,
+    Utf8Bytes, Window,
 };
 use crate::source_index;
 use rwlog_graph::source_structure::{self, DefinitionNames, StructureError};
@@ -48,6 +49,23 @@ pub struct PendingStartup {
 pub struct AdmittedSource {
     pub(crate) protected: Query,
     pub(crate) automaton: Automaton,
+}
+
+impl AdmittedSource {
+    pub fn scope(&self) -> Scope<'_> {
+        Scope {
+            input: self.protected.input(),
+            automaton: &self.automaton,
+        }
+    }
+
+    pub fn protected(&self) -> &Query {
+        &self.protected
+    }
+
+    pub fn protected_mut(&mut self) -> &mut Query {
+        &mut self.protected
+    }
 }
 
 pub enum SortStartupError {
@@ -310,6 +328,33 @@ impl Query {
             },
             sorts,
         ))
+    }
+
+    /// Read one lowering record for the relational planner.
+    pub fn plan_record(&self, index: usize) -> Option<(u8, usize, usize, usize, usize)> {
+        let input = self.input();
+        let Some(&instruction) = input.instructions.get(index) else {
+            return None;
+        };
+        let record = match instruction {
+            Instruction::Zero => (0, 0, 0, 0, 0),
+            Instruction::Span {
+                left,
+                right,
+                guards,
+            } => (1, left, right, guards.first, guards.end),
+            Instruction::Or { left, right } => (2, left, right, 0, 0),
+            Instruction::And { left, right } => (3, left, right, 0, 0),
+            Instruction::Seq { left, right } => (4, left, right, 0, 0),
+            Instruction::Conv { body } => (5, body, 0, 0, 0),
+            Instruction::Call { definition } => {
+                let Some(&body) = input.bodies.get(definition) else {
+                    return None;
+                };
+                (6, body, 0, 0, 0)
+            }
+        };
+        Some(record)
     }
 
     /// Service the protected policy and reserve graph work as separate data.

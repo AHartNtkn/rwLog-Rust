@@ -10,8 +10,9 @@ if [[ "${1:-}" == --check ]]; then
   check=1
   shift
 fi
-if [[ $# != 0 ]]; then
-  echo "usage: $0 [--check]" >&2
+unit="${1:-all}"
+if [[ $# -gt 1 || ( "$unit" != all && "$unit" != gate && "$unit" != relational ) ]]; then
+  echo "usage: $0 [--check] [all|gate|relational]" >&2
   exit 2
 fi
 
@@ -60,44 +61,42 @@ extract() {
   fi
 }
 
-# Extract the shared source and term datatypes once with their consumers.
-extract certificate rwlog_certificate RwlogCertificate \
-  --include rwlog_term::arena \
-  --include rwlog_term::view \
-  --include rwlog_term::direct \
-  --include rwlog_graph::source \
-  --include rwlog_graph::source_structure \
-  --include rwlog_graph::lowering \
-  --include rwlog_sorts \
-  --include rwlog_certificate \
-  --start-from rwlog_certificate::gate::Query::start_with_names \
-  --start-from rwlog_certificate::gate::check_structure \
-  --start-from rwlog_certificate::gate::PendingStartup::sorts \
-  --start-from rwlog_certificate::gate::PendingStartup::finish \
-  --start-from rwlog_certificate::gate::Query::advance \
-  --start-from rwlog_certificate::gate::Query::status \
-  --start-from rwlog_certificate::gate::Query::answer \
-  --start-from rwlog_certificate::gate::Query::published_len \
-  --start-from rwlog_certificate::gate::Query::read_answer \
-  --start-from rwlog_certificate::query::Query::new \
-  --start-from rwlog_certificate::query::Query::advance \
-  --start-from rwlog_certificate::query::Query::status \
-  --start-from rwlog_certificate::query::Query::published_len \
-  --start-from rwlog_certificate::query::Query::read_answer \
-  --start-from rwlog_certificate::query::Query::family_node \
-  --start-from rwlog_certificate::query::Query::ground_pair \
-  --start-from rwlog_certificate::query::Query::source_node \
-  --start-from rwlog_certificate::query::Query::nodes \
-  --start-from rwlog_certificate::query::Query::contains \
-  --start-from rwlog_certificate::query::Query::cardinality \
-  --start-from rwlog_certificate::query::Query::materialize \
-  --start-from rwlog_certificate::family_view::GroundRows::len \
-  --start-from rwlog_certificate::family_view::GroundRows::is_empty \
-  --start-from rwlog_certificate::family_view::GroundRows::get \
-  --start-from rwlog_certificate::family_view::GroundRows::span \
-  --start-from rwlog_certificate::family_cardinality::FamilyCount::advance \
-  --start-from rwlog_certificate::family_cardinality::FamilyCount::pair_at \
-  --start-from rwlog_certificate::family_cardinality::Cardinality::is_empty \
-  --start-from rwlog_certificate::gate::Query::nodes \
-  --start-from rwlog_certificate::gate::Query::guards \
-  --start-from rwlog_certificate::source::check_source_with_names
+# The protected gate owns the checked source, term, and sort types.
+if [[ "$unit" != relational ]]; then
+  extract certificate rwlog_certificate RwlogCertificate \
+    --include rwlog_term::arena \
+    --include rwlog_term::view \
+    --include rwlog_term::direct \
+    --include rwlog_graph::source \
+    --include rwlog_graph::source_structure \
+    --include rwlog_graph::lowering \
+    --include rwlog_sorts \
+    --include rwlog_certificate \
+    --start-from rwlog_certificate::gate::Query::start_with_names \
+    --start-from rwlog_certificate::gate::check_structure \
+    --start-from rwlog_certificate::gate::PendingStartup::sorts \
+    --start-from rwlog_certificate::gate::PendingStartup::finish \
+    --start-from rwlog_certificate::gate::Query::advance \
+    --start-from rwlog_certificate::gate::Query::plan_record \
+    --start-from rwlog_certificate::gate::Query::status \
+    --start-from rwlog_certificate::gate::Query::answer \
+    --start-from rwlog_certificate::gate::Query::published_len \
+    --start-from rwlog_certificate::gate::Query::read_answer \
+    --start-from rwlog_certificate::publication::Ledger::new \
+    --start-from rwlog_certificate::publication::Ledger::len \
+    --start-from rwlog_certificate::publication::Ledger::read \
+    --start-from rwlog_certificate::publication::Ledger::record_reference \
+    --start-from rwlog_certificate::publication::Ledger::record_family \
+    --start-from rwlog_certificate::source_index::find \
+    --start-from rwlog_certificate::ground::seed \
+    --start-from rwlog_certificate::ground::singleton_state \
+    --start-from rwlog_certificate::ground::knows_symbol \
+    --start-from rwlog_certificate::gate::Query::nodes \
+    --start-from rwlog_certificate::gate::Query::guards \
+    --start-from rwlog_certificate::source::check_source_with_names
+fi
+
+# The relational unit only receives numeric records from the gate.
+if [[ "$unit" != gate ]]; then
+  extract relational rwlog_relational RwlogRelational --include rwlog_relational
+fi

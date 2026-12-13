@@ -57,7 +57,7 @@ pub(crate) fn check_ground(terms: &[TermRecord], ground: &[bool], symbol_count: 
 }
 
 /// Find an interned descriptor, charging one credit for each index probe.
-pub(crate) fn find(
+pub fn find(
     terms: &[TermRecord],
     order: &[usize],
     key: TermRecord,
@@ -86,7 +86,7 @@ pub(crate) fn find(
     Some(None)
 }
 
-pub(crate) fn node_at(terms: &[TermRecord], handle: usize) -> Option<Node> {
+pub fn node_at(terms: &[TermRecord], handle: usize) -> Option<Node> {
     match terms.get(handle) {
         Some(&(VARIABLE, slot, 0)) => Some(Node::Var(slot)),
         Some(&(SYMBOL, symbol, 0)) => Some(Node::Sym(symbol)),

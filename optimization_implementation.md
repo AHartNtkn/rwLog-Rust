@@ -1,340 +1,171 @@
 # Optimization implementation
 
-The [specification](optimization_specification.md) defines the acceptance
-criteria. The extracted family gate satisfies the reference contract for accepted
-typed sources under the stated capacity bounds. The native adapters and
-remaining backend capabilities are tracked below.
+The [specification](optimization_specification.md) defines the required runtime
+and acceptance criteria. The public runtime retains one checked query entry and
+the protected evaluator. The public scheduler also lowers reached expressions into multi-variable
+regions. The incremental table, join and exact-family paths remain open.
 
-## ACASE01 burn-down
+**Verified** means the whole row has a checked theorem and a production path
+within the specified domain. **Partial** records retained executable evidence
+and a remaining requirement. **Open** means the required production capability
+is missing. Specialized cases require the specified algorithm, parameterized
+source encoding and mixed subdemand execution in §12.
 
-- [x] Use stock pinned Charon and Aeneas with reproducible extraction.
-- [x] Extract the actual gate's startup and service transitions and the
-  protected cursor over the checked integer tape. Protected matching runs
-  directly without runtime proof tapes.
-- [x] Compose native leaves, fusion, and Cartesian traversal into finite
-  protected rounds under the native capacity bounds.
-- [x] Relate checked source structure and sort encoding to the fixed
-  source interpretation, using the sort validator's actual success cases.
-- [x] Extract public span readout and remove the eager native answer copy.
-- [x] Require successful structural and sort checks to release a query.
-  Check the native sort witness against the declarations taken from the
-  accepted source tape. Inventory the remaining native startup adapters.
-- [x] Prove finite and symbolic coverage, honest completion, and preservation
-  of pinned reference termination on the live query path under arbitrary
-  optimizer offers. Coverage holds after twice the protected credit threshold.
-- [x] Check a shared family circuit against source subdemands and gate its
-  early completion. A refused circuit leaves every advance credit available
-  to the protected cursor.
-- [x] Share compiled call bodies and compose exact families on a checked
-  single join key. Use scoped unification for span-valued operands with
-  a variable middle term.
-- [x] Run indexed delta joins and deduplicate rows in recursive components and
-  multi-key finite compositions over pairs of ground DAG handles. Verify finite
-  derivations and closure before publishing tables through the family gate.
-- [x] Evaluate compound ground guards using states computed from the checked
-  tree automaton on the source DAG. Preserve first-match declarations and
-  defaults, and reuse the same states in recursive table validation.
-- [x] Check the spelling of the builtin disequality ID at startup. Decide
-  ground disequalities by comparing the two canonical DAG handles.
-- [x] Validate the canonical source term index and exact ground flags at
-  startup. Accepted ground term handles identify their denotations uniquely.
-- [x] Complete proven empty spans and tables without publishing an answer
-  slot. Use exact empty operands to close conjunctions and compositions,
-  including with recursive or unsupported siblings.
-- [x] Compile span-valued circuit entries in a resumable shared DAG arena.
-  Use the protected binding kernel for composition and intersection, and
-  verify the generated endpoints and residual guards against the source.
-- [x] Keep ground pairs and scoped DAG spans in the same resumable table
-  checker. Verify symbolic sources and recursive delivery through calls,
-  unions, and converse, including borrowed span readout and guarded
-  membership. Converse shares the span's terms and residual guards.
-- [x] Close recursive tables containing symbolic meets and compositions.
-  Replay each required product with the shared unifier, checking the
-  offered row or a refutation before accepting closure.
-- [x] Carry projected symbolic endpoints through sequence demands and
-  recursive calls. Check projection coverage in both join directions and
-  prune constructor conflicts against the projected span.
-- [x] Prune deeper constructor mismatches under ground and projected
-  endpoints. Check a path to an incompatible pair one edge per credit.
-- [x] Prune endpoint demands when a ground subterm fails a required sort
-  or corresponding source and projected subterms have disjoint sorts.
-  Replay the constructor path and scan the checked automaton one edge
-  or state per credit.
-- [x] Propagate sort constraints across both endpoints of a demand when
-  their paths select a shared source subterm. Check both scoped paths
-  before admitting the refutation.
-- [x] Replay a seed with both endpoint restrictions. Compose projected
-  rows and diagonal ground pairs in the same kernel, and close the seed
-  when the combined bindings and guards are unsatisfiable.
-- [ ] Propagate residual constraints through dependencies between
-  distinct subterms.
-- [x] Replay symbolic meet and sequence derivations for partial tables in
-  the same checker used for finite closure. Share the replay arena across
-  facts and use constructor buckets to select symbolic meet candidates.
-- [x] Carry scoped rows through ground-restricted demands. Apply the endpoint
-  restriction to the row relation and use the shared unifier to produce
-  terms absent from the source when composing mixed rows.
-- [x] Prune a symbolic seed under a ground endpoint restriction when its
-  application shape or constructor cannot match the bound term.
-- [x] Refute shared source terms in self-disequality guards, including
-  hidden variables, before scheduling the span as a table seed.
-- [x] Resume demand discovery, indexed delivery and table export across
-  public advances. Resume fact, row, and closure checks over each late offer
-  on the bound source before it can affect publication or completion.
-- [x] Publish accepted derivations from a partial table while the protected
-  cursor and symbolic compiler continue. Preserve earlier public slots when
-  an exact family later settles the query.
-- [x] Publish fresh root rows in multiple certified previews while one table
-  is still saturating. Resume the same queue and fact indices after each
-  preview.
-- [x] Release derivation vectors after exact or partial table admission.
-  Published tables retain the checked rows and demand index.
-- [x] Store and export only reached finite-table demands. Validate their
-  order and resolve closure dependencies by binary search in the checker.
-- [x] Carry ground endpoint restrictions on table demands. Start a sequence
-  from either side and open the other operand for observed middle keys.
-- [x] Share one public advance budget across the native optimizer and the
-  protected reference, with a retained reservation across calls.
-- [x] Check family emptiness summaries during circuit validation so
-  publication and empty-operand checks read one earlier summary.
-- [x] Resume circuit admission under the graph reservation. Each slot checks
-  one circuit entry, and the optimizer receives only its own granted slots.
-- [x] Resume table validation across graph slots, including inside a join
-  bucket and between closure dependencies.
-- [x] Check ground membership through one family operation for finite tables,
-  unary recurrences, first-order spans, and their compositions.
-- [x] Match both endpoints of a symbolic span through one set of scoped
-  bindings. Use the same matcher on generated joins, even when no source
-  term fixes the middle column. Decide unary sort guards on bound source
-  and generated terms using the checked tree automaton.
-- [x] Decide disequality on compound terms after matching symbolic endpoints.
-  Compare borrowed DAG views through the same slot bindings and fuel budget.
-  Reject self-disequality even when its variable is absent from both endpoints.
-- [x] Decide residual unary guards whose checked sort column is constant.
-  Charge each column entry read against the membership budget.
-- [x] Refute conjunctive sort requirements on the same residual argument
-  when no checked automaton state satisfies them together.
-- [x] Drop fused table rows when unification makes both operands of a
-  residual disequality structurally equal. Use the same resumable DAG
-  comparison as row replay and memoize node pairs across different
-  sharing layouts before accepting the omission.
-- [x] Project an explicitly sorted variable through different constructor
-  contexts in a fused row. Use the checked automaton and check one node or
-  guard per credit for each candidate state.
-- [x] Check joint sort constraints over several explicitly sorted variables.
-  Traverse their checked automaton states with a resumable depth-first search
-  and abandon a partial assignment when a guard rules it out.
-- [x] Project a sort guard through an application with one known child state.
-  Check the other child's possible states before extending the assignment.
-- [x] Discover variables inside compound sort guards while traversing the
-  generated term DAG. Include their states in the same resumable joint
-  search when no direct sort guard restricts them.
-- [x] Refute a residual disequality when both operands reach the same checked
-  singleton automaton state. Reuse the joint sort search and its cached states.
-- [x] Replay omitted source leaves through the same resumable guard reducer
-  used for fused rows, including leaves inside recursive demands.
-- [x] Check single residual guards and continue automaton reduction when a
-  join has bound every variable in the guard. Refute an omitted row using its
-  computed ground states, with one arena node or guard per reduction credit.
-- [x] Decide positive membership when the remaining guards are unary sorts
-  on hidden variables. For each variable, find one inhabited automaton state
-  that satisfies all its sort guards while preserving endpoint bindings.
-- [x] Use the same per-slot state choice to evaluate compound sort guards and
-  establish disequality when two operands reach different states.
-- [x] Try alternative combinations of compatible states for hidden slots.
-  Check each candidate against the shared guard evaluator within the caller's
-  membership fuel, and leave unresolved results unknown.
-- [x] Generate startup cardinality witnesses through a dependency worklist.
-  Charge the indexed production traversal and bound coverage search by the
-  ordered pairs that may fail its first candidate.
-- [x] Share sort transition proposals across right states with identical
-  membership columns. Charge active first-match lookups in transition
-  validation and the first coverage attempt.
-- [ ] Solve and project general mixed sort and disequality constraints.
-- [x] Resume cardinality and emptiness observations across budgets on
-  published family circuits. Count distinct pairs when checked column
-  restrictions justify sums or products, and report unknown otherwise.
-- [x] Materialize a checked family descriptor without copying its source
-  terms, span guards, or table rows. Read finite table pairs by index.
-- [x] Enumerate distinct pairs by rank across composite families with
-  certified finite counts. Reuse count offsets and fixed-middle products.
-- [ ] Extend exact family operations to additional symbolic formats and
-  support restriction, projection and ground enumeration when a finite
-  count is unavailable.
+## Required modules
 
-## Executable verification boundary
+| ID | Status | Running implementation and checked evidence | Remaining requirement |
+| --- | --- | --- | --- |
+| M01 | Verified | The extracted protected gate uses a checked typed source tape and fixed sort interpretation. `checked_public_contract` proves denotational equality, finite coverage and exact completed reports for its successful traces under the UTF-8 and capacity premises. [PublicContract](verified/lean/RwLogVerified/DirectReference/PublicContract.lean) | Preserve the reference contract when admitting graph observations. |
+| M02 | Partial | The public source entry issues bounded advances and reads retained scoped spans from the published prefix. The protected gate proves exact readback and relates status to its native steps. [Gate](verified/lean/RwLogVerified/Gate.lean), [Readout](verified/lean/RwLogVerified/DirectReference/Readout.lean) | Add checked exact family observations and combined symbolic progress and final reports for all live policies. |
+| M03 | Partial | The protected evaluator uses a scoped DAG and an extracted resumable finite-term unifier. Its proof connects successful solving to most-general substitutions. [Term kernel](verified/runtime/term/src/direct.rs), [DirectTerm](verified/lean/RwLogVerified/DirectTerm) | Use the scoped kernel throughout the replacement graph and prove the cache, trail, delayed transport and compact matching costs on that path. Cover ACASE03–04 and ACASE25. |
+| M04 | Partial | Reserved graph slots lower reached conjunctions into shared variable scopes, record existential separators, preserve choice and recursive call edges, and map converse by swapping the two visible arguments. The source-scope mathematics is in `Graph.compileWith_holds`. [Relational lowering](verified/runtime/relational/src/planner.rs), [Lowering effects](verified/lean/RwLogVerified/RelationalRegion.lean), [Graph semantics](lean/RwLog/Optimized/Graph.lean) | Prove exact normalization and interface restrictions on the extracted planner. Add alpha-normalized demand keys and checked goal e-class merges, and execute graph-backed answers in ACASE05 and ACASE31. |
+| M09 | Open | The protected span composition proof accounts for one shared existential intermediate. [CrossPair](verified/lean/RwLogVerified/DirectReference/CrossPair.lean) | Implement checked bidirectional restrictions, arbitrary chain splits, multiway elimination, semijoins and separator caches in the replacement graph. Preserve existential witnesses and prove mixed-format join bounds against actual candidate counts. Cover ACASE05–07 and ACASE16. |
+| M08 | Open | The protected unifier can refute impossible finite-term equations in its own scope. [DirectTerm](verified/lean/RwLogVerified/DirectTerm) | Produce premise-complete explanations keyed by scope and snapshot. Generalize and replay them as watched exclusions on active demands, with subsumption, backjumping and restarts that preserve progress. Establish ACASE14–15 and ACASE45 end to end. |
+| M05 | Open | The public observation is a protected scoped span with exact readback. [Readout](verified/lean/RwLogVerified/DirectReference/Readout.lean) | Supply one checked family interface for spans, products, circuits, automata, equality-linked grammars, closure summaries and transducers. Add registry, exact conversions and supported observations across mixed subdemands. Cover ACASE02 and ACASE06–09. |
+| M13 | Partial | The checked source-sort automaton models constructor cases and defaults in the open signature. [GroundAutomaton](verified/lean/RwLogVerified/GroundAutomaton.lean), [SortRegularAutomata](verified/lean/RwLogVerified/SortCertificate/SortRegularAutomata.lean) | Compile recognized source subdemands to exact regular relation and transducer families. Expose direct automata operations and all required F06 evaluations, preimages and equivalence checks with alphabet and domain proofs. Cover ACASE08–09 and ACASE18. |
+| M14 | Open | The protected gate checks source-sort admissibility. [SortDecision](verified/lean/RwLogVerified/SortCertificate/SortDecision.lean) | Implement sparse, dense and circuit operations over certified finite domains or quotients, joint finite inference and compact graph closure. Ship a complete finite SAT/Horn path and verify its model and refutation transfer. Cover ACASE16 and ACASE19. |
+| M15 | Open | The protected cursor unfolds the pinned source rounds and has a finite-observation theorem. [PublicContract](verified/lean/RwLogVerified/DirectReference/PublicContract.lean) | Integrate exact regular and arithmetic accelerators with boundary restrictions and transfer to adjacent demands. Check both inclusions and completion for admitted summaries. Cover ACASE20. |
+| M06 | Partial | The gate checks source-sort declarations and admits their automaton. Protected fusion accounts for residual constraints in the fixed source interpretation. [Gate](verified/lean/RwLogVerified/Gate.lean), [GroundAutomaton](verified/lean/RwLogVerified/GroundAutomaton.lean), [CrossPair](verified/lean/RwLogVerified/DirectReference/CrossPair.lean) | Install checked sort and disequality solving at graph demands. Complete folded and finite internal domains, exact solved-span projection, normalization and exception-aware inclusion with the §5.5 bound. Cover ACASE04, ACASE07 and ACASE24. |
+| M07 | Open | Startup checks the canonical source DAG and ground flags. [SourceIndex](verified/lean/RwLogVerified/SourceIndex.lean) | Propagate shared relational upper and lower summaries using watched monotone updates. Add size, arithmetic and certified dependency reasoning, and prove that the summaries used to close a demand give exact completion. Cover ACASE07–08 and ACASE20. |
+| M10 | Open | Protected rounds have checked finite coverage under their capacity premises. [PublicContract](verified/lean/RwLogVerified/DirectReference/PublicContract.lean) | Implement the replacement demand tables with canonical variant, converse, subsumptive and equivalent keys. Carry answer, upper and support deltas, exact producer replay, derivation budgets and memoized unfolding. Prove nonlinear SCC closure and the exact early and late consumer views. Cover ACASE10–13 and ACASE42–44. |
+| M11 | Partial | The extracted gate services a protected cursor and accounts for reservations of available graph slots. `checked_public_budget_contract` bounds required reference service across arbitrary available graph slots. [Gate](verified/lean/RwLogVerified/Gate.lean), [Portfolio](verified/lean/RwLogVerified/Portfolio.lean) | Put all required work on one resumable obligation graph with validated snapshot continuations. Prove bounded physical actions, fairness for persistent graph obligations, direction-symmetric service and supported policy portfolios. Credit bounds also need actual index, replay and export costs. Cover ACASE10–12, ACASE15 and ACASE46–48. |
+| M12 | Open | Startup validates the indexed source tape against typed syntax and resolves checked calls. [SourceCertificate](verified/lean/RwLogVerified/SourceCertificate.lean) | Produce executable residual definitions for all F11 transformations, including certified saturation, unfold/fold, polyvariance, tupling and deforestation. Establish bounded online specialization and verified migration or replay of active dependents. Cover ACASE17–18, ACASE34–35 and ACASE50. |
+| M16 | Open | The protected matcher preserves scoped variable identity. [DirectTerm](verified/lean/RwLogVerified/DirectTerm) | Implement a shared program choice across examples, reuse keyed by relevant environment observations, packed provenance of every accepted syntax witness, and refinement when examples arrive. Prove and run ACASE21–23 and ACASE32. |
+| M17 | Open | The protected cursor keeps its suspended state across advances. [Protected machine](verified/runtime/certificate/src/machine.rs) | Reclaim and compact live table, delta and task state using explicit dependency lifetimes. Verify recoverable late reads, reconstruction, backpressure and peak live storage under ACASE26. |
+| M18 | Partial | The serial Rust path uses native arrays for term DAGs and protected scope state. The extracted protected gate has a source refinement proof and documented boundary. [Term kernel](verified/runtime/term/src/direct.rs), [PublicContract](verified/lean/RwLogVerified/DirectReference/PublicContract.lean) | Implement and verify the worker ownership, publication and completion protocol for parallel execution. Integrate compact bitset and batched kernels and prove interleaving, capacity and overflow discipline across the actual boundary. Cover ACASE27 and ACASE33. |
+| M19 | Open | The accepted source tape belongs to its running protected query. [Gate](verified/runtime/certificate/src/gate.rs) | Persist checked artifacts using equality-checked semantic identities. Implement snapshot revisions, transitive invalidation and incremental changes including deletion of cyclic support. Cover ACASE22, ACASE28–29 and ACASE36. |
+| M20 | Partial | Pinned stock extraction checks protected startup, service and readout against the source denotation. The public proof accounts for the byte-view law and explicit capacity bounds. The Lean audit checks exported theorems. [PublicContract](verified/lean/RwLogVerified/DirectReference/PublicContract.lean), [Axiom audit](verified/lean/RwLogVerified.lean) | Extend these contracts and the audit to all integrated capabilities. Derive §11.1 operation and saturation bounds from physical indexes, scheduler, storage and certificate costs. Close the remaining manifest-wide obligations in ACASE01, ACASE33 and ACASE49. |
+| M21 | Open | Canonical DAG nodes share identical subterms in the checked source tape. [SourceCertificate](verified/lean/RwLogVerified/SourceCertificate.lean) | Add the linear straight-line context representation with direct compressed equality, navigation and unary residual matching. Prove costs in grammar size and separate output forcing. Cover ACASE25. |
+| M22 | Open | Startup validates the integer tape and sort facts available to future graph analysis. [Gate](verified/lean/RwLogVerified/Gate.lean) | Infer and consume certificates for functionality, relevance and conditional independence in active graph plans. Implement observation-algebra specialization, combined propagators and update equations with checked semantics. Cover ACASE23 and ACASE34–36. |
 
-The stock extraction shares source, term and sort types between the gate,
-the protected evaluator and the claim checkers in `RwlogCertificate`.
-Stock extraction emits no external function templates. Typed startup uses
-the native `Utf8Bytes` adapter. `NameBytesAt` records its only law,
-returning the original spelling's exact UTF-8 bytes. The protected cursor
-operates directly on the checked integer tape.
+## Required fragments
 
-`SourceCertificate.check_source_sound` relates the typed query, relation
-definitions and ordered sort declarations to the accepted tape. It covers
-shadowed sort declarations. The gate's `start_source` proof ties the accepted
-tape to the initialized cursor. `startup_checked_well_formed` connects the
-extracted structural check, pending startup and release. The pending state
-owns the encoded declarations and checks any submitted witness against them
-before releasing the query. The admitted source retains the automaton and
-membership columns from that accepted witness. `advance_publication` relates the public
-prefix to actual protected step results. `advance_executes_native_run` lifts a
-finite native prefix and its completion to the protected-only gate.
-`DirectReference` proves finite readback through the actual guard cursor and
-finite normalization, observation and restart of pinned rounds. The Cartesian
-cursor preserves ordered coverage using the exact per-pair fusion result.
-`finish_protected_prefix` proves the ordered sequence through a requested
-depth or earlier pinned completion on actual extracted steps.
-`checked_public_contract` relates successful extracted startup to all
-successful protected-only service traces.
-Its progress assumptions concern native arena, stack, depth and publication
-capacity. `checked_family_contract` extends these results to the live
-`query::Query` shell. It covers offers at every advance and uses the same
-fixed interpretation for spans and family circuits.
-`advance_budget` bounds the reserved graph slots and total charged slots
-by the caller's budget. `FamilyCertificate.check_preserves` carries the
-validated source prefix across circuit admission calls.
-`Run.complete_after_reference` proves that any
-successful sequence of advances that spends twice the reference plan's
-credits reaches completion, with earlier completion allowed by a checked
-family.
-`FamilyCertificate.check_exact` proves that circuit composition preserves
-the denotations of the checked source subdemands and that a family published
-without an answer slot is empty. `TableCertificate.exact_pairs`
-establishes recursive table exactness from the actual closure checker. It
-uses the least fixed point for the upper inclusion and ordered derivations
-for the lower inclusion. `GroundCertificate` ties the atomic guard decisions
-to the trusted interpretation used by both checkers. `TableScan.checked_lookup`
-proves that an accepted sparse table resolves exactly the stored demand keys.
-`read_answer_decoded` checks the selected span's columns and guards. The
-family readout exposes the circuit chosen by the gate without copying its nodes.
-`public_contains_exact` relates definitive decisions on source-typed circuit
-entries to their checked denotation. `public_root_contains` derives that typing
-from the public trace and relates membership to the original query.
-`FamilyCount.advance_exact` relates the resumable counts to the distinct
-ground pairs denoted by each circuit and bounds work by the requested budget.
-`FamilyViews.public_span` ties borrowed span endpoints and ordered guards
-to the typed source. `FamilyViews.rows_enumerate` relates indexed table reads
-to the table's exact relation.
-`FamilyRankMeaning.cached_enumerates` proves that finite ranks enumerate
-the family's distinct pairs. `FamilyRankRead.pair_at_exact` relates the
-two native endpoint traversals to those ranks.
+| ID | Status | Running implementation and checked evidence | Remaining requirement |
+| --- | --- | --- | --- |
+| F01 | Partial | The extracted finite-term unifier has scope, termination and most-general-solution evidence. The checked source-sort automaton and protected residual guard readback preserve source interpretation. [DirectTerm](verified/lean/RwLogVerified/DirectTerm), [GroundAutomaton](verified/lean/RwLogVerified/GroundAutomaton.lean), [Readout](verified/lean/RwLogVerified/DirectReference/Readout.lean) | Integrate exact solved-span restriction and projection, normalized disequality, sort inclusion and exception-aware inclusion under §5.5. Establish compact operation costs and the single-exception-path bound. |
+| F02 | Open | The protected evaluator emits scoped spans. [Gate](verified/runtime/certificate/src/gate.rs) | Implement exact operations over indexed sparse, dense bitset and certified circuit formats with stated finite-domain or quotient evidence. Add cyclic multiway joins, a complete finite SAT/Horn solver, and ordered finite-slice enumeration with a checked frontier or total membership. |
+| F03 | Partial | The checked sort automaton interprets source constructors, ordered cases and residual open-signature cases. [SortRegularAutomata](verified/lean/RwLogVerified/SortCertificate/SortRegularAutomata.lean), [GroundAutomaton](verified/lean/RwLogVerified/GroundAutomaton.lean) | Expose regular answer families, exact source encoding, direct Boolean and constructor operations, inverse restrictions, and aligned word-tuple composition and projection. Automatically compile recursive language families and refute the required infinite disjoint case using the automata path. |
+| F04 | Open | Protected spans retain repeated variable identity and residual guards. [CrossPair](verified/lean/RwLogVerified/DirectReference/CrossPair.lean) | Deliver a common equality-linked constructor/choice grammar backend with exact restriction, union, quantified projection, membership, emptiness and fair enumeration. Prove compact mixed operation paths with F01–F03, including shared versus independent variable and joint-example families. |
+| F05 | Open | The protected evaluator has least-fixed-point denotation and exact completion under the stated public contract. [PublicContract](verified/lean/RwLogVerified/DirectReference/PublicContract.lean) | Implement finite-demand semi-naive tables with finite-universe or finite-height evidence. Check per-consumer deltas, supports and SCC closure for seeded and unseeded recursion, and invalidate cycle-only support after seed deletion. |
+| F06 | Open | The typed source supports ordinary relational composition. [SourceCertificate](verified/lean/RwLogVerified/SourceCertificate.lean) | Integrate all three specified transducer classes with exact source recognition and domain validation. Implement direct evaluation, pipelines, regular preimages and the class-specific equivalence algorithms. Exercise nontrivial source families for each through mixed subdemands. |
+| F07 | Open | The protected lane interprets terms according to the checked source. [PublicContract](verified/lean/RwLogVerified/DirectReference/PublicContract.lean) | Implement checked numeral decoding and Presburger satisfiability, conjunction, projection and implication. Cover constant increments and boundary restrictions, symbolic congruence conflicts and propagation into neighboring joins with arithmetic costs. |
+| F08 | Open | The source DAG shares identical subterms and the term kernel works over scoped handles. [Term arena](verified/runtime/term/src/arena.rs), [DirectTerm views](verified/lean/RwLogVerified/DirectTerm/Views.lean) | Implement linear straight-line context grammars and direct grammar-size equality and navigation. Verify exponential-depth unary prefix and residual operations and separately account for output expansion. |
+| F09 | Open | Protected scopes distinguish a shared variable from independent variables. [DirectTerm](verified/lean/RwLogVerified/DirectTerm) | Implement joint example specialization with one program variable, reusable complete observation keys, packed all-syntax provenance, refinement and enumeration. Verify the finite candidate and total evaluation conditions, and preserve general symbolic progress. |
+| F10 | Open | The protected unifier rejects inconsistent equations in its current scope. [DirectTerm](verified/lean/RwLogVerified/DirectTerm) | Produce explanations with exact premises and snapshot identities, generalize partial-assignment exclusions, watch and subsume clauses, and prove active replay, backjump and restart behavior. Demonstrate invalidation when a required premise is withdrawn. |
+| F11 | Open | The source gate checks tape correspondence and resolution for the original definitions. [SourceCertificate](verified/lean/RwLogVerified/SourceCertificate.lean) | Implement every named transformation with executable residual definitions, exact scope and equivalence, conservative introductions, bounded specialization and dependent migration or replay. Supply a nontrivial parameterized production family per transformation. |
+| F12 | Open | The source gate checks call resolution in one accepted source. [SourceCertificate](verified/lean/RwLogVerified/SourceCertificate.lean) | Attach semantic dependency certificates and use them to simplify queries, select separators and generate propagators. Implement immutable revision identities and verified recomputation or decremental maintenance for edits, including seed deletion from cycles. |
 
-`lean/RwLog/Trusted/` defines the source denotation.
-`lean/RwLog/Optimized/Epoch{Reference,Trace,Laws,Symbolic}.lean` contains the
-pinned reference and its fixed-interpretation bridge. The Lean verification
-build audits the exposed theorems.
+## Live runtime and verification boundary
 
-## Live runtime inventory
+The native `rwlog::start` facade proposes an integer tape for the ordered
+typed source. The extracted gate checks structural well-formedness, tape
+correspondence, canonical term ordering and ground flags. Pending startup
+owns the sort declarations read from that tape. It releases the query after
+the Rust sort-witness checker accepts those declarations, or after the gate
+determines that the declaration list is empty.
 
-`rwlog::start` checks the typed source and the ordered sort declarations.
-The native source encoder interns terms by constructor and child handles.
-The extracted source check validates the resulting shared DAG against the input,
-checks a canonical descriptor order, and verifies ground flags against the DAG.
-`Query::advance` runs the extracted gate with the protected lane enabled.
-The live compiler uses an instruction-indexed demand map to identify active
-dependencies and share compiled subexpressions. It composes singleton pairs,
-source spans, and unary recurrence families through union, intersection, converse, calls,
-and composition. Span-valued joins can compile without a fixed middle key.
-A join retains both operand handles and any fixed key. The gate checks the instruction and
-column evidence at each node before enabling publication and completion.
-`AnswerFamily::contains` takes a ground term arena and a fuel budget.
-It handles composite nodes, reuses the checked index to resolve ground terms,
-and searches finite tables by canonical handle. The gate retains the checked
-sort automaton, evaluates each ground source DAG node once, and indexes the
-source guard decisions at startup. A false compound ground guard can certify
-an empty span with variable endpoints. Ground DAG endpoints with accepted
-guards supply singleton pairs.
-Startup verifies the optional builtin `!=` ID against the original UTF-8
-spelling. The guard cache decides ground disequality on canonical handles.
-For symbolic spans, the checker matches both endpoints against borrowed DAG
-views. Repeated variables must agree structurally. The same automaton decides
-unary guards once their arguments are bound. Disequality reuses the binding
-index and structural head comparison without substituting into new terms.
-Exhausted fuel or a guard without a decision leaves membership undecided.
-`AnswerFamily::cardinality` starts an observation with one circuit entry
-per credit. It shares child counts, distinguishes infinite results, and only
-adds counts for disjoint union operands. Counts for unsupported spans and
-overlapping finite operands can remain unknown.
-`AnswerFamily::materialize` returns a borrowed view of one circuit
-descriptor. Span-valued circuit entries can borrow endpoints and guards
-from a checked dynamic arena. Each compiler tick uses a graph credit, and
-composition can construct terms absent from the source DAG. The
-`checked_compiled_span` theorem relates the borrowed result to its source
-subexpression. Checked tables use sorted source handles for ground rows and
-borrow scoped row descriptors from an arena for symbolic rows.
-Once the count is finite, `FamilyCount::pair_at` reads a rank under a work
-budget. It uses child counts to select union branches and to split ranks
-across fixed-middle products. Converse exchanges endpoint reads. A
-successful read returns ground source handles without allocating rows.
-`AnswerFamily::ground_pair` returns source handles for singletons and tables.
-`AnswerFamily::source_node` reads their nodes from the checked source DAG.
-When a conjunction or composition has a checked empty operand, the circuit
-uses that operand as the certificate for an empty result. The optimizer can
-skip the sibling demand.
-For recursive ground-term demands and finite joins with multiple separator
-keys, the native table scheduler processes new facts against consumer indexes
-and shares rows across demanded components. Both native tables and certificate
-entries scale with the number of reached demands. The native producer exports
-entries ordered by instruction and both endpoint restrictions. The gate
-checks that order and the closure of each observed middle-key demand.
-The scheduler can start a sequence from the right when that endpoint is
-bound or a finite seed is available there. A public-path
-Rust regression checks that padding the program with 1,024 unused definitions
-leaves the optimizer's charged graph work unchanged. The gate allocates slots
-from one budget and retains the next reserved turn across calls. The native
-optimizer resumes only with granted graph slots. The extracted checker uses
-those reservations to resume admission of a pending offer. A table-check step
-handles one fact, row, or closure obligation and can pause inside a matching
-join bucket. A step can include binary probes. A span guard window takes one
-indexed lookup regardless of its length.
-While a root table is still saturating, the producer pauses to export a
-preview with fresh rows and their supporting fact prefix. It offers the first
-preview at 128 facts and requires at least twice the prior fact frontier for
-another. Export copies one fact or visits one row per credit. When the
-table cannot close, the final partial contains the fresh rows since the last
-preview. Partial approval stops at the checked row checkpoint and establishes
-source soundness from the supporting facts. The checker reproduces symbolic
-meet and composition with the same scoped unifier used by the protected
-lane. It checks the result against the offered DAG and drops its replay arena
-and the supporting facts after admission. Exact table admission checks
-products in the reached demands and discards the product witnesses with
-the facts. The producer indexes both endpoints by constructor and probes
-the smaller candidate group during a meet. Native snapshots pack reachable
-canonical terms and guard windows while retaining span addresses. A
-nonclosing table can offer a preview and let the circuit compiler try the
-same query. The table remains available if that attempt cannot finish.
-A sequence demand can restrict its inner operand to the projection of a
-scoped row. The checked projection retains the row's variable scope and
-guards. Constructor conflicts can close a branch at its source span.
-The native producer compares each reached pair of DAG nodes at most once per
-probe. Exact offers store the path to a constructor clash in a shared
-buffer. The checker follows the path from the selected demand endpoint
-and releases the witnesses after admission.
-Sort refutations retain guard offsets. The checker resolves their sorts
-on the demanded endpoints and verifies disjointness in the checked tree
-automaton.
-Join direction still favors ground restrictions and known finite seeds.
-The public ledger records protected ranges and each family in service order.
-Public answer positions use `u128`. Reference rows and family IDs retain
-their existing native address type. When no graph work remains, the
-protected reference can use the full budget.
+The protected cursor executes the pinned reference rounds over the checked
+integer tape with dense local bindings. Its work includes scoped term
+matching, residual guard readback and traversal of the pinned expression.
+The gate publishes each emitted span and derives completion from the
+protected cursor's native terminal result. The public answer range indexes
+this retained sequence. Multiple derivations can yield repeated spans.
 
-| Crate under `verified/runtime/` | Unextracted code reachable from public startup or service |
+The gate reserves graph service credits while the relational planner has
+pending lowering work. Each such credit can lower one reached source
+instruction. Conjunction and composition map into a region with a single
+shared variable scope. Each composition allocates one private middle slot.
+Choices keep their alternative regions and calls reuse the region reserved
+for their checked definition. The planner indexes factors by variable
+incidence. [Relational lowering](verified/runtime/relational/src/planner.rs)
+
+The extracted planner uses an arena radix index for reached source
+positions and an arena queue with a free list for its frontier. The
+relational extraction owns these types and reads fixed-width numeric
+records from the gate, which owns the source, terms, and sort automaton.
+The radix proof counts concrete lookup and insertion loop steps, bounded
+by the key width. The queue proof gives exact FIFO appends and pops and
+proves when a push reuses an existing slot. The budget proof bounds the
+concrete lowering trace by the graph slots granted by the gate. [Radix](verified/lean/RwLogVerified/RelationalIndex.lean), [FIFO](verified/lean/RwLogVerified/RelationalQueue.lean), [Graph budget](verified/lean/RwLogVerified/RelationalAdvance.lean)
+Publication and completion currently come from the protected cursor.
+The required graph solvers must refine the checked source directly on
+their extracted implementations.
+
+| Retained path | Checked evidence |
 | --- | --- |
-| `engine` | `lib.rs` translates gate status and forwards readout. `optimization.rs` proposes family circuits for demanded instructions. `table.rs` opens restricted demands, deduplicates rows in ordered tables, and resumes delta delivery, replay, and certificate export. `source_tape.rs` interns spelling, proposes the integer tape, and releases the boxed source iteratively. `validation.rs` translates structural errors and proposes a sort witness using the pending startup's numeric declarations. |
-| `certificate` | `source.rs` supplies the private UTF-8 adapter. The native table producer uses standard-library ordering for demand keys and reads the restricted seed's fusion tag in `table.rs` to keep readback writes contiguous. The extracted checker validates key order and closure independently. |
-| `graph` | `source.rs` defines the typed interface. The structural checker and its stack operations are extracted through the live gate. |
-| `sorts` | `tree_cardinality_synth.rs` proposes cardinality witnesses. Native setup calls helpers in `sort_mutual_automata.rs`, `sort_regular_automata.rs`, `tree_automata.rs` and `tree_cardinality.rs` outside the extracted checker roots. |
+| Typed startup and fixed source interpretation | `SourceCertificate.check_source_sound` and `Gate.startup_checked_well_formed` connect structure, the integer tape and admitted ordered sorts. [SourceCertificate](verified/lean/RwLogVerified/SourceCertificate.lean), [Gate](verified/lean/RwLogVerified/Gate.lean) |
+| Native sort model | The source-sort witness checker validates native proposals. The exact open-signature model includes the default constructor behavior. [SortWellFormedNative](verified/lean/RwLogVerified/SortCertificate/SortWellFormedNative.lean), [GroundAutomaton](verified/lean/RwLogVerified/GroundAutomaton.lean) |
+| Protected execution and readback | `Gate.advance_publication` relates the returned range to native step emissions. `checked_public_contract` gives equality with the pinned reference, pointwise and derivation-indexed coverage, honest completion and preservation of pinned termination for successful protected traces under its stated premises. [Gate](verified/lean/RwLogVerified/Gate.lean), [PublicContract](verified/lean/RwLogVerified/DirectReference/PublicContract.lean) |
+| Protected reservation and extraction | `Portfolio.reference_reservation` bounds reserved reference service. Stock pinned Charon and Aeneas generate Lean for the executable gate, cursor, term operations and sort checks. `checked_public_budget_contract` transports ACASE01 to every trace measured in total spent slots. The Lean audit states their axioms. [Portfolio](verified/lean/RwLogVerified/Portfolio.lean), [extraction script](verified/extract-runtime.sh), [axiom audit](verified/lean/RwLogVerified.lean) |
 
-The live native trait implementations are `DefinitionNames` for
-`SourceNames`, `ValidationMap` for `HashMap`, and `ConstructorSet` for
-`BTreeSet` in `engine/src/validation.rs`.
-`certificate/src/source.rs` implements the private `NameBytes` adapter
-in `Utf8Bytes` with `String::as_bytes` and no ownership conversion.
-The native facade also performs symbol lookup and error conversion.
+The native code reachable from the public entry points has these roles.
 
-The protected cursor publishes raw constrained rows, including repeated
-derivations. Symbolic constraint reduction, deduplication and early
-completion for additional families remain open.
+| Native code | Runtime boundary |
+| --- | --- |
+| [engine/src/lib.rs](verified/runtime/engine/src/lib.rs) | Owns the relational planner and strings, calls the extracted gate and adapts its answer indices and statuses. |
+| [engine/src/source_tape.rs](verified/runtime/engine/src/source_tape.rs) | Proposes the integer tape, symbol and term indexes, and sort declaration records. Startup checks the proposal against the typed source. |
+| [engine/src/validation.rs](verified/runtime/engine/src/validation.rs) | Implements `DefinitionNames` through the native name set and generates the untrusted sort witness. Extracted startup checks the witness against the accepted declarations. |
+| `PlanTape` in [engine/src/lib.rs](verified/runtime/engine/src/lib.rs) | Forwards numeric source record reads to the extracted gate for the extracted planner. The graph budget loop and its default containers are in the relational unit. |
+| [certificate/src/source.rs](verified/runtime/certificate/src/source.rs) | Implements `Utf8Bytes` with `String::as_bytes`. The `NameBytesAt` law requires the exact UTF-8 bytes of each original source name. |
+| [certificate/src/gate.rs](verified/runtime/certificate/src/gate.rs) | Native entry adapter `Query::start` calls the extracted generic startup with `Utf8Bytes`. Accessors borrow the admitted tape and the protected gate. |
+
+The public contract states arena, stack, depth and publication capacity
+premises. Exact graph normalization, concrete algorithm termination and work bounds,
+checked family publication, and combined completion remain open.
+
+## Acceptance cases
+
+These rows track [§12 of the specification](optimization_specification.md#12-acceptance-cases).
+
+| Case | Status | Checked evidence and remaining work |
+| --- | --- | --- |
+| ACASE01 | Verified | `DirectReference.checked_public_contract` proves equality, pointwise and derivation-indexed coverage, honest completion and preservation of pinned reference termination for the extracted protected path under the UTF-8 and capacity premises. `checked_public_budget_contract` gives the same guarantees over actual spent slots under arbitrary graph availability. A new publication path must preserve this contract. |
+| ACASE02 | Partial | The protected gate has exact scoped span readback and an honest empty completion contract. Deliver the infinite-sort identity as a usable exact family and run the identity and zero production cases. |
+| ACASE03 | Partial | `DirectReference.span_scope_denotation` proves exact transport through dense renaming. Protected fusion uses separate operand scopes. Show one-sided rename and independent template instantiation on the public graph path. |
+| ACASE04 | Partial | The extracted protected unifier checks variable consistency and cycles in finite terms. Run the required repeated-variable workload through the replacement graph and show it closes via that contradiction. |
+| ACASE05 | Partial | The region lowering keeps the intermediate shared by all three factors when the source query is embedded under converse and union. The protected composition proof preserves that witness. The replacement graph still needs checked join execution and its own empty result. |
+| ACASE06 | Open | Implement the independent Boolean product family, direct factor restriction and the linear bound on work and retained records before a singleton. |
+| ACASE07 | Open | Use the replacement exact family and constraint paths to distinguish the diagonal from the square and check their different survivors under disequality. |
+| ACASE08 | Open | Compile parity languages and execute empty intersection by their two-state automata product on the production graph. The checked sort automaton supplies a different operation. |
+| ACASE09 | Open | Add the equality-linked grammar representation and exact restriction and projection for shared and independent word instantiations. |
+| ACASE10 | Open | Service restricted constructor-clash and singleton consumers independently while an unrestricted infinite producer continues. |
+| ACASE11 | Open | Implement and verify finite-key SCC completion for mutually dependent unseeded demands. |
+| ACASE12 | Partial | The protected point and symbolic coverage theorem applies to the constructor-chain source program. Show continuing recursive obligations on the replacement graph and exercise the parameterized public workload. |
+| ACASE13 | Open | Implement producer-specific replay and show a late restricted subscriber receives exactly the applicable prior and future deltas. |
+| ACASE14 | Open | Produce and reuse the exclusion justified by the constructor clash alone, including a demand that lacks its necessary premise. |
+| ACASE15 | Open | Implement checkpointed learning, sound retained lemmas, and fair service across restarts. |
+| ACASE16 | Open | Execute triangle and path workloads through checked multiway restriction, exact separator projection and reuse keyed by the separator assignment. |
+| ACASE17 | Open | Implement certified bidirectional map fusion with the intermediate-list elimination and work evidence. |
+| ACASE18 | Open | Recognize the word transformation and execute verified regular-output restriction and exact transducer preimage within a surrounding plan. |
+| ACASE19 | Open | Add the checked finite Boolean solver, parity instances, and finite-domain evidence that leaves unrestricted outside terms available. |
+| ACASE20 | Open | Recognize and admit a symbolic arithmetic or regular closure summary with both directions of equality to the least fixed point. |
+| ACASE21 | Open | Add synthesis grammar families and demonstrate that equal evaluation preserves both program syntax witnesses. |
+| ACASE22 | Open | Add checked example-signature refinement that distinguishes agreement at one argument from agreement at a larger set of arguments. |
+| ACASE23 | Open | Add context-sensitive synthesis reuse with extended argument and environment signatures or a proved congruence. |
+| ACASE24 | Open | Implement exception-aware inclusion across the specified child languages and prove the exact result and the single-exception-path bound. |
+| ACASE25 | Open | Add compressed linear context grammars and direct equality, navigation and unary prefix matching with separate compressed costs. |
+| ACASE26 | Open | Add reclamation with paused-consumer retention or reconstruction guarantees and prove preservation of progress and exact answers. |
+| ACASE27 | Open | Add worker messages, in-flight accounting, global completion, and fair-interleaving refinement. |
+| ACASE28 | Open | Add source revisions and exact deletion of facts whose only surviving support is a recursive cycle. |
+| ACASE29 | Open | Add dependency-qualified persisted artifacts and selective invalidation or re-proving across definition changes. |
+| ACASE30 | Partial | The checked source-sort model covers unmentioned symbols with its default transition. Supply finite-backend dispatch on an unseen symbol and preserve unrestricted answers. |
+| ACASE31 | Partial | The protected denotation contract applies to both endpoints of a source converse. Verify and run converse through the replacement production paths for the preceding cases. |
+| ACASE32 | Open | Execute one synthesis workload combining specialization, grammars, examples, propagation, learning, multiway tables, delayed enumeration, parallel service, and persistent reuse. |
+| ACASE33 | Partial | The retained gate and protected evaluator share a pinned stock extraction with the checked source and sort path. The audit covers `checked_public_contract` and its declared boundary. Extend it to every integrated replacement capability and its native support. |
+| ACASE34 | Open | Compile a source-proved parity summary, shape and size constraints into a checked propagator and account for the repeated deductions it eliminates. |
+| ACASE35 | Open | Add certified functionality and totality rewrites, checked goal merging, and answer-preserving migration of an open consumer. |
+| ACASE36 | Open | Add exact versioned incrementality for additions and deletions, prove dependency-qualified retention, and preserve old answer identities across revisions. |
+| ACASE37 | Open | Provide a checked finite-sublevel enumerator and total membership or a complete frontier certificate. Verify rank order, ties and complete extraction. |
+| ACASE38 | Open | Compile forbidden subterms to exact regular avoidance, wake it under substitution, and prove default coverage for unseen symbols. |
+| ACASE39 | Open | Add independent transition products and prove reachability retains all Boolean endpoints under action-order normalization. |
+| ACASE40 | Open | Add checked source encodings and exact finite set and map operations, including right-biased union and preservation of noncanonical syntax. |
+| ACASE41 | Open | Implement finite source-derived Horn saturation with exact closure and consequence checks, lower-stratum decisions, subsumption and removal and equivalence evidence. |
+| ACASE42 | Open | The public budget meters service. Add source derivation grades and exact incremental budget raises, decreases and allocation-aware join reuse. |
+| ACASE43 | Open | Add memoized depth-indexed unfolding, depth and version accounting, safe early rejection and exact unrestricted early completion on the required nonlinear recursion. |
+| ACASE44 | Open | Implement producer-specific replay across suspend, migrate and resume, and account for relevant reads, empty probes, duplicates and subsumption. |
+| ACASE45 | Open | Replay checked closure refutations under proved weakening, with bounded re-evaluation and source-budget-aware exclusions. |
+| ACASE46 | Partial | `Portfolio.reference_reservation` proves the protected reservation for the two-slot policy. Add distinct configurable policies, cooperative checked work reuse, countable dyadic and adaptive reservation evidence, and nested production integration. |
+| ACASE47 | Open | Register exact finite snapshots from two growing streams and resume their joins while the unrestricted producers continue, with proof of premise retention or reconstruction. |
+| ACASE48 | Open | Couple converse schedules, canonical demands, adaptive choices and charged work and storage. Exercise the internal selective restriction, self-converse case and parallel coupling. |
+| ACASE49 | Open | Prove the generic finite-saturation bound from actual candidate and prefix counts, failed probes, uniqueness, replay and SCC accounting with version, budget and subsumption changes. |
+| ACASE50 | Open | Implement certified untouched-parameter projection and checked compiled recursion for closed finite expansion and denesting or sliding, with the stated rejection cases. |

@@ -1,6 +1,4 @@
-use rwlog::{
-    start, EngineStatus, Expr, FamilyNode, Node, Query, SourceProgram, SourceTerm, Span, TermId,
-};
+use rwlog::{start, EngineStatus, Expr, Node, Query, SourceProgram, SourceTerm, Span, TermId};
 
 fn span(l: SourceTerm, r: SourceTerm) -> Expr {
     Expr::Span(Span { l, r, c: vec![] })
@@ -50,41 +48,17 @@ fn main() {
             if remaining == 0 {
                 break;
             }
-            match answers.get(row).expect("published answer") {
-                rwlog::Answer::Span(row) => {
-                    let [(0, left), (1, right)] = row.columns.as_slice() else {
-                        panic!("expected a pair of numerals");
-                    };
-                    let read = |term| query.node(term);
-                    println!(
-                        "{} -> {}",
-                        numeral(&query, read, *left),
-                        numeral(&query, read, *right)
-                    );
-                    remaining -= 1;
-                }
-                rwlog::Answer::Family(root) => match answers.node(root) {
-                    Some(FamilyNode::Table(_)) => {
-                        let pairs = (0..).map_while(|row| answers.ground_pair(root, row));
-                        let read = |term| answers.source_node(term);
-                        for (left, right) in pairs.take(remaining) {
-                            println!(
-                                "{} -> {}",
-                                numeral(&query, read, left),
-                                numeral(&query, read, right)
-                            );
-                            remaining -= 1;
-                        }
-                    }
-                    Some(FamilyNode::Recurrence(summary, _)) => {
-                        let zero = query.symbol(summary.zero).expect("zero symbol");
-                        let successor = query.symbol(summary.successor).expect("successor symbol");
-                        println!("{zero} -> {successor}^n({zero}) for n >= 0");
-                        return;
-                    }
-                    _ => panic!("expected numeral rows or a recurrence"),
-                },
-            }
+            let rwlog::Answer::Span(row) = answers.get(row).expect("published answer");
+            let [(0, left), (1, right)] = row.columns.as_slice() else {
+                panic!("expected a pair of numerals");
+            };
+            let read = |term| query.node(term);
+            println!(
+                "{} -> {}",
+                numeral(&query, read, *left),
+                numeral(&query, read, *right)
+            );
+            remaining -= 1;
         }
         match advance.status {
             EngineStatus::Pending => (),

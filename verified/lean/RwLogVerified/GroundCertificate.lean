@@ -1,15 +1,14 @@
-import RwLogVerified.RecurrenceCertificate
-import RwLogVerified.TableScan
+import RwLogVerified.DirectReference.ReadScope
 import RwLogVerified.SourceIndex
 import RwLogVerified.GuardPrefix
 
-/-! Exact interpretation of the ground guard decisions used by family and table certificates. -/
+/-! Exact interpretation of the ground guard decisions used at the solver boundary. -/
 
 namespace RwLogVerified.GroundCertificate
 
 open Aeneas Aeneas.Std Result ControlFlow RwLog rwlog_certificate
 open SourceCertificate (RawTerm RawSpan RawExpr TermRecord ExprAt TermAt returnedBind sourceRel sourceSpan rawPattern)
-open TableScan (read_vec row_read)
+open StorageRead (read_vec row_read)
 
 structure ScopeAt (tape : source.SourceTape) (scope : ground.Scope)
     (spell : Nat → Sym) (key : Nat → GTerm) (S : Sorts) : Prop where
@@ -31,11 +30,17 @@ structure ScopeAt (tape : source.SourceTape) (scope : ground.Scope)
     ground.member scope.automaton sortId argument = .ok (some answer) →
     ∀ σ : Nat → GTerm, answer = true ↔ S.Mem label ((rawPattern term).bind σ)
 
-theorem ScopeAt.disequality {tape scope spell key S} (known : ScopeAt tape scope spell key S) :
-    TableScan.DisequalityAt scope spell S.interp := by
-  intro code builtin term
-  rw [known.spells code neSym (known.disequality_name code builtin)]
-  simp [Sorts.interp, Sorts.Holds]
+theorem symbol_at {tape : source.SourceTape} {position code : Usize} {term : RawTerm}
+    (typed : TermAt tape.symbols tape.terms position term)
+    (read : tape.terms.val[position.val]? = some (1#u8, code, 0#usize)) :
+    ∃ spelling, term = .Sym spelling ∧ tape.symbols.val[code.val]? = some spelling := by
+  cases typed <;> simp_all
+
+theorem application_at {tape : source.SourceTape} {position head tail : Usize} {term : RawTerm}
+    (typed : TermAt tape.symbols tape.terms position term)
+    (read : tape.terms.val[position.val]? = some (2#u8, head, tail)) :
+    ∃ f a, term = .App f a ∧ TermAt tape.symbols tape.terms head f ∧ TermAt tape.symbols tape.terms tail a := by
+  cases typed <;> simp_all
 
 theorem symbol_read {input : machine.Input} {position id : Usize}
     (checked : ground.symbol input position = .ok (some id)) :
@@ -128,9 +133,9 @@ theorem disequality_arguments_exact {tape : source.SourceTape} {scope : ground.S
     ∃ left, term = .App (.Sym neSym) left ∧ TermAt tape.symbols tape.terms lhs left ∧ rhs = right := by
   obtain ⟨code, operator, declared, found, selected, exactRight⟩ := disequality_lookup ran
   obtain ⟨_, left, rfl, functionAt, leftAt⟩ :=
-    RecurrenceCertificate.application_at typed (sourceAt.terms.symm ▸ found)
+    application_at typed (sourceAt.terms.symm ▸ found)
   obtain ⟨label, rfl, named⟩ :=
-    RecurrenceCertificate.symbol_at functionAt (sourceAt.terms.symm ▸ symbol_read selected)
+    symbol_at functionAt (sourceAt.terms.symm ▸ symbol_read selected)
   have same : label = neSym := Option.some.inj (named.symm.trans (sourceAt.disequality_name code declared))
   exact ⟨left, by rw [same], leftAt, exactRight⟩
 
@@ -207,12 +212,12 @@ private theorem guard_correct {tape : source.SourceTape} {scope : ground.Scope} 
       | _ => ok none) = .ok (some out) at run
     split at run
     · obtain ⟨one, first, next⟩ := returnedBind run
-      obtain ⟨lhs, rhs, rfl, leftAt, rightAt⟩ := RecurrenceCertificate.application_at typed
+      obtain ⟨lhs, rhs, rfl, leftAt, rightAt⟩ := application_at typed
         (sourceAt.terms.symm ▸ read)
       cases one with
       | none => exact disequality_exact sourceAt leftAt rightAt next σ
       | some sortId =>
-        obtain ⟨label, rfl, spelledLabel⟩ := RecurrenceCertificate.symbol_at leftAt
+        obtain ⟨label, rfl, spelledLabel⟩ := symbol_at leftAt
           (sourceAt.terms.symm ▸ symbol_read first)
         simpa [rawPattern, Term.bind, Sorts.interp, Sorts.Holds] using
           sourceAt.member spelledLabel rightAt next σ

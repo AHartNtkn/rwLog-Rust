@@ -1,4 +1,5 @@
-import RwLogVerified.TableScan
+import RwLogVerified.SourceCertificate
+import RwLogVerified.StorageRead
 
 /-! The native guard index records the most recent false and unresolved
 guard in every prefix, using a one-based offset for each read. -/
@@ -7,7 +8,7 @@ namespace RwLogVerified.GuardPrefix
 
 open Aeneas Aeneas.Std Result ControlFlow rwlog_certificate
 open SourceCertificate (returnedBind)
-open TableScan (read_vec row_read)
+open StorageRead (read_vec row_read)
 open alloc.vec (Vec)
 
 def DecisionAt (scope : ground.Scope) (i : Nat) (verdict : Option Bool) : Prop :=

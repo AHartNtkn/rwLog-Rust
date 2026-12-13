@@ -10,7 +10,7 @@ open SourceCertificate (returnedBind)
 /-- A slot observation uses a natural number for the native reference row index. -/
 inductive Observed where
   | reference : Nat → Observed
-  | family : family.FamilyId → Observed
+  | family : publication.FamilyId → Observed
 
 def observe : publication.Slot → Observed
   | .Reference row => .reference row.val
@@ -384,7 +384,7 @@ theorem record_reference_of_ok {ledger after : publication.Ledger} {slots : List
 
 /-- Compact family publication appends one slot for its identity. -/
 theorem record_family_of_ok {ledger after : publication.Ledger} {slots : List Observed}
-    {id : family.FamilyId} (checked : At ledger slots)
+    {id : publication.FamilyId} (checked : At ledger slots)
     (executed : ledger.record_family id = .ok (some (), after)) :
     At after (slots ++ [.family id]) := by
   apply append_of_ok checked (size := 1#u128) (origin := .Family id) (suffix := [.family id])
@@ -427,7 +427,7 @@ theorem record_reference_declined {ledger after : publication.Ledger} {first sto
     (executed : ledger.record_reference first stop = .ok (none, after)) : after = ledger :=
   (reference_declined executed).1
 
-theorem record_family_declined {ledger after : publication.Ledger} {id : family.FamilyId}
+theorem record_family_declined {ledger after : publication.Ledger} {id : publication.FamilyId}
     (executed : ledger.record_family id = .ok (none, after)) : after = ledger :=
   (append_declined executed).1
 
@@ -448,7 +448,7 @@ theorem record_reference_observed {ledger after : publication.Ledger} {slots : L
 
 /-- An observed native call with a representable total must have appended its family. -/
 theorem record_family_observed {ledger after : publication.Ledger} {slots : List Observed}
-    {id : family.FamilyId} {result : Option Unit} (checked : At ledger slots)
+    {id : publication.FamilyId} {result : Option Unit} (checked : At ledger slots)
     (total : ledger.length.val + 1 ≤ U128.max)
     (executed : ledger.record_family id = .ok (result, after)) :
     result = some () ∧ At after (slots ++ [.family id]) := by
@@ -494,7 +494,7 @@ theorem record_reference_succeeds (ledger : publication.Ledger) (first stop : Us
       step with UScalar.cast_inBounds_spec .U128 distance (usize_widens distance) as ⟨size, width⟩
       exact append_succeeds _ _ _ (by simpa only [width, difference] using total) room
 
-theorem record_family_succeeds (ledger : publication.Ledger) (id : family.FamilyId)
+theorem record_family_succeeds (ledger : publication.Ledger) (id : publication.FamilyId)
     (total : ledger.length.val + 1 ≤ U128.max)
     (room : ledger.segments.val.length < Usize.max) :
     ledger.record_family id ⦃ output _ => output = some () ⦄ :=

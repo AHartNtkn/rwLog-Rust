@@ -28,20 +28,6 @@ pub struct Row {
     pub end_guard: usize,
 }
 
-impl Row {
-    pub(crate) fn oriented(self, reverse: bool) -> Self {
-        if reverse {
-            Self {
-                left: self.right,
-                right: self.left,
-                ..self
-            }
-        } else {
-            self
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Pending,
