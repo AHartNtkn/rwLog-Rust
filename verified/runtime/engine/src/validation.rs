@@ -16,7 +16,7 @@ use rwlog_sorts::{
     sort_regular_automata::{self, DefaultColumn},
     sort_wellformed,
     tree_automata::{self, SymbolRow, TableError},
-    tree_cardinality::{self, Production},
+    tree_cardinality::{self, Grade, Production, StateWitness},
     tree_cardinality_synth,
 };
 
@@ -617,18 +617,68 @@ fn charge_sort_check<M>(
         .checked_mul(width)
         .ok_or(ValidationError::SortBudgetExceeded)?;
     // The checked transition loops can look up a source sort name for each
-    // declaration and case. Cardinality synthesis scans the pairs for each
-    // state in each sweep. Reserve these passes before invoking the checkers.
+    // declaration and case. Reserve these passes before invoking the checkers.
     work.product(&[2, pairs, sort_count, sort_count])?;
     work.product(&[2, pairs, source.case_count, sort_count])?;
     work.product(&[2, width, source.case_count])?;
     work.product(&[2, width, source.exclusion_count])?;
     work.product(&[2, width, sort_count])?;
-    work.product(&[sweeps, width, pairs])?;
-    work.product(&[sweeps, width, source.roots.len()])?;
-    work.product(&[triples, sort_count, sort_count])?;
+    // Index each pair once, process each indexed child occurrence once, and
+    // reserve the native and extracted cardinality checks.
+    work.product(&[8, pairs])?;
+    work.product(&[5, source.roots.len()])?;
+    work.product(&[8, width])?;
     work.spend(width)?;
     Ok((sweeps, triples))
+}
+
+fn charge_sort_cover(
+    columns: &[DeclarationColumn],
+    witnesses: &[StateWitness],
+    pairs: usize,
+    triples: usize,
+    work: &mut Work,
+) -> Result<(), ValidationError> {
+    let width = witnesses.len();
+    let sorts = columns.len();
+    work.spend(pairs)?;
+    let first_is_infinite = witnesses
+        .first()
+        .is_some_and(|row| matches!(row.grade, Grade::Infinite));
+    let visits = if first_is_infinite {
+        // The first candidate covers a pair unless both states belong to
+        // a sort it misses. Include every column to bound first-match lookup
+        // even when some later declarations are shadowed.
+        work.product(&[sorts, width])?;
+        let mut missed = 0usize;
+        for column in columns {
+            if column.member[0] {
+                continue;
+            }
+            let mut productive = 0;
+            let mut singletons = 0;
+            for (&member, row) in column.member.iter().zip(witnesses) {
+                if member {
+                    match row.grade {
+                        Grade::Empty => (),
+                        Grade::One => {
+                            productive += 1;
+                            singletons += 1;
+                        }
+                        _ => productive += 1,
+                    }
+                }
+            }
+            missed = missed.saturating_add(productive * productive - singletons);
+        }
+        // Singleton diagonals do not need a cover and are excluded above.
+        pairs + (width - 1) * missed.min(pairs)
+    } else {
+        triples
+    };
+    work.spend(visits)?;
+    work.product(&[visits, sorts])?;
+    work.product(&[3, visits, sorts, sorts])
 }
 
 fn sort_witness<M: ValidationMap<u32>, I: ValidationMap<SortState>>(
@@ -688,6 +738,7 @@ fn sort_witness<M: ValidationMap<u32>, I: ValidationMap<SortState>>(
         }
         Err(_) => return Err(ValidationError::SortCertificateRejected),
     };
+    charge_sort_cover(&columns, &witnesses, pairs, triples, work)?;
     Ok((
         sort_wellformed::OwnedCertificate {
             symbols,

@@ -128,6 +128,9 @@ remaining backend capabilities are tracked below.
   search when no direct sort guard restricts them.
 - [x] Refute a residual disequality when both operands reach the same checked
   singleton automaton state. Reuse the joint sort search and its cached states.
+- [x] Generate startup cardinality witnesses through a dependency worklist.
+  Charge the indexed production traversal and bound coverage search by the
+  ordered pairs that may fail its first candidate.
 - [ ] Solve and project general mixed sort and disequality constraints.
 - [x] Resume cardinality and emptiness observations across budgets on
   published family circuits. Count distinct pairs when checked column

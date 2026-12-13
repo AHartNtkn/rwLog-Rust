@@ -1,7 +1,7 @@
 //! Generate finite and infinite evidence for a checked automaton.
 
 use crate::{
-    tree_automata::{self, Machine, SymbolRow},
+    tree_automata::{self, Machine},
     tree_cardinality::{self, Evidence, Grade, Production, StateWitness},
 };
 
@@ -19,23 +19,6 @@ pub enum Failure {
     Rejected(tree_cardinality::Failure),
 }
 
-struct Finite {
-    grade: Grade,
-    rank: usize,
-    evidence: Evidence,
-}
-
-fn position(states: &[usize], target: usize) -> usize {
-    let mut index = 0;
-    while index < states.len() {
-        if states[index] == target {
-            return index;
-        }
-        index += 1;
-    }
-    index
-}
-
 fn empty() -> StateWitness {
     StateWitness {
         grade: Grade::Empty,
@@ -46,235 +29,120 @@ fn empty() -> StateWitness {
     }
 }
 
-fn copy_row(row: &StateWitness) -> StateWitness {
-    StateWitness {
-        grade: row.grade,
-        origin: row.origin,
-        reach_rank: row.reach_rank,
-        finite_rank: row.finite_rank,
-        evidence: row.evidence,
-    }
-}
-
 fn initial(states: &[usize], origins: &[Production], width: usize) -> Vec<StateWitness> {
-    let mut rows = Vec::new();
-    let mut state = 0;
-    while state < width {
-        let rank = position(states, state);
-        let row = if rank < origins.len() {
-            StateWitness {
-                grade: Grade::Infinite,
-                origin: origins[rank],
-                reach_rank: rank,
-                finite_rank: 0,
-                evidence: Evidence::None,
+    let mut rows: Vec<_> = (0..width).map(|_| empty()).collect();
+    for (reach_rank, (&state, &origin)) in states.iter().zip(origins).enumerate() {
+        if let Some(row) = rows.get_mut(state) {
+            if !tree_cardinality::productive(row.grade) {
+                *row = StateWitness {
+                    grade: Grade::Infinite,
+                    origin,
+                    reach_rank,
+                    finite_rank: 0,
+                    evidence: Evidence::None,
+                };
             }
-        } else {
-            empty()
-        };
-        rows.push(row);
-        state += 1;
+        }
     }
     rows
 }
 
-fn another_symbol(symbols: &[SymbolRow], state: usize, origin: Production) -> Evidence {
-    let mut i = 0;
-    while i < symbols.len() {
-        let candidate = Production::Tracked(i);
-        if symbols[i].destination == state && !tree_cardinality::same(origin, candidate) {
-            return Evidence::Distinct(candidate);
-        }
-        i += 1;
-    }
-    Evidence::None
-}
-
-fn evidence_grade(evidence: Evidence) -> Grade {
-    match evidence {
-        Evidence::None => Grade::One,
-        _ => Grade::FiniteMany,
-    }
-}
-
-fn many(grade: Grade) -> bool {
-    match grade {
-        Grade::FiniteMany => true,
-        _ => false,
-    }
-}
-
-fn max_rank(left: usize, right: usize) -> usize {
-    if left > right {
-        left
-    } else {
-        right
-    }
-}
-
-fn promote(
-    symbols: &[SymbolRow],
-    applications: &[usize],
-    rows: &[StateWitness],
-    state: usize,
-    origin: Production,
-) -> Option<Finite> {
-    let mut evidence = another_symbol(symbols, state, origin);
-    let mut rank = 0;
-    let mut i = 0;
-    let width = rows.len();
-    while i < applications.len() {
-        if applications[i] == state {
-            let left = i / width;
-            let right = i % width;
-            let a = &rows[left];
-            let b = &rows[right];
-            if tree_cardinality::productive(a.grade) && tree_cardinality::productive(b.grade) {
-                if tree_cardinality::infinite(a.grade) || tree_cardinality::infinite(b.grade) {
-                    return None;
-                }
-                let largest = max_rank(a.finite_rank, b.finite_rank);
-                let next_rank = if largest == usize::MAX {
-                    largest
-                } else {
-                    largest + 1
-                };
-                rank = max_rank(rank, next_rank);
-                let candidate = Production::Application(left, right);
-                if !tree_cardinality::same(origin, candidate) {
-                    evidence = Evidence::Distinct(candidate);
-                } else if matches!(evidence, Evidence::None) && (many(a.grade) || many(b.grade)) {
-                    evidence = Evidence::Branch(left, right);
-                }
-            }
-        }
-        i += 1;
-    }
-    Some(Finite {
-        grade: evidence_grade(evidence),
-        rank,
-        evidence,
-    })
-}
-
-fn sweep_row(
-    machine: Machine<'_>,
-    rows: &[StateWitness],
-    state: usize,
-    row: &StateWitness,
-) -> (StateWitness, bool) {
-    let (symbols, default, applications, _) = tree_automata::parts(machine);
-    if state != default && tree_cardinality::infinite(row.grade) {
-        if let Some(finite) = promote(symbols, applications, rows, state, row.origin) {
-            return (
-                StateWitness {
-                    grade: finite.grade,
-                    origin: row.origin,
-                    reach_rank: row.reach_rank,
-                    finite_rank: finite.rank,
-                    evidence: finite.evidence,
-                },
-                true,
-            );
-        }
-    }
-    (copy_row(row), false)
-}
-
-fn sweep(machine: Machine<'_>, rows: &[StateWitness]) -> (Vec<StateWitness>, bool) {
-    let mut changed = false;
-    let mut next = Vec::new();
-    let mut state = 0;
-    while state < rows.len() {
-        let (row, promoted) = sweep_row(machine, rows, state, &rows[state]);
-        changed = changed || promoted;
-        next.push(row);
-        state += 1;
-    }
-    (next, changed)
-}
-
-fn infinite_branch(
-    applications: &[usize],
-    rows: &[StateWitness],
-    state: usize,
-) -> Option<Evidence> {
-    let width = rows.len();
-    let mut i = 0;
-    while i < applications.len() {
-        if applications[i] == state {
-            let left = i / width;
-            let right = i % width;
-            let a = rows[left].grade;
-            let b = rows[right].grade;
-            if (tree_cardinality::infinite(a) && tree_cardinality::productive(b))
-                || (tree_cardinality::infinite(b) && tree_cardinality::productive(a))
-            {
-                return Some(Evidence::Branch(left, right));
-            }
-        }
-        i += 1;
-    }
-    None
-}
-
-fn finish_row(
-    machine: Machine<'_>,
-    rows: &[StateWitness],
-    state: usize,
-    row: &StateWitness,
-) -> Result<StateWitness, Failure> {
-    let (_, default, applications, _) = tree_automata::parts(machine);
-    if state != default && tree_cardinality::infinite(row.grade) {
-        match infinite_branch(applications, rows, state) {
-            Some(evidence) => Ok(StateWitness {
-                grade: row.grade,
-                origin: row.origin,
-                reach_rank: row.reach_rank,
-                finite_rank: row.finite_rank,
-                evidence,
-            }),
-            None => Err(Failure::MissingInfiniteBranch),
-        }
-    } else {
-        Ok(copy_row(row))
-    }
-}
-
-fn finish(machine: Machine<'_>, rows: &[StateWitness]) -> Result<Vec<StateWitness>, Failure> {
-    let mut result = Vec::new();
-    let mut state = 0;
-    loop {
-        if state < rows.len() {
-            match finish_row(machine, rows, state, &rows[state]) {
-                Ok(row) => result.push(row),
-                Err(reason) => break Err(reason),
-            }
-            state += 1;
-        } else {
-            break Ok(result);
-        }
-    }
-}
-
 fn generate(
     machine: Machine<'_>,
-    origins: Vec<StateWitness>,
+    mut rows: Vec<StateWitness>,
     sweeps: usize,
 ) -> Result<Vec<StateWitness>, Failure> {
-    let mut rows = origins;
-    let mut used = 0;
-    loop {
-        if used >= sweeps {
-            break Err(Failure::Capacity);
-        }
-        let (next, changed) = sweep(machine, &rows);
-        if !changed {
-            break finish(machine, &next);
-        }
-        rows = next;
-        used += 1;
+    if sweeps == 0 {
+        return Err(Failure::Capacity);
     }
+    let (symbols, default, applications, _) = tree_automata::parts(machine);
+    let width = rows.len();
+    let mut parents = vec![Vec::new(); width];
+    let mut unresolved = vec![0usize; width];
+
+    for (index, symbol) in symbols.iter().enumerate() {
+        let row = &mut rows[symbol.destination];
+        let production = Production::Tracked(index);
+        if !tree_cardinality::same(row.origin, production) {
+            row.evidence = Evidence::Distinct(production);
+        }
+    }
+
+    // A productive application keeps its target unresolved until both children
+    // become finite. Repeated children contribute both occurrences.
+    for (index, &target) in applications.iter().enumerate() {
+        let left = index / width;
+        let right = index % width;
+        if target == default
+            || !tree_cardinality::productive(rows[target].grade)
+            || !tree_cardinality::productive(rows[left].grade)
+            || !tree_cardinality::productive(rows[right].grade)
+        {
+            continue;
+        }
+        parents[left].push(index);
+        parents[right].push(index);
+        unresolved[target] += 2;
+        let production = Production::Application(left, right);
+        if !tree_cardinality::same(rows[target].origin, production) {
+            rows[target].evidence = Evidence::Distinct(production);
+        }
+    }
+
+    let mut ready: Vec<_> = (0..width)
+        .filter(|&state| {
+            state != default
+                && tree_cardinality::productive(rows[state].grade)
+                && unresolved[state] == 0
+        })
+        .collect();
+    while let Some(state) = ready.pop() {
+        let row = &mut rows[state];
+        let rank = row.finite_rank;
+        // Rank zero states were promoted in the first sweep. The old limit
+        // also included a last sweep that confirms no more promotions.
+        if rank >= sweeps - 1 {
+            return Err(Failure::Capacity);
+        }
+        row.grade = match row.evidence {
+            Evidence::None => Grade::One,
+            _ => Grade::FiniteMany,
+        };
+        let many = matches!(row.grade, Grade::FiniteMany);
+
+        for &index in &parents[state] {
+            let target = applications[index];
+            let parent = &mut rows[target];
+            parent.finite_rank = parent.finite_rank.max(rank + 1);
+            if many && matches!(parent.evidence, Evidence::None) {
+                parent.evidence = Evidence::Branch(index / width, index % width);
+            }
+            unresolved[target] -= 1;
+            if unresolved[target] == 0 {
+                ready.push(target);
+            }
+        }
+    }
+
+    // Any remaining productive state has an infinite child on an unresolved
+    // application. Record that edge as the pumping witness.
+    for (child, uses) in parents.into_iter().enumerate() {
+        if tree_cardinality::infinite(rows[child].grade) {
+            for index in uses {
+                let target = applications[index];
+                rows[target].evidence = Evidence::Branch(index / width, index % width);
+            }
+        }
+    }
+    for (state, row) in rows.iter().enumerate() {
+        if state != default
+            && tree_cardinality::infinite(row.grade)
+            && !matches!(row.evidence, Evidence::Branch(_, _))
+        {
+            return Err(Failure::MissingInfiniteBranch);
+        }
+    }
+    Ok(rows)
 }
 
 /// Construct and check one complete cardinality certificate. The reached
@@ -331,14 +199,14 @@ pub fn synthesize_classify(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tree_automata::Reachability;
+    use crate::tree_automata::{Reachability, SymbolRow};
 
     fn limits(sweeps: usize) -> Limits {
         Limits {
             verify: tree_cardinality::Limits {
-                states: 6,
+                states: 7,
                 symbols: 4,
-                pairs: 36,
+                pairs: 49,
             },
             sweeps,
         }
@@ -364,16 +232,18 @@ mod tests {
                 destination: 4,
             },
         ];
-        let mut applications = [0; 36];
-        applications[3 * 6 + 3] = 1;
-        applications[4 * 6 + 3] = 4;
-        let mask = [false, true, false, false, false, false];
-        let machine = tree_automata::validate(&symbols, 0, &applications, &mask, 4, 6).unwrap();
-        let states = match tree_automata::reachable_states(machine, 5, 25) {
-            Reachability::Exact { states, pairs: 25 } => states,
-            _ => panic!("expected five reachable states"),
+        let mut applications = [0; 49];
+        applications[3 * 7 + 3] = 1;
+        applications[4 * 7 + 3] = 4;
+        // A single production with two occurrences of a finite-many child.
+        applications[2 * 7 + 2] = 6;
+        let mask = [false, true, false, false, false, false, false];
+        let machine = tree_automata::validate(&symbols, 0, &applications, &mask, 4, 7).unwrap();
+        let states = match tree_automata::reachable_states(machine, 6, 36) {
+            Reachability::Exact { states, pairs: 36 } => states,
+            _ => panic!("expected six reachable states"),
         };
-        let origins = tree_cardinality::productive_origins(machine, &states, 4, 80)
+        let origins = tree_cardinality::productive_origins(machine, &states, 4, 216)
             .ok()
             .unwrap();
         let rows = synthesize(machine, &states, &origins, limits(3)).unwrap();
@@ -384,6 +254,8 @@ mod tests {
         assert_eq!(rows[4].grade, Grade::Infinite);
         assert!(matches!(rows[4].evidence, Evidence::Branch(4, 3)));
         assert_eq!(rows[5].grade, Grade::Empty);
+        assert_eq!(rows[6].grade, Grade::FiniteMany);
+        assert!(matches!(rows[6].evidence, Evidence::Branch(2, 2)));
         assert_eq!(
             synthesize_classify(machine, &states, &origins, limits(3)),
             Ok(Grade::One)
