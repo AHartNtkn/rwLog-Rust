@@ -399,7 +399,7 @@ def HiddenAt (automaton : ground.Automaton) (pattern : PatternArena) (hidden : O
   match hidden with
   | none => True
   | some context => ∀ {slot fuel remaining : Usize} {result : Option Usize}, env slot.val = none →
-      span_match.hidden_state automaton pattern context.guards context.window slot fuel = .ok (result, remaining) →
+      span_match.selected_state automaton pattern context slot fuel = .ok (result, remaining) →
       remaining.val ≤ fuel.val ∧ (∀ state, result = some state → stateAt state (σ slot.val))
 
 private def StateFinished (env : Nat → Option Port) (stateAt : Usize → GTerm → Prop)
@@ -467,8 +467,7 @@ private theorem node_progress {pattern tape scope nodes spell key S σ env state
               match hidden with
               | none => ok (done (none, after, balance))
               | some context =>
-                let (tested, later) ←
-                  span_match.hidden_state scope.automaton pattern context.guards context.window slot balance
+                let (tested, later) ← span_match.selected_state scope.automaton pattern context slot balance
                 match tested with
                 | none => ok (done (none, after, later))
                 | some _ => ok (cont (after, term, later, stack, tested))

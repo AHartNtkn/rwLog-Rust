@@ -135,6 +135,9 @@ remaining backend capabilities are tracked below.
   that satisfies all its sort guards while preserving endpoint bindings.
 - [x] Use the same per-slot state choice to evaluate compound sort guards and
   establish disequality when two operands reach different states.
+- [x] Try alternative combinations of compatible states for hidden slots.
+  Check each candidate against the shared guard evaluator within the caller's
+  membership fuel, and leave unresolved results unknown.
 - [x] Generate startup cardinality witnesses through a dependency worklist.
   Charge the indexed production traversal and bound coverage search by the
   ordered pairs that may fail its first candidate.

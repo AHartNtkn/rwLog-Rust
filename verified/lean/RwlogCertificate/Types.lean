@@ -1248,11 +1248,18 @@ inductive family_membership.Resolution where
 | Absent : family_membership.Resolution
 | Interned : Std.Usize → family_membership.Resolution
 
+/-- [rwlog_certificate::span_match::StateAssignment]
+    Source: 'certificate/src/span_match.rs', lines 371:0-374:1 -/
+structure span_match.StateAssignment where
+  slots : alloc.vec.Vec span_match.Binding
+  states : alloc.vec.Vec Std.Usize
+
 /-- [rwlog_certificate::span_match::HiddenSorts]
-    Source: 'certificate/src/span_match.rs', lines 372:0-375:1 -/
+    Source: 'certificate/src/span_match.rs', lines 377:0-381:1 -/
 structure span_match.HiddenSorts where
   guards : Slice Std.Usize
   window : source.Window
+  assignment : Option span_match.StateAssignment
 
 /-- [rwlog_certificate::span_match::GuardPort]
     Source: 'certificate/src/span_match.rs', lines 247:0-250:1 -/

@@ -6,7 +6,7 @@ namespace RwLogVerified.SpanGuardDomains
 open Aeneas Aeneas.Std Result ControlFlow RwLog rwlog_certificate
 open SourceCertificate (returnedBind)
 open SpanEndpoints (PatternAt)
-open SpanGuards (ScanAt ScanStep metered_scan next_scan spend_exact stop_scan)
+open SpanGuards (ScanAt ScanStep metered_loop metered_scan next_scan spend_exact stop_scan)
 open span_match (PatternArena)
 
 theorem hidden_requirement_at {pattern tape scope spell key S stateAt handle pat slot column}
@@ -144,55 +144,81 @@ theorem Chosen.unique {automaton : ground.Automaton} {pattern : PatternArena}
   · exact same
   · exact (first.2.2 b later second.2.1).elim
 
-theorem hidden_state_checked {automaton : ground.Automaton} {pattern : PatternArena}
-    {guards : Slice Usize} {window : source.Window} {slot fuel left : Usize} {out : Option Usize}
-    (ran : span_match.hidden_state automaton pattern guards window slot fuel = .ok (out, left)) :
+theorem hidden_state_from_checked {automaton : ground.Automaton} {pattern : PatternArena}
+    {guards : Slice Usize} {window : source.Window} {slot first fuel left : Usize} {out : Option Usize}
+    (ran : span_match.hidden_state_from automaton pattern guards window slot first fuel = .ok (out, left)) :
     left.val ≤ fuel.val ∧
-      (∀ state, out = some state → Chosen automaton pattern guards window slot state) := by
-  let meaning (first : Usize) (verdict : Option Usize) := ∀ state, verdict = some state →
-    state.val < automaton.width.val ∧ Supports automaton pattern guards window slot state ∧
-      ∀ earlier : Usize, first.val ≤ earlier.val → earlier.val < state.val →
-        ¬ Supports automaton pattern guards window slot earlier
-  unfold span_match.hidden_state span_match.hidden_state_loop at ran
-  suffices checked : ScanAt meaning (fuel, 0#usize) (out, left) by
-    refine ⟨checked.1, fun found read => ?_⟩
-    obtain ⟨inWidth, supported, least⟩ := checked.2 found read
-    exact ⟨inWidth, supported, fun earlier => least earlier (Nat.zero_le _)⟩
-  refine metered_scan (valid := fun _ => True) ?_ trivial ran
-  rintro ⟨start, state⟩ _ event executed
-  simp only [span_match.hidden_state_loop.body] at executed
+      (∀ state, out = some state → first.val ≤ state.val ∧ state.val < automaton.width.val ∧
+        Supports automaton pattern guards window slot state ∧
+        ∀ earlier : Usize, first.val ≤ earlier.val → earlier.val < state.val →
+          ¬ Supports automaton pattern guards window slot earlier) := by
+  let meaning (cursor : Usize × Usize) (answer : Option Usize × Usize) :=
+    answer.2.val ≤ cursor.2.val ∧ ∀ state, answer.1 = some state →
+      cursor.1.val ≤ state.val ∧ state.val < automaton.width.val ∧ Supports automaton pattern guards window slot state ∧
+        ∀ earlier : Usize, cursor.1.val ≤ earlier.val → earlier.val < state.val →
+          ¬ Supports automaton pattern guards window slot earlier
+  unfold span_match.hidden_state_from span_match.hidden_state_from_loop at ran
+  suffices checked : meaning (first, fuel) (out, left) from checked
+  refine metered_loop (fuel := fun cursor => cursor.2.val) (valid := fun _ => True)
+    (meaning := meaning) ?_ trivial ran
+  rintro ⟨state, start⟩ _ event executed
+  simp only [span_match.hidden_state_from_loop.body] at executed
   split at executed
   · rename_i within
     obtain ⟨⟨paid, balance⟩, charge, working⟩ := returnedBind executed
     have used := spend_exact charge
     cases paid with
-    | false => exact stop_scan used.1 (by simp [meaning]) working
+    | false =>
+      obtain rfl := (Result.ok_injective working).symm
+      exact ⟨used.1, by simp⟩
     | true =>
       obtain ⟨⟨answer, rest⟩, checked, working⟩ := returnedBind working
       obtain ⟨remaining, supports, rejects⟩ := supports_hidden_state_checked checked
       have spent := remaining.trans_lt (used.2 rfl)
       cases answer with
-      | none => exact stop_scan spent.le (by simp [meaning]) working
+      | none =>
+        obtain rfl := (Result.ok_injective working).symm
+        exact ⟨spent.le, by simp⟩
       | some bit =>
         cases bit with
         | false =>
-          refine next_scan spent (by intros; trivial) ?_ working
-          intro next added verdict later found read
-          change next.val = state.val + 1 at added
-          obtain ⟨inWidth, supported, least⟩ := later found read
-          refine ⟨inWidth, supported, ?_⟩
+          obtain ⟨next, incremented, done⟩ := returnedBind working
+          obtain rfl := (Result.ok_injective done).symm
+          have added := UScalar.add_equiv state 1#usize
+          rw [incremented] at added
+          have nextAt : next.val = state.val + 1 := added.2.1
+          refine ⟨spent, trivial, fun answer later => ⟨later.1.trans spent.le, ?_⟩⟩
+          intro found read
+          obtain ⟨afterNext, inWidth, supported, least⟩ := later.2 found read
+          change next.val ≤ found.val at afterNext
+          have inRange : state.val ≤ found.val := by omega
+          refine ⟨inRange, inWidth, supported, ?_⟩
           intro earlier fromStart before
           change state.val ≤ earlier.val at fromStart
           by_cases same : earlier = state
           · subst earlier
             exact rejects rfl
           · have different : earlier.val ≠ state.val := fun eq => same (UScalar.eq_of_val_eq eq)
-            exact least earlier (by omega) before
+            have fromNext : next.val ≤ earlier.val := by omega
+            exact least earlier fromNext before
         | true =>
-          refine stop_scan spent.le ?_ working
+          obtain rfl := (Result.ok_injective working).symm
+          refine ⟨spent.le, ?_⟩
           intro found read
           obtain rfl := Option.some.inj read
-          exact ⟨within, supports rfl, fun earlier lower upper => (Nat.not_lt_of_ge lower upper).elim⟩
-  · exact stop_scan le_rfl (by simp [meaning]) executed
+          exact ⟨le_rfl, within, supports rfl, fun earlier lower upper => (Nat.not_lt_of_ge lower upper).elim⟩
+  · obtain rfl := (Result.ok_injective executed).symm
+    exact ⟨le_rfl, by simp⟩
+
+theorem hidden_state_checked {automaton : ground.Automaton} {pattern : PatternArena}
+    {guards : Slice Usize} {window : source.Window} {slot fuel left : Usize} {out : Option Usize}
+    (ran : span_match.hidden_state automaton pattern guards window slot fuel = .ok (out, left)) :
+    left.val ≤ fuel.val ∧
+      (∀ state, out = some state → Chosen automaton pattern guards window slot state) := by
+  have checked := hidden_state_from_checked (first := 0#usize)
+    (by simpa only [span_match.hidden_state] using ran)
+  refine ⟨checked.1, fun found read => ?_⟩
+  obtain ⟨_, inWidth, supported, least⟩ := checked.2 found read
+  exact ⟨inWidth, supported, fun earlier => least earlier (Nat.zero_le _)⟩
 
 end RwLogVerified.SpanGuardDomains

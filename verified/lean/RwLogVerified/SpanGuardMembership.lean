@@ -1,4 +1,4 @@
-import RwLogVerified.SpanExistential
+import RwLogVerified.SpanAlternativeGuards
 
 /-! Guard membership for endpoint bindings with existentially hidden variables. -/
 namespace RwLogVerified.SpanGuardMembership
@@ -36,18 +36,36 @@ theorem window_observation {pattern tape scope nodes spell key S σ env handles}
       have witnessed := SpanGuards.window_observation known automaton typed bound valid observed
       exact (witnessed.2.2 out decided).mpr held
   | none =>
-    obtain ⟨⟨witness, _, _⟩, checked, returned⟩ := returnedBind rest
-    obtain ⟨spent, sound⟩ := SpanExistential.existential_guards_sound known automaton typed kept realizes checked
-    cases witness with
-    | none =>
+    have accepts {saved : Vec Binding} {left : Usize}
+        (room : left.val ≤ fuel.val)
+        (witness : ∃ valuation, Realizes scope nodes spell key env valuation ∧
+          ∀ c ∈ guards, c.bind valuation ∈ S.interp)
+        (returned : ok (some true, saved, left) = .ok (result, after, remaining)) :
+        remaining.val ≤ fuel.val ∧ ∀ out, result = some out → (out = true ↔
+          ∃ valuation, Realizes scope nodes spell key env valuation ∧
+            ∀ c ∈ guards, c.bind valuation ∈ S.interp) := by
       obtain ⟨rfl, _, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
-      exact ⟨spent.trans budget, by simp⟩
+      refine ⟨room, fun out decided => ?_⟩
+      obtain rfl := (Option.some.inj decided).symm
+      exact ⟨fun _ => witness, fun _ => rfl⟩
+    obtain ⟨⟨witness, _, _⟩, checked, continued⟩ := returnedBind rest
+    obtain ⟨spent, atNext, sound⟩ := SpanExistential.existential_guards_sound
+      (assignment := none) known automaton typed kept realizes checked
+    cases witness with
     | some witness =>
       cases witness
-      obtain ⟨rfl, _, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
-      refine ⟨spent.trans budget, fun out decided => ?_⟩
-      obtain rfl := (Option.some.inj decided).symm
-      exact ⟨fun _ => sound rfl, fun _ => rfl⟩
+      exact accepts (spent.trans budget) (sound rfl) continued
+    | none =>
+      obtain ⟨⟨alternative, _, _⟩, searched, returned⟩ := returnedBind continued
+      obtain ⟨cost, _, valid⟩ := SpanAlternativeGuards.sound known automaton typed atNext realizes searched
+      have room := cost.trans (spent.trans budget)
+      cases alternative with
+      | none =>
+        obtain ⟨rfl, _, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
+        exact ⟨room, by simp⟩
+      | some witness =>
+        cases witness
+        exact accepts room (valid rfl) returned
 
 theorem window_exact {pattern tape scope nodes spell key S σ env handles}
     {bindings after : Vec Binding} {fuel remaining : Usize} {out : Bool}
