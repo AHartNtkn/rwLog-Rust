@@ -4263,7 +4263,7 @@ def table.key_equal
   else ok false
 
 /-- [rwlog_certificate::table::find_demand]: loop body 0:
-    Source: 'certificate/src/table.rs', lines 577:4-590:1 -/
+    Source: 'certificate/src/table.rs', lines 578:4-591:1 -/
 @[rust_loop_body]
 def table.find_demand_loop.body
   (demands : Slice table.DemandRows) (demand : table.DemandKey)
@@ -4288,7 +4288,7 @@ def table.find_demand_loop.body
   else ok (done none)
 
 /-- [rwlog_certificate::table::find_demand]: loop 0:
-    Source: 'certificate/src/table.rs', lines 577:4-590:1 -/
+    Source: 'certificate/src/table.rs', lines 578:4-591:1 -/
 @[rust_loop]
 def table.find_demand_loop
   (demands : Slice table.DemandRows) (demand : table.DemandKey)
@@ -4301,7 +4301,7 @@ def table.find_demand_loop
     (first, «end»)
 
 /-- [rwlog_certificate::table::find_demand]:
-    Source: 'certificate/src/table.rs', lines 574:0-590:1 -/
+    Source: 'certificate/src/table.rs', lines 575:0-591:1 -/
 def table.find_demand
   (demands : Slice table.DemandRows) (demand : table.DemandKey) :
   Result (Option Std.Usize)
@@ -4310,7 +4310,7 @@ def table.find_demand
   table.find_demand_loop demands demand 0#usize «end»
 
 /-- [rwlog_certificate::table::restricted_rows]:
-    Source: 'certificate/src/table.rs', lines 596:0-604:1 -/
+    Source: 'certificate/src/table.rs', lines 597:0-605:1 -/
 def table.restricted_rows
   (snapshot : table.TableClaim) (demand : table.DemandKey) :
   Result (Option (Slice table.Row))
@@ -4337,7 +4337,7 @@ def table.DemandKey.unbound
   ok { instruction, left := none, right := none }
 
 /-- [rwlog_certificate::table::rows]:
-    Source: 'certificate/src/table.rs', lines 592:0-594:1 -/
+    Source: 'certificate/src/table.rs', lines 593:0-595:1 -/
 def table.rows
   (snapshot : table.TableClaim) (demand : Std.Usize) :
   Result (Option (Slice table.Row))
@@ -5213,91 +5213,79 @@ def family_spans.SpanWork.source
     | source.Instruction.Call _ => ok none
 
 /-- [rwlog_certificate::table::fact_work]:
-    Source: 'certificate/src/table.rs', lines 864:0-908:1 -/
+    Source: 'certificate/src/table.rs', lines 863:0-904:1 -/
 def table.fact_work
   (scope : ground.Scope) (facts : Slice table.Fact) (index : Std.Usize)
   (fact : table.Fact) (replay : table.Replay) :
   Result (Option family_spans.SpanWork)
   := do
-  let b := core.option.Option.is_some fact.demand.left
-  if b
-  then ok none
-  else
-    let b1 := core.option.Option.is_some fact.demand.right
-    if b1
-    then ok none
-    else
-      match fact.reason with
-      | table.Reason.Leaf =>
-        let i := alloc.vec.Vec.len replay.guards
-        family_spans.SpanWork.source scope.input fact.demand.instruction i
-      | table.Reason.One _ => ok none
-      | table.Reason.Both left_id right_id =>
-        let o ← table.earlier facts index left_id
-        match o with
+  match fact.reason with
+  | table.Reason.Leaf =>
+    let i := alloc.vec.Vec.len replay.guards
+    family_spans.SpanWork.source scope.input fact.demand.instruction i
+  | table.Reason.One _ => ok none
+  | table.Reason.Both left_id right_id =>
+    let o ← table.earlier facts index left_id
+    match o with
+    | none => ok none
+    | some left =>
+      let o1 ← table.earlier facts index right_id
+      match o1 with
+      | none => ok none
+      | some right =>
+        let s := alloc.vec.Vec.deref scope.input.instructions
+        let o2 ←
+          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+            source.Instruction) s fact.demand.instruction
+        match o2 with
         | none => ok none
-        | some left =>
-          let o1 ← table.earlier facts index right_id
-          match o1 with
-          | none => ok none
-          | some right =>
-            let s := alloc.vec.Vec.deref scope.input.instructions
-            let o2 ←
-              core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-                source.Instruction) s fact.demand.instruction
-            match o2 with
-            | none => ok none
-            | some i =>
-              match i with
-              | source.Instruction.Zero => ok none
-              | source.Instruction.Span _ _ _ => ok none
-              | source.Instruction.Or _ _ => ok none
-              | source.Instruction.And a b2 =>
-                let dk ← table.DemandKey.at fact.demand a
-                let b3 ← table.key_equal left.demand dk
-                if b3
-                then
-                  let dk1 ← table.DemandKey.at fact.demand b2
-                  let b4 ← table.key_equal right.demand dk1
-                  if b4
-                  then
-                    let o3 ←
-                      table.Replay.operand replay scope.input left.value
-                    let o4 ←
-                      table.Replay.operand replay scope.input right.value
-                    match o3 with
-                    | none => ok none
-                    | some first =>
-                      match o4 with
-                      | none => ok none
-                      | some second =>
-                        let i1 := alloc.vec.Vec.len replay.guards
-                        family_spans.SpanWork.operands machine.Binary.Meet
-                          first second i1
-                  else ok none
-                else ok none
-              | source.Instruction.Seq a b2 =>
-                if left.demand.instruction = a
-                then
-                  if right.demand.instruction = b2
-                  then
-                    let o3 ←
-                      table.Replay.operand replay scope.input left.value
-                    let o4 ←
-                      table.Replay.operand replay scope.input right.value
-                    match o3 with
-                    | none => ok none
-                    | some first =>
-                      match o4 with
-                      | none => ok none
-                      | some second =>
-                        let i1 := alloc.vec.Vec.len replay.guards
-                        family_spans.SpanWork.operands machine.Binary.Compose
-                          first second i1
-                  else ok none
-                else ok none
-              | source.Instruction.Conv _ => ok none
-              | source.Instruction.Call _ => ok none
+        | some i =>
+          match i with
+          | source.Instruction.Zero => ok none
+          | source.Instruction.Span _ _ _ => ok none
+          | source.Instruction.Or _ _ => ok none
+          | source.Instruction.And a b =>
+            let dk ← table.DemandKey.at fact.demand a
+            let b1 ← table.key_equal left.demand dk
+            if b1
+            then
+              let dk1 ← table.DemandKey.at fact.demand b
+              let b2 ← table.key_equal right.demand dk1
+              if b2
+              then
+                let o3 ← table.Replay.operand replay scope.input left.value
+                let o4 ← table.Replay.operand replay scope.input right.value
+                match o3 with
+                | none => ok none
+                | some first =>
+                  match o4 with
+                  | none => ok none
+                  | some second =>
+                    let i1 := alloc.vec.Vec.len replay.guards
+                    family_spans.SpanWork.operands machine.Binary.Meet first
+                      second i1
+              else ok none
+            else ok none
+          | source.Instruction.Seq a b =>
+            if left.demand.instruction = a
+            then
+              if right.demand.instruction = b
+              then
+                let o3 ← table.Replay.operand replay scope.input left.value
+                let o4 ← table.Replay.operand replay scope.input right.value
+                match o3 with
+                | none => ok none
+                | some first =>
+                  match o4 with
+                  | none => ok none
+                  | some second =>
+                    let i1 := alloc.vec.Vec.len replay.guards
+                    family_spans.SpanWork.operands machine.Binary.Compose first
+                      second i1
+              else ok none
+            else ok none
+          | source.Instruction.Conv _ => ok none
+          | source.Instruction.Call _ => ok none
 
 /-- [rwlog_certificate::table::less]:
     Source: 'certificate/src/table.rs', lines 517:0-519:1 -/
@@ -5335,7 +5323,7 @@ def table.value_less
            else ok false
 
 /-- [rwlog_certificate::table::lower_bound]: loop body 0:
-    Source: 'certificate/src/table.rs', lines 548:4-555:5 -/
+    Source: 'certificate/src/table.rs', lines 549:4-556:5 -/
 @[rust_loop_body]
 def table.lower_bound_loop.body
   (rows : Slice table.Row) (value : table.RowValue) (first : Std.Usize)
@@ -5356,7 +5344,7 @@ def table.lower_bound_loop.body
   else ok (done first)
 
 /-- [rwlog_certificate::table::lower_bound]: loop 0:
-    Source: 'certificate/src/table.rs', lines 548:4-555:5 -/
+    Source: 'certificate/src/table.rs', lines 549:4-556:5 -/
 @[rust_loop]
 def table.lower_bound_loop
   (rows : Slice table.Row) (value : table.RowValue) (first : Std.Usize)
@@ -5368,7 +5356,7 @@ def table.lower_bound_loop
     (first, «end»)
 
 /-- [rwlog_certificate::table::lower_bound]:
-    Source: 'certificate/src/table.rs', lines 545:0-557:1 -/
+    Source: 'certificate/src/table.rs', lines 546:0-558:1 -/
 def table.lower_bound
   (rows : Slice table.Row) (value : table.RowValue) : Result Std.Usize := do
   let «end» := Slice.len rows
@@ -5403,7 +5391,7 @@ def table.value_equal
                                   else ok false
 
 /-- [rwlog_certificate::table::contains_value]:
-    Source: 'certificate/src/table.rs', lines 559:0-564:1 -/
+    Source: 'certificate/src/table.rs', lines 560:0-565:1 -/
 def table.contains_value
   (rows : Slice table.Row) (value : table.RowValue) : Result Bool := do
   let i ← table.lower_bound rows value
@@ -5415,7 +5403,7 @@ def table.contains_value
   | some row => table.value_equal row.value value
 
 /-- [rwlog_certificate::table::contains]:
-    Source: 'certificate/src/table.rs', lines 566:0-568:1 -/
+    Source: 'certificate/src/table.rs', lines 567:0-569:1 -/
 def table.contains
   (rows : Slice table.Row) (pair : (Std.Usize × Std.Usize)) :
   Result Bool
@@ -5462,7 +5450,7 @@ def table.DemandKey.sequence_follow
        ok { self with instruction, left := (some i) }
 
 /-- [rwlog_certificate::table::check_join]:
-    Source: 'certificate/src/table.rs', lines 810:0-862:1 -/
+    Source: 'certificate/src/table.rs', lines 809:0-861:1 -/
 def table.check_join
   (snapshot : table.TableClaim) (demand : Std.Usize) (outer : Std.Usize)
   (inner : Std.Usize) (reverse : Bool) (row : Std.Usize)
@@ -5553,12 +5541,12 @@ def table.check_join
             else ok table.Scan.Rejected
 
 /-- [rwlog_certificate::table::first_span]:
-    Source: 'certificate/src/table.rs', lines 570:0-572:1 -/
+    Source: 'certificate/src/table.rs', lines 571:0-573:1 -/
 def table.first_span (rows : Slice table.Row) : Result Std.Usize := do
   table.lower_bound rows (table.RowValue.Span 0#usize false)
 
 /-- [rwlog_certificate::table::check_meet]:
-    Source: 'certificate/src/table.rs', lines 780:0-808:1 -/
+    Source: 'certificate/src/table.rs', lines 779:0-807:1 -/
 def table.check_meet
   (snapshot : table.TableClaim) (demand : Std.Usize) (first : Std.Usize)
   (second : Std.Usize) (row : Std.Usize) :
@@ -5619,7 +5607,7 @@ def table.RowValue.converse
     ok (table.RowValue.Span row (¬ reverse))
 
 /-- [rwlog_certificate::table::check_copy]:
-    Source: 'certificate/src/table.rs', lines 743:0-778:1 -/
+    Source: 'certificate/src/table.rs', lines 742:0-777:1 -/
 def table.check_copy
   (snapshot : table.TableClaim) (demand : Std.Usize) (source : Std.Usize)
   (row : Std.Usize) (next : Option Std.Usize) (converse : Bool) :
@@ -5676,16 +5664,12 @@ def table.DemandKey.accepts
   else ok false
 
 /-- [rwlog_certificate::table::accepts_value]:
-    Source: 'certificate/src/table.rs', lines 538:0-543:1 -/
+    Source: 'certificate/src/table.rs', lines 538:0-544:1 -/
 def table.accepts_value
   (demand : table.DemandKey) (value : table.RowValue) : Result Bool := do
   match value with
   | table.RowValue.Ground pair => table.DemandKey.accepts demand pair
-  | table.RowValue.Span _ _ =>
-    let b := core.option.Option.is_none demand.left
-    if b
-    then ok (core.option.Option.is_none demand.right)
-    else ok false
+  | table.RowValue.Span _ _ => ok true
 
 /-- [rwlog_certificate::table::valid_bound]:
     Source: 'certificate/src/table.rs', lines 371:0-376:1 -/
@@ -5696,7 +5680,7 @@ def table.valid_bound
   | some term => table.is_ground input term
 
 /-- [rwlog_certificate::table::check_row]:
-    Source: 'certificate/src/table.rs', lines 707:0-741:1 -/
+    Source: 'certificate/src/table.rs', lines 706:0-740:1 -/
 def table.check_row
   (scope : ground.Scope) (snapshot : table.TableClaim) (demand : Std.Usize)
   (index : Std.Usize) :
@@ -5860,7 +5844,7 @@ def table.check_row
           else ok table.Scan.Rejected
 
 /-- [rwlog_certificate::table::begin_copy]:
-    Source: 'certificate/src/table.rs', lines 606:0-617:1 -/
+    Source: 'certificate/src/table.rs', lines 607:0-618:1 -/
 def table.begin_copy
   (snapshot : table.TableClaim) (demand : Std.Usize) (source : table.DemandKey)
   (converse : Bool) :
@@ -5979,7 +5963,7 @@ def table.DemandKey.converse_at
   ok { instruction, left := self.right, right := self.left }
 
 /-- [rwlog_certificate::table::begin_closure]:
-    Source: 'certificate/src/table.rs', lines 619:0-705:1 -/
+    Source: 'certificate/src/table.rs', lines 620:0-704:1 -/
 def table.begin_closure
   (scope : ground.Scope) (snapshot : table.TableClaim) (demand : Std.Usize) :
   Result table.Scan
@@ -6006,28 +5990,20 @@ def table.begin_closure
         let s2 ← table.restricted_seed scope entry.demand
         match s2 with
         | ground.Seed.Unsupported =>
-          let b := core.option.Option.is_none entry.demand.left
-          if b
-          then
-            let b1 := core.option.Option.is_none entry.demand.right
-            if b1
-            then
-              let s3 := alloc.vec.Vec.deref entry.rows
-              let o2 ←
-                core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-                  table.Row) s3 0#usize
-              match o2 with
-              | none => ok table.Scan.Rejected
-              | some r =>
-                match r.value with
-                | table.RowValue.Ground _ => ok table.Scan.Rejected
-                | table.RowValue.Span _ b2 =>
-                  if b2
-                  then ok table.Scan.Rejected
-                  else let i ← demand + 1#usize
-                       ok (table.Scan.Closure i)
-            else ok table.Scan.Rejected
-          else ok table.Scan.Rejected
+          let s3 := alloc.vec.Vec.deref entry.rows
+          let o2 ←
+            core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+              table.Row) s3 0#usize
+          match o2 with
+          | none => ok table.Scan.Rejected
+          | some r =>
+            match r.value with
+            | table.RowValue.Ground _ => ok table.Scan.Rejected
+            | table.RowValue.Span _ b =>
+              if b
+              then ok table.Scan.Rejected
+              else let i ← demand + 1#usize
+                   ok (table.Scan.Closure i)
         | ground.Seed.Empty =>
           let i ← demand + 1#usize
           ok (table.Scan.Closure i)
@@ -7109,7 +7085,7 @@ def table.CompareSpan.new
               })
 
 /-- [rwlog_certificate::table::check_scan]:
-    Source: 'certificate/src/table.rs', lines 920:0-1031:1 -/
+    Source: 'certificate/src/table.rs', lines 916:0-1027:1 -/
 def table.check_scan
   (scope : ground.Scope) (snapshot : table.TableClaim) (state : table.Scan)
   (replay : table.Replay) :
@@ -7219,7 +7195,7 @@ def table.check_scan
   | table.Scan.Rejected => ok (table.Scan.Rejected, replay)
 
 /-- [rwlog_certificate::table::check_step]:
-    Source: 'certificate/src/table.rs', lines 911:0-918:1 -/
+    Source: 'certificate/src/table.rs', lines 907:0-914:1 -/
 def table.check_step
   (scope : ground.Scope) (snapshot : table.TableClaim)
   (state : table.CheckState) :
@@ -7354,7 +7330,7 @@ def family.check
   family.check_loop scope.input scope.automaton claim state budget
 
 /-- [rwlog_certificate::table::row_at]:
-    Source: 'certificate/src/table.rs', lines 1033:0-1041:1 -/
+    Source: 'certificate/src/table.rs', lines 1029:0-1037:1 -/
 def table.row_at
   (snapshot : table.TableClaim) (demand : Std.Usize) (index : Std.Usize) :
   Result (Option (Std.Usize × Std.Usize))

@@ -538,7 +538,8 @@ fn value_equal(left: RowValue, right: RowValue) -> bool {
 fn accepts_value(demand: DemandKey, value: RowValue) -> bool {
     match value {
         RowValue::Ground(pair) => demand.accepts(pair),
-        RowValue::Span(_, _) => demand.left.is_none() && demand.right.is_none(),
+        // Symbolic rows are interpreted subject to the enclosing demand.
+        RowValue::Span(_, _) => true,
     }
 }
 
@@ -630,15 +631,13 @@ fn begin_closure(scope: Scope<'_>, snapshot: &TableClaim, demand: usize) -> Scan
         Instruction::Span { .. } => match restricted_seed(scope, key) {
             Seed::Pair(a, b) if contains(&entry.rows, (a, b)) => Scan::Closure(demand + 1),
             Seed::Empty => Scan::Closure(demand + 1),
-            Seed::Unsupported if entry.demand.left.is_none() && entry.demand.right.is_none() => {
-                match entry.rows.get(0) {
-                    Some(Row {
-                        value: RowValue::Span(_, false),
-                        ..
-                    }) => Scan::Closure(demand + 1),
-                    _ => Scan::Rejected,
-                }
-            }
+            Seed::Unsupported => match entry.rows.get(0) {
+                Some(Row {
+                    value: RowValue::Span(_, false),
+                    ..
+                }) => Scan::Closure(demand + 1),
+                _ => Scan::Rejected,
+            },
             _ => Scan::Rejected,
         },
         Instruction::Conv { body } => begin_copy(snapshot, demand, key.converse_at(body), true),
@@ -869,9 +868,6 @@ fn fact_work(
     replay: &Replay,
 ) -> Option<SpanWork> {
     let demand = fact.demand;
-    if demand.left.is_some() || demand.right.is_some() {
-        return None;
-    }
     match fact.reason {
         Reason::Leaf => SpanWork::source(scope.input, demand.instruction, replay.guards.len()),
         Reason::One(_) => None,

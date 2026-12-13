@@ -491,40 +491,27 @@ private theorem begin_closure {scope : ground.Scope} {snapshot : table.TableClai
         obtain ⟨seed, computed, continuation⟩ := returnedBind called
         cases seed with
         | Unsupported =>
-          cases leftBound : output.demand.left with
-          | some left =>
-            simp only [leftBound, core.option.Option.is_none] at continuation
+          cases first : output.rows.val[(0#usize).val]? with
+          | none =>
+            rw [first] at continuation
             obtain rfl := (Result.ok_injective continuation).symm
             trivial
-          | none =>
-            cases rightBound : output.demand.right with
-            | some right =>
-              simp only [leftBound, rightBound, core.option.Option.is_none] at continuation
+          | some row =>
+            rw [first] at continuation
+            cases value : row.value with
+            | Ground pair =>
+              simp only [value] at continuation
               obtain rfl := (Result.ok_injective continuation).symm
               trivial
-            | none =>
-              simp only [leftBound, rightBound, core.option.Option.is_none] at continuation
-              cases first : output.rows.val[(0#usize).val]? with
-              | none =>
-                rw [first] at continuation
+            | Span span reverseSpan =>
+              cases reverseSpan
+              · simp only [value] at continuation
+                exact advance_demand prior stored ⟨.Span a b guards, declared, .Unsupported, computed,
+                  span, row, by simpa only [Runtime.Term.deref_list] using List.mem_of_getElem? first,
+                  value⟩ continuation
+              · simp only [value] at continuation
                 obtain rfl := (Result.ok_injective continuation).symm
                 trivial
-              | some row =>
-                rw [first] at continuation
-                cases value : row.value with
-                | Ground pair =>
-                  simp only [value] at continuation
-                  obtain rfl := (Result.ok_injective continuation).symm
-                  trivial
-                | Span span reverseSpan =>
-                  cases reverseSpan
-                  · simp only [value] at continuation
-                    exact advance_demand prior stored ⟨.Span a b guards, declared, .Unsupported, computed,
-                      span, row, by simpa only [Runtime.Term.deref_list] using List.mem_of_getElem? first,
-                      value⟩ continuation
-                  · simp only [value] at continuation
-                    obtain rfl := (Result.ok_injective continuation).symm
-                    trivial
         | Empty =>
           exact advance_demand prior stored
             ⟨.Span a b guards, declared, .Empty, computed, trivial⟩ continuation

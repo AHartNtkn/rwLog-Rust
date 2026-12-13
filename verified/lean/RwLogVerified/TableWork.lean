@@ -15,7 +15,7 @@ private def SourceInstruction (scope : ground.Scope) (fact : table.Fact) : Prop 
 /-- A native work item carries the denotation of its source or checked input rows. -/
 def Meaning (scope : ground.Scope) (snapshot : table.TableClaim) (index : Usize) (fact : table.Fact)
     (holds : source.SourceTape → (Nat → Sym) → Interp → PRel → Prop) : Prop :=
-  (fact.reason = .Leaf ∧ fact.demand.left = none ∧ fact.demand.right = none ∧ SourceInstruction scope fact ∧
+  (fact.reason = .Leaf ∧ SourceInstruction scope fact ∧
     ∀ {tape spell expr} (M : Interp),
       DirectReference.LeafInputAt spell tape scope.input → Function.Injective spell →
       SourceCertificate.ExprAt tape fact.demand.instruction expr →
@@ -36,8 +36,8 @@ theorem Meaning.map {scope snapshot index fact previous following} (meaning : Me
     (lift : ∀ tape spell M rel, DirectReference.LeafInputAt spell tape scope.input →
       Function.Injective spell → previous tape spell M rel → following tape spell M rel) :
     Meaning scope snapshot index fact following := by
-  rcases meaning with ⟨reason, left, right, instruction, source⟩ | ⟨l, r, first, second, op, leftAt, rightAt, rule, combined⟩
-  · exact .inl ⟨reason, left, right, instruction, fun M input distinct typed =>
+  rcases meaning with ⟨reason, instruction, source⟩ | ⟨l, r, first, second, op, leftAt, rightAt, rule, combined⟩
+  · exact .inl ⟨reason, instruction, fun M input distinct typed =>
       lift _ _ M _ input distinct (source M input distinct typed)⟩
   · exact .inr ⟨l, r, first, second, op, leftAt, rightAt, rule, fun M input grounds distinct lhs rhs =>
       lift _ _ M _ input distinct (combined M input grounds distinct lhs rhs)⟩
@@ -85,62 +85,55 @@ theorem opened {scope snapshot index fact replay work}
     (ran : table.fact_work scope snapshot.facts.deref index fact replay = .ok (some work)) :
     Pending scope snapshot index fact replay work := by
   unfold table.fact_work at ran
-  cases left : fact.demand.left with
-  | some _ => simp [left, core.option.Option.is_some] at ran
-  | none =>
-    cases right : fact.demand.right with
-    | some _ => simp [left, right, core.option.Option.is_some] at ran
-    | none =>
-      simp only [left, right, core.option.Option.is_some] at ran
-      cases reason : fact.reason with
-      | Leaf =>
-        simp only [reason] at ran
-        have sourceRun : ScopedSpans.SourceRun scope.input fact.demand.instruction work
-            replay.nodes replay.guards := .start atReplay.topological ran
-        obtain ⟨reader, rfl⟩ := ScopedSpans.source_opened ran
-        refine .inl ⟨reason, left, right, sourceRun.instruction, ?_⟩
-        intro tape spell expr M inputAt distinct typed
-        exact ScopedSpans.reading_start atReplay.topological (ScopedSpans.source_plan inputAt typed ran)
-      | One _ => simp [reason] at ran
-      | Both l r =>
-        simp only [reason] at ran
-        obtain ⟨first?, readFirst, onward⟩ := returnedBind ran
-        cases first? with
-        | none => simp at onward
-        | some first =>
-          obtain ⟨second?, readSecond, onward⟩ := returnedBind onward
-          cases second? with
-          | none => simp at onward
-          | some second =>
-            have leftAt := TableFactRules.earlier_of_read readFirst
-            have rightAt := TableFactRules.earlier_of_read readSecond
-            simp only [read_vec, bind_ok] at onward
-            cases read : scope.input.instructions.val[fact.demand.instruction.val]? with
-            | none => simp [read] at onward
-            | some instruction =>
-              simp only [read] at onward
-              cases instruction with
-              | And a b =>
-                simp only [table.DemandKey.at, bind_ok, TableLookup.key_equal_eval, decide_eq_true_eq] at onward
-                split at onward
-                · rename_i lhs
-                  split at onward
-                  · rename_i rhs
-                    exact pair_opened atReplay leftAt rightAt
-                      (.meet read (congrArg table.DemandKey.instruction lhs)
-                        (congrArg table.DemandKey.instruction rhs)) onward
-                  · simp at onward
-                · simp at onward
-              | Seq a b =>
-                dsimp only at onward
-                split at onward
-                · rename_i lhs
-                  split at onward
-                  · rename_i rhs
-                    exact pair_opened atReplay leftAt rightAt (.sequence read lhs rhs) onward
-                  · simp at onward
-                · simp at onward
-              | Zero | Span _ _ _ | Or _ _ | Conv _ | Call _ => simp at onward
+  cases reason : fact.reason with
+  | Leaf =>
+    simp only [reason] at ran
+    have sourceRun : ScopedSpans.SourceRun scope.input fact.demand.instruction work
+        replay.nodes replay.guards := .start atReplay.topological ran
+    obtain ⟨reader, rfl⟩ := ScopedSpans.source_opened ran
+    refine .inl ⟨reason, sourceRun.instruction, ?_⟩
+    intro tape spell expr M inputAt distinct typed
+    exact ScopedSpans.reading_start atReplay.topological (ScopedSpans.source_plan inputAt typed ran)
+  | One _ => simp [reason] at ran
+  | Both l r =>
+    simp only [reason] at ran
+    obtain ⟨first?, readFirst, onward⟩ := returnedBind ran
+    cases first? with
+    | none => simp at onward
+    | some first =>
+      obtain ⟨second?, readSecond, onward⟩ := returnedBind onward
+      cases second? with
+      | none => simp at onward
+      | some second =>
+        have leftAt := TableFactRules.earlier_of_read readFirst
+        have rightAt := TableFactRules.earlier_of_read readSecond
+        simp only [read_vec, bind_ok] at onward
+        cases read : scope.input.instructions.val[fact.demand.instruction.val]? with
+        | none => simp [read] at onward
+        | some instruction =>
+          simp only [read] at onward
+          cases instruction with
+          | And a b =>
+            simp only [table.DemandKey.at, bind_ok, TableLookup.key_equal_eval, decide_eq_true_eq] at onward
+            split at onward
+            · rename_i lhs
+              split at onward
+              · rename_i rhs
+                exact pair_opened atReplay leftAt rightAt
+                  (.meet read (congrArg table.DemandKey.instruction lhs)
+                    (congrArg table.DemandKey.instruction rhs)) onward
+              · simp at onward
+            · simp at onward
+          | Seq a b =>
+            dsimp only at onward
+            split at onward
+            · rename_i lhs
+              split at onward
+              · rename_i rhs
+                exact pair_opened atReplay leftAt rightAt (.sequence read lhs rhs) onward
+              · simp at onward
+            · simp at onward
+          | Zero | Span _ _ _ | Or _ _ | Conv _ | Call _ => simp at onward
 
 def Advanced (scope : ground.Scope) (snapshot : table.TableClaim) (index : Usize) (fact : table.Fact)
     (replay : table.Replay) (event : family_spans.SpanWorkStep) : Prop :=
@@ -169,9 +162,9 @@ theorem completed {scope snapshot index fact replay normalized offered advertise
       DirectReference.RowSpanAt advertised.nodes.deref spell advertised.guards.val offered span) :
     TableScan.CheckedSeed scope snapshot.arena fact ∨
       TableScan.CheckedFusion scope snapshot.arena snapshot.facts index fact := by
-  rcases ran with ⟨reason, left, right, instruction, source⟩ |
+  rcases ran with ⟨reason, instruction, source⟩ |
       ⟨l, r, first, second, op, leftAt, rightAt, rule, combined⟩
-  · refine .inl ⟨reason, left, right, advertised, handle, offered, held, symbolic, stored, instruction, ?_⟩
+  · refine .inl ⟨reason, advertised, handle, offered, held, symbolic, stored, instruction, ?_⟩
     intro tape spell expr M inputAt distinct typed
     obtain ⟨span, physical, exactSpan⟩ := source M inputAt distinct typed
     exact ⟨span, transfer physical, exactSpan⟩

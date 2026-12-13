@@ -93,6 +93,7 @@ pub(crate) struct Optimizer {
     span_valued: Vec<bool>,
     saturation: Option<Saturation>,
     awaiting_table: Option<(usize, TableFallback)>,
+    probing_circuit: bool,
     export: Option<Export>,
 }
 
@@ -105,6 +106,7 @@ impl Optimizer {
             span_valued: Vec::new(),
             saturation: None,
             awaiting_table: None,
+            probing_circuit: false,
             export: None,
         }
     }
@@ -132,9 +134,21 @@ impl Optimizer {
             match self.tick(scope) {
                 Some(Some(preview)) => return Poll::Ready(Some(Offer::Partial(preview))),
                 Some(None) => (),
+                None if self.probing_circuit => {
+                    self.resume_table(scope.input.root);
+                    continue;
+                }
                 None => return Poll::Ready(None),
             }
             if self.pending.is_empty() && self.awaiting_table.is_none() {
+                if self.probing_circuit {
+                    let claim = self.finish(scope.input.root, None);
+                    self.resume_table(scope.input.root);
+                    if let Some(claim) = claim {
+                        return Poll::Ready(Some(Offer::Exact(claim)));
+                    }
+                    continue;
+                }
                 if let Some(saturation) = self.saturation.take() {
                     self.export = Some(Export::Exact(saturation.export()));
                 } else {
@@ -143,6 +157,17 @@ impl Optimizer {
             }
         }
         Poll::Pending
+    }
+
+    fn resume_table(&mut self, root: usize) {
+        self.probing_circuit = false;
+        self.pending.clear();
+        self.entries.clear();
+        self.span_valued.clear();
+        self.demands.clear();
+        self.demands
+            .insert(root, DemandState::Active { tried_table: true });
+        self.awaiting_table = Some((root, TableFallback::Circuit));
     }
 
     fn finish(&mut self, root: usize, table: Option<TableClaim>) -> Option<FamilyClaim> {
@@ -159,8 +184,14 @@ impl Optimizer {
         if let Some((instruction, fallback)) = self.awaiting_table.take() {
             match self.saturation.as_mut()?.tick(scope) {
                 Some(Progress::Pending) => self.awaiting_table = Some((instruction, fallback)),
-                Some(Progress::Preview(snapshot)) => {
-                    self.awaiting_table = Some((instruction, fallback));
+                Some(Progress::Preview(snapshot, alternative)) => {
+                    if alternative && matches!(fallback, TableFallback::Circuit) {
+                        // Keep the table available if the circuit cannot settle the query.
+                        self.probing_circuit = true;
+                        self.pending.push(Work::Circuit(instruction));
+                    } else {
+                        self.awaiting_table = Some((instruction, fallback));
+                    }
                     return Some(Some(snapshot));
                 }
                 Some(Progress::Closed) => {
@@ -226,6 +257,10 @@ impl Optimizer {
                     }
                     match self.demands.get(&instruction) {
                         Some(DemandState::Active { tried_table: false }) => {
+                            if self.probing_circuit {
+                                self.demands.insert(instruction, DemandState::Unsupported);
+                                return Some(());
+                            }
                             return self.request_table(instruction, TableFallback::Unsupported);
                         }
                         Some(_) => return Some(()),
@@ -241,7 +276,7 @@ impl Optimizer {
                 let rule = match expression {
                     Instruction::Or { left, right } => Some(Rule::Union(left, right)),
                     Instruction::And { left, right } => Some(Rule::Meet(left, right)),
-                    Instruction::Seq { left, right } if !from_table => {
+                    Instruction::Seq { left, right } if !from_table && !self.probing_circuit => {
                         return self.request_table(
                             instruction,
                             TableFallback::Operands(Rule::Join(left, right)),

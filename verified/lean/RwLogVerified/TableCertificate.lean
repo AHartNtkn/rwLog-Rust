@@ -169,14 +169,6 @@ private theorem restricted_pair {scope : ground.Scope} {demand : table.DemandKey
     | Zero | Or _ _ | And _ _ | Seq _ _ | Conv _ | Call _ =>
       simp [table.restricted_seed, read_vec, bind_ok, found] at proved
 
-private theorem matching_point (key : Nat → GTerm) {demand : table.DemandKey} {pair : Pair}
-    (checked : table.DemandKey.accepts demand pair = .ok true) : Matches key demand (decode key pair) := by
-  obtain ⟨instruction, left, right⟩ := demand
-  rcases pair with ⟨a, b⟩
-  cases left <;> cases right <;>
-    simp_all [table.DemandKey.accepts, table.matches_endpoint, bind_ok, Matches, decode, eq_comm]
-  split at checked <;> simp_all
-
 private def GroundPair (input : machine.Input) (pair : Pair) : Prop :=
   input.term_ground.val[pair.1.val]? = some true ∧
     input.term_ground.val[pair.2.val]? = some true
@@ -212,7 +204,7 @@ private theorem fact_ground {scope : ground.Scope} {arena : Option table.TableAr
       | sequence left right _ _ first last value =>
         obtain rfl := table.RowValue.Ground.inj (ground.symm.trans value)
         exact ⟨(earlier left first).1, (earlier right last).2⟩
-    · obtain ⟨_, _, _, _, _, _, _, value, _, _, _⟩ := seed
+    · obtain ⟨_, _, _, _, _, value, _, _, _⟩ := seed
       cases ground.symm.trans value
     · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, value, _, _⟩ := fused
       cases ground.symm.trans value
@@ -320,7 +312,7 @@ private theorem fact_value_typed {raw : RawProgram} {query : RawExpr} {tape : so
           rw [← value]
           exact earlier old (address_typed link typedBody)
         | _ => simp_all
-    · obtain ⟨_, _, _, storage, id, row, arenaAt, value, rowAt, _, compiled⟩ := seed
+    · obtain ⟨_, storage, id, row, arenaAt, value, rowAt, _, compiled⟩ := seed
       obtain ⟨span, decoded, _⟩ := compiled (fun _ => False) (leaf_input groundAt) groundAt.distinct typed
       rw [value]
       exact ⟨storage, row, span, arenaAt, rowAt, decoded⟩
@@ -357,7 +349,7 @@ private theorem seed_meaning {scope : ground.Scope} {arena : Option table.TableA
     (typed : ExprAt tape fact.demand.instruction expr)
     (checked : TableScan.CheckedSeed scope arena fact) (rho : Name → PRel) :
     valueRelation spell M key arena fact.value = denoteAt M rho (sourceRel expr) := by
-  obtain ⟨_, _, _, stored, index, row, arenaAt, value, atRow, read, proof⟩ := checked
+  obtain ⟨_, stored, index, row, arenaAt, value, atRow, read, proof⟩ := checked
   obtain ⟨dense, decoded, meaning⟩ := proof M input distinct typed
   have physical : DirectReference.RowSpanAt stored.nodes.deref spell stored.guards.val
       (ScopedSpans.orientedRow row false) dense := decoded
@@ -666,33 +658,25 @@ private theorem upper_closed {raw : RawProgram} {query : RawExpr} {tape : source
   rw [readsBody] at premise
   exact covers_source sourceAt verified groundAt bodies typed address found ⟨premise, matched⟩
 
-/-- Every retained row has a finite source derivation and matches its demand,
-even when the certificate only contains part of the table. -/
+/-- A demand restricts the relation of its retained rows. The shared span
+can keep open slots while the demand fixes an endpoint. -/
 theorem lower_restricted_pairs {raw : RawProgram} {query expr : RawExpr} {tape : source.SourceTape}
     {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym} {key : Nat → GTerm}
     {demand : table.DemandKey} (sourceAt : SourceAt raw query tape)
     (groundAt : GroundCertificate.ScopeAt tape scope spell key (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val)
     (typed : ExprAt tape demand.instruction expr) (checked : DerivationsAt scope snapshot) :
-    pairs spell (sourceProgram raw).sorts.interp key snapshot demand ⊆ {point | point ∈ (sourceProgram raw).pairs (sourceRel expr) ∧
-      Matches key demand point} := by
+    (pairs spell (sourceProgram raw).sorts.interp key snapshot demand ∩ {point | Matches key demand point}) ⊆
+      {point | point ∈ (sourceProgram raw).pairs (sourceRel expr) ∧ Matches key demand point} := by
   cases found : selected snapshot demand with
   | none => simp [pairs, found]
   | some rows =>
     rw [pairs, found]
-    rintro point ⟨value, ⟨row, member, sameValue⟩, meaning⟩
+    rintro point ⟨⟨value, ⟨row, member, sameValue⟩, meaning⟩, matched⟩
     obtain ⟨_, facts, verified, proofs⟩ := checked.rows _ _ found
     obtain ⟨fact, placed, atDemand, same⟩ := proofs row member
     have sound := fact_sound sourceAt verified groundAt bodies placed (atDemand.symm ▸ typed)
-    have accepted := sameValue ▸ checked.matching _ _ found row member
-    refine ⟨sound ?_, ?_⟩
-    · rwa [same, sameValue]
-    · cases value with
-      | Ground pair =>
-        obtain rfl := Set.mem_singleton_iff.mp meaning
-        exact matching_point key accepted
-      | Span _ _ =>
-        exact ⟨by simp [accepted.1], by simp [accepted.2]⟩
+    exact ⟨sound (by rwa [same, sameValue]), matched⟩
 
 /-- A partial table can publish its checked query rows before closure. -/
 theorem lower_pairs {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
@@ -701,7 +685,8 @@ theorem lower_pairs {raw : RawProgram} {query : RawExpr} {tape : source.SourceTa
     (groundAt : GroundCertificate.ScopeAt tape scope spell key (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val) (checked : DerivationsAt scope snapshot) :
     unbound_pairs spell (sourceProgram raw).sorts.interp key snapshot tape.root ⊆ (sourceProgram raw).pairs (sourceRel query) :=
-  fun _ member => (lower_restricted_pairs sourceAt groundAt bodies sourceAt.queryAt checked member).1
+  fun point member => (lower_restricted_pairs sourceAt groundAt bodies sourceAt.queryAt checked
+    ⟨member, match_unbound key tape.root point⟩).1
 
 /-- Indexed closure checks establish an upper valuation for arbitrary cycles.
 Every row exposed by a table also has a finite, source-checked derivation. -/
@@ -713,8 +698,8 @@ theorem exact_pairs {raw : RawProgram} {query expr : RawExpr} {tape : source.Sou
     (bodies : tape.bodies.val = scope.input.bodies.val)
     (typed : ExprAt tape demand.instruction expr)
     (verified : Accepted scope snapshot) (present : (selected snapshot demand).isSome) :
-    pairs spell (sourceProgram raw).sorts.interp key snapshot demand = {point | point ∈ (sourceProgram raw).pairs (sourceRel expr) ∧
-      Matches key demand point} := by
+    (pairs spell (sourceProgram raw).sorts.interp key snapshot demand ∩ {point | Matches key demand point}) =
+      {point | point ∈ (sourceProgram raw).pairs (sourceRel expr) ∧ Matches key demand point} := by
   refine Set.Subset.antisymm
     (lower_restricted_pairs sourceAt groundAt bodies typed verified.toDerivationsAt) ?_
   cases found : selected snapshot demand with
@@ -725,8 +710,8 @@ theorem exact_pairs {raw : RawProgram} {query expr : RawExpr} {tape : source.Sou
     have below : (sourceProgram raw).meaningAt (sourceProgram raw).sorts.interp ≤ upper raw tape snapshot spell key :=
       OrderHom.lfp_le _ model
     intro point ⟨member, matched⟩
-    exact covers_source sourceAt verified groundAt bodies typed rfl found
-      ⟨denoteAt_mono _ below _ member, matched⟩
+    exact ⟨covers_source sourceAt verified groundAt bodies typed rfl found
+      ⟨denoteAt_mono _ below _ member, matched⟩, matched⟩
 
 theorem exact_unbound_pairs {raw : RawProgram} {query expr : RawExpr} {tape : source.SourceTape}
     {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym} {key : Nat → GTerm}
@@ -736,8 +721,9 @@ theorem exact_unbound_pairs {raw : RawProgram} {query expr : RawExpr} {tape : so
     (typed : ExprAt tape instruction expr)
     (verified : Accepted scope snapshot) (present : (selected snapshot (TableScan.unbound instruction)).isSome) :
     unbound_pairs spell (sourceProgram raw).sorts.interp key snapshot instruction = (sourceProgram raw).pairs (sourceRel expr) := by
-  rw [unbound_pairs, exact_pairs sourceAt groundAt bodies typed verified present]
   ext point
-  exact and_iff_left (match_unbound key instruction point)
+  have restricted := Set.ext_iff.mp (exact_pairs sourceAt groundAt bodies typed verified present) point
+  simpa only [unbound_pairs, Set.mem_inter_iff, Set.mem_ofPred_eq, match_unbound key instruction point,
+    and_true] using restricted
 
 end RwLogVerified.TableCertificate

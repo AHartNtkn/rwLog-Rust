@@ -335,9 +335,7 @@ private theorem matches_at {demand : table.DemandKey} {value : table.RowValue}
     (tested : table.accepts_value demand value = .ok true) : MatchesValue demand value := by
   cases value with
   | Ground pair => exact tested
-  | Span _ _ =>
-    cases left : demand.left <;> cases right : demand.right <;>
-      simp [table.accepts_value, MatchesValue, left, right, core.option.Option.is_none] at tested ⊢
+  | Span _ _ => trivial
 
 private theorem row_step {scope : ground.Scope} {snapshot : table.TableClaim}
     {demand index : Usize} {after : table.Scan} {replay : table.Replay} (facts : FactsAt scope snapshot)

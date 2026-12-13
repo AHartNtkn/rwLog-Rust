@@ -54,6 +54,9 @@ remaining backend capabilities are tracked below.
 - [x] Replay symbolic meet and sequence derivations for partial tables in
   the same checker used for finite closure. Share the replay arena across
   facts and use constructor buckets to select symbolic meet candidates.
+- [x] Carry scoped rows through ground-restricted demands. Apply the endpoint
+  restriction to the row relation and use the shared unifier to produce
+  terms absent from the source when composing mixed rows.
 - [x] Refute shared source terms in self-disequality guards, including
   hidden variables, before scheduling the span as a table seed.
 - [x] Resume demand discovery, indexed delivery and table export across
@@ -238,10 +241,13 @@ preview. Partial approval stops at the checked row checkpoint and establishes
 source soundness from the supporting facts. The checker reproduces symbolic
 meet and composition with the same scoped unifier used by the protected
 lane. It checks the result against the offered DAG and drops its replay arena
-and the supporting facts after admission. Recursive symbolic products can
-publish previews. Exact closure for these products and specialization of
-their symbolic endpoints remain open. The public ledger records protected
-ranges and each family in service order.
+and the supporting facts after admission. Native snapshots pack reachable
+canonical terms and guard windows while retaining span addresses. A
+nonclosing table can offer a preview and let the circuit compiler try the
+same query. The table remains available if that attempt cannot finish.
+Exact closure for recursive symbolic products and general pattern
+specialization remain open. The public ledger records protected ranges
+and each family in service order.
 Public answer positions use `u128`. Reference rows and family IDs retain
 their existing native address type. When no graph work remains, the
 protected reference can use the full budget.

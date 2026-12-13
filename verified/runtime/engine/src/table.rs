@@ -9,7 +9,7 @@ use rwlog_certificate::table::{
     RowValue, TableArena, TableClaim,
 };
 use rwlog_term::Node;
-use std::collections::{btree_map::Entry, BTreeMap, HashMap, VecDeque};
+use std::collections::{btree_map::Entry, BTreeMap, HashMap, HashSet, VecDeque};
 use std::ops::Bound::{Excluded, Unbounded};
 
 // Small queries normally reach exact closure before a preview pays for itself.
@@ -135,6 +135,7 @@ struct Request {
     first_fact: usize,
     partial_root: Option<DemandKey>,
     offered_facts: usize,
+    offered_alternative: bool,
     preview: Option<Preview>,
     blocked: bool,
     opened: BTreeMap<DemandKey, Demand>,
@@ -155,7 +156,7 @@ impl Request {
 
 pub(crate) enum Progress {
     Pending,
-    Preview(TableClaim),
+    Preview(TableClaim, bool),
     Closed,
     Blocked(Option<TableExport>),
 }
@@ -180,11 +181,7 @@ struct SpanStore {
 impl SpanStore {
     fn new() -> Self {
         Self {
-            arena: TableArena {
-                nodes: Vec::new(),
-                guards: Vec::new(),
-                spans: Vec::new(),
-            },
+            arena: empty_arena(),
             by_span: HashMap::new(),
             by_guard_prefix: HashMap::new(),
             by_term: HashMap::new(),
@@ -297,6 +294,14 @@ fn canonical_span(representatives: &[usize], row: SpanRow) -> SpanRow {
     }
 }
 
+fn empty_arena() -> TableArena {
+    TableArena {
+        nodes: Vec::new(),
+        guards: Vec::new(),
+        spans: Vec::new(),
+    }
+}
+
 pub(crate) struct Saturation {
     closed: BTreeMap<DemandKey, Demand>,
     facts: Vec<Fact>,
@@ -332,6 +337,7 @@ impl Saturation {
             first_fact: self.facts.len(),
             partial_root: publish_partial.then_some(key),
             offered_facts: 0,
+            offered_alternative: false,
             preview: None,
             blocked: false,
             opened: BTreeMap::new(),
@@ -352,9 +358,11 @@ impl Saturation {
             let rows = &request.opened.get(&preview.root)?.facts;
             let progress = match preview.tick(&self.facts, rows, &self.spans) {
                 Some(snapshot) => {
+                    let alternative = request.blocked && !request.offered_alternative;
                     request.offered_facts = preview.fact_end;
+                    request.offered_alternative |= alternative;
                     request.preview = None;
-                    Progress::Preview(snapshot)
+                    Progress::Preview(snapshot, alternative)
                 }
                 None => Progress::Pending,
             };
@@ -389,7 +397,10 @@ impl Saturation {
         let root = request.partial_root?;
         let fact_end = self.facts.len();
         // Doubling pays for copying and checking all supporting facts again.
-        if fact_end < FIRST_PREVIEW_FACTS.max(request.offered_facts.saturating_mul(2)) {
+        let first_blocked_preview = request.blocked && !request.offered_alternative;
+        if !first_blocked_preview
+            && fact_end < FIRST_PREVIEW_FACTS.max(request.offered_facts.saturating_mul(2))
+        {
             return None;
         }
         let table = request.opened.get(&root)?;
@@ -408,11 +419,7 @@ impl Saturation {
             last_value: None,
             facts: Vec::with_capacity(fact_end),
             rows: Vec::with_capacity(new_rows),
-            arena: TableArena {
-                nodes: Vec::new(),
-                guards: Vec::new(),
-                spans: Vec::new(),
-            },
+            arena: ArenaExport::new(),
         })
     }
 
@@ -436,9 +443,9 @@ impl Saturation {
             current: Some((root, table.facts.into_iter(), Vec::new())),
             finished: Vec::new(),
             first_new_fact: request.offered_facts,
-            arena: Some(store.arena),
+            source: store.arena,
             representatives: store.representatives,
-            canonicalized: 0,
+            arena: ArenaExport::new(),
         })
     }
 
@@ -513,7 +520,7 @@ impl Saturation {
                     Reason::Leaf,
                 )?,
                 Seed::Empty => (),
-                Seed::Unsupported if key.left.is_none() && key.right.is_none() => {
+                Seed::Unsupported => {
                     let work = SpanWork::source(
                         scope.input,
                         key.instruction,
@@ -525,7 +532,6 @@ impl Saturation {
                         reason: Reason::Leaf,
                     });
                 }
-                Seed::Unsupported => request.blocked = true,
             },
             Instruction::Call { definition } => {
                 let body = *scope.input.bodies.get(definition)?;
@@ -691,10 +697,6 @@ impl Saturation {
         left: usize,
         right: usize,
     ) -> Option<()> {
-        if demand.left.is_some() || demand.right.is_some() {
-            request.blocked = true;
-            return Some(());
-        }
         let first = self.spans.operand(self.facts.get(left)?.value)?;
         let second = self.spans.operand(self.facts.get(right)?.value)?;
         let work = SpanWork::operands(operation, first, second, self.spans.arena.guards.len())?;
@@ -877,10 +879,137 @@ impl Saturation {
             current: None,
             finished: Vec::new(),
             first_new_fact: 0,
-            arena: Some(self.spans.arena),
+            source: self.spans.arena,
             representatives: self.spans.representatives,
-            canonicalized: 0,
+            arena: ArenaExport::new(),
         }
+    }
+}
+
+enum ArenaStep {
+    Fact(Fact),
+    Pending,
+    Done,
+}
+
+enum ExportNode {
+    Visit(usize),
+    Append(usize, usize, usize),
+}
+
+struct ExportSpan {
+    id: usize,
+    row: SpanRow,
+    first_guard: usize,
+    next_guard: usize,
+    pending_guard: Option<usize>,
+}
+
+/// Copy the certificate's referenced spans and their canonical term DAG.
+/// The checker needs every fact in the snapshot, including root prerequisites.
+struct ArenaExport {
+    fact: usize,
+    seen_spans: HashSet<usize>,
+    terms: HashMap<usize, usize>,
+    pending: Vec<ExportNode>,
+    span: Option<ExportSpan>,
+    output: TableArena,
+}
+
+impl ArenaExport {
+    fn new() -> Self {
+        Self {
+            fact: 0,
+            seen_spans: HashSet::new(),
+            terms: HashMap::new(),
+            pending: Vec::new(),
+            span: None,
+            output: empty_arena(),
+        }
+    }
+
+    fn step(
+        &mut self,
+        facts: &[Fact],
+        source: &TableArena,
+        representatives: &[usize],
+    ) -> ArenaStep {
+        if let Some(job) = self.pending.pop() {
+            match job {
+                ExportNode::Visit(id) if self.terms.contains_key(&id) => (),
+                ExportNode::Visit(id) => match canonical_node(representatives, source.nodes[id]) {
+                    Node::App(left, right) => self.pending.extend([
+                        ExportNode::Append(id, left, right),
+                        ExportNode::Visit(right),
+                        ExportNode::Visit(left),
+                    ]),
+                    leaf => {
+                        self.terms.insert(id, self.output.nodes.len());
+                        self.output.nodes.push(leaf);
+                    }
+                },
+                ExportNode::Append(id, left, right) => {
+                    let node = Node::App(self.terms[&left], self.terms[&right]);
+                    self.terms.insert(id, self.output.nodes.len());
+                    self.output.nodes.push(node);
+                }
+            }
+            return ArenaStep::Pending;
+        }
+
+        if let Some(span) = &mut self.span {
+            if let Some(guard) = span.pending_guard.take() {
+                self.output.guards.push(self.terms[&guard]);
+            } else if span.next_guard < span.row.end_guard {
+                let guard = representatives[source.guards[span.next_guard]];
+                self.pending.push(ExportNode::Visit(guard));
+                span.pending_guard = Some(guard);
+                span.next_guard += 1;
+            } else {
+                let row = SpanRow {
+                    left: self.terms[&span.row.left],
+                    right: self.terms[&span.row.right],
+                    first_guard: span.first_guard,
+                    end_guard: self.output.guards.len(),
+                    ..span.row
+                };
+                let end = self.output.spans.len();
+                if end > span.id {
+                    self.output.spans[span.id] = row;
+                } else {
+                    // A discarded demand can leave unused IDs before this live span.
+                    self.output.spans.push(row);
+                }
+                if end >= span.id {
+                    self.span = None;
+                }
+            }
+            return ArenaStep::Pending;
+        }
+
+        let Some(&fact) = facts.get(self.fact) else {
+            return ArenaStep::Done;
+        };
+        self.fact += 1;
+        if let RowValue::Span(id, _) = fact.value {
+            if self.seen_spans.insert(id) {
+                let row = canonical_span(representatives, source.spans[id]);
+                self.pending
+                    .extend([ExportNode::Visit(row.right), ExportNode::Visit(row.left)]);
+                self.span = Some(ExportSpan {
+                    id,
+                    row,
+                    first_guard: self.output.guards.len(),
+                    next_guard: row.first_guard,
+                    pending_guard: None,
+                });
+            }
+        }
+        ArenaStep::Fact(fact)
+    }
+
+    fn finish(&mut self) -> TableArena {
+        std::mem::replace(&mut self.output, empty_arena())
     }
 }
 
@@ -892,7 +1021,7 @@ struct Preview {
     last_value: Option<RowValue>,
     facts: Vec<Fact>,
     rows: Vec<Row>,
-    arena: TableArena,
+    arena: ArenaExport,
 }
 
 impl Preview {
@@ -902,25 +1031,17 @@ impl Preview {
         rows: &BTreeMap<RowValue, usize>,
         spans: &SpanStore,
     ) -> Option<TableClaim> {
-        if self.facts.len() < self.fact_end {
-            self.facts.push(facts[self.facts.len()]);
-            return None;
-        }
-        if let Some(&node) = spans.arena.nodes.get(self.arena.nodes.len()) {
-            self.arena
-                .nodes
-                .push(canonical_node(&spans.representatives, node));
-            return None;
-        }
-        if let Some(&guard) = spans.arena.guards.get(self.arena.guards.len()) {
-            self.arena.guards.push(spans.representatives[guard]);
-            return None;
-        }
-        if let Some(&span) = spans.arena.spans.get(self.arena.spans.len()) {
-            self.arena
-                .spans
-                .push(canonical_span(&spans.representatives, span));
-            return None;
+        match self.arena.step(
+            &facts[..self.fact_end],
+            &spans.arena,
+            &spans.representatives,
+        ) {
+            ArenaStep::Fact(fact) => {
+                self.facts.push(fact);
+                return None;
+            }
+            ArenaStep::Pending => return None,
+            ArenaStep::Done => (),
         }
         let next = match self.last_value {
             Some(value) => rows.range((Excluded(value), Unbounded)).next(),
@@ -940,11 +1061,7 @@ impl Preview {
                     demand: self.root,
                     rows: std::mem::take(&mut self.rows),
                 }],
-                arena: Some(TableArena {
-                    nodes: std::mem::take(&mut self.arena.nodes),
-                    guards: std::mem::take(&mut self.arena.guards),
-                    spans: std::mem::take(&mut self.arena.spans),
-                }),
+                arena: Some(self.arena.finish()),
             }),
         }
     }
@@ -958,32 +1075,12 @@ pub(crate) struct TableExport {
     current: Option<(DemandKey, OrderedRows, Vec<Row>)>,
     finished: Vec<DemandRows>,
     first_new_fact: usize,
-    arena: Option<TableArena>,
+    source: TableArena,
     representatives: Vec<usize>,
-    canonicalized: usize,
+    arena: ArenaExport,
 }
 
 impl TableExport {
-    fn canonicalize(&mut self) -> Option<()> {
-        let arena = self.arena.as_mut()?;
-        // The checker may replay the same shape with different internal sharing.
-        // Advertise one representative per shape without changing live operands.
-        let index = self.canonicalized;
-        if let Some(node) = arena.nodes.get_mut(index) {
-            *node = canonical_node(&self.representatives, *node);
-        } else {
-            let index = index - arena.nodes.len();
-            if let Some(guard) = arena.guards.get_mut(index) {
-                *guard = self.representatives[*guard];
-            } else {
-                let span = arena.spans.get_mut(index - arena.guards.len())?;
-                *span = canonical_span(&self.representatives, *span);
-            }
-        }
-        self.canonicalized += 1;
-        Some(())
-    }
-
     pub(crate) fn tick(&mut self) -> Option<TableClaim> {
         if let Some((demand, source, rows)) = &mut self.current {
             if let Some((value, fact)) = source.next() {
@@ -1004,12 +1101,22 @@ impl TableExport {
                 self.current = Some((demand, table.facts.into_iter(), Vec::new()));
                 None
             }
-            None if self.canonicalize().is_some() => None,
-            None => Some(TableClaim {
-                facts: std::mem::take(&mut self.facts),
-                demands: std::mem::take(&mut self.finished),
-                arena: self.arena.take(),
-            }),
+            None => {
+                if !self.source.spans.is_empty()
+                    && !matches!(
+                        self.arena
+                            .step(&self.facts, &self.source, &self.representatives),
+                        ArenaStep::Done
+                    )
+                {
+                    return None;
+                }
+                Some(TableClaim {
+                    facts: std::mem::take(&mut self.facts),
+                    demands: std::mem::take(&mut self.finished),
+                    arena: Some(self.arena.finish()),
+                })
+            }
         }
     }
 }

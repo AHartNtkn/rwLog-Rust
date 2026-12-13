@@ -289,7 +289,7 @@ def RowProof (facts : List table.Fact) (demand : table.DemandKey) (row : table.R
 
 def MatchesValue (demand : table.DemandKey) : table.RowValue → Prop
   | .Ground pair => table.DemandKey.accepts demand pair = .ok true
-  | .Span _ _ => demand.left = none ∧ demand.right = none
+  | .Span _ _ => True
 
 def sequenceStart (demand : table.DemandKey) (instruction : Usize) (reverse : Bool) : table.DemandKey :=
   if reverse then ⟨instruction, none, demand.right⟩ else ⟨instruction, demand.left, none⟩
@@ -341,7 +341,7 @@ def Coverage (scope : ground.Scope) (snapshot : table.TableClaim)
         ∀ y, Has b.val y → Has output.val (sequencePair x y reverse)
 
 def CheckedSeed (scope : ground.Scope) (arena : Option table.TableArena) (fact : table.Fact) : Prop :=
-  fact.reason = .Leaf ∧ fact.demand.left = none ∧ fact.demand.right = none ∧
+  fact.reason = .Leaf ∧
   ∃ stored index row, arena = some stored ∧ fact.value = .Span index false ∧
     stored.spans.val[index.val]? = some row ∧
     (∃ lhs rhs window, scope.input.instructions.val[fact.demand.instruction.val]? = some (.Span lhs rhs window)) ∧
