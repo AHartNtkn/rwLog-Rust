@@ -550,15 +550,24 @@ structure family.ClaimEntry where
   empty : Bool
 
 /-- [rwlog_certificate::table::RowValue]
-    Source: 'certificate/src/table.rs', lines 111:0-115:1
+    Source: 'certificate/src/table.rs', lines 115:0-119:1
     Visibility: public -/
 @[discriminant isize]
 inductive table.RowValue where
 | Ground : (Std.Usize × Std.Usize) → table.RowValue
 | Span : Std.Usize → Bool → table.RowValue
 
+/-- [rwlog_certificate::table::Product]
+    Source: 'certificate/src/table.rs', lines 269:0-274:1
+    Visibility: public -/
+structure table.Product where
+  compose : Bool
+  first : table.RowValue
+  second : table.RowValue
+  output : Std.Usize
+
 /-- [rwlog_certificate::table::Row]
-    Source: 'certificate/src/table.rs', lines 246:0-249:1
+    Source: 'certificate/src/table.rs', lines 250:0-253:1
     Visibility: public -/
 structure table.Row where
   value : table.RowValue
@@ -573,14 +582,14 @@ structure table.DemandKey where
   right : Option Std.Usize
 
 /-- [rwlog_certificate::table::DemandRows]
-    Source: 'certificate/src/table.rs', lines 251:0-254:1
+    Source: 'certificate/src/table.rs', lines 255:0-258:1
     Visibility: public -/
 structure table.DemandRows where
   demand : table.DemandKey
   rows : alloc.vec.Vec table.Row
 
 /-- [rwlog_certificate::table::Reason]
-    Source: 'certificate/src/table.rs', lines 104:0-108:1
+    Source: 'certificate/src/table.rs', lines 108:0-112:1
     Visibility: public -/
 @[discriminant isize]
 inductive table.Reason where
@@ -589,7 +598,7 @@ inductive table.Reason where
 | Both : Std.Usize → Std.Usize → table.Reason
 
 /-- [rwlog_certificate::table::Fact]
-    Source: 'certificate/src/table.rs', lines 239:0-243:1
+    Source: 'certificate/src/table.rs', lines 243:0-247:1
     Visibility: public -/
 structure table.Fact where
   demand : table.DemandKey
@@ -608,7 +617,7 @@ structure machine.Row where
   end_guard : Std.Usize
 
 /-- [rwlog_certificate::table::TableArena]
-    Source: 'certificate/src/table.rs', lines 232:0-236:1
+    Source: 'certificate/src/table.rs', lines 236:0-240:1
     Visibility: public -/
 structure table.TableArena where
   nodes : alloc.vec.Vec rwlog_term.view.Node
@@ -616,12 +625,13 @@ structure table.TableArena where
   spans : alloc.vec.Vec machine.Row
 
 /-- [rwlog_certificate::table::TableClaim]
-    Source: 'certificate/src/table.rs', lines 256:0-261:1
+    Source: 'certificate/src/table.rs', lines 260:0-266:1
     Visibility: public -/
 structure table.TableClaim where
   facts : alloc.vec.Vec table.Fact
   demands : alloc.vec.Vec table.DemandRows
   arena : Option table.TableArena
+  products : alloc.vec.Vec table.Product
 
 /-- [rwlog_certificate::family_spans::SpanArena]
     Source: 'certificate/src/family_spans.rs', lines 10:0-14:1 -/
@@ -699,8 +709,29 @@ inductive ground.Seed where
 | Empty : ground.Seed
 | Pair : Std.Usize → Std.Usize → ground.Seed
 
+/-- [rwlog_certificate::table::ProductCursor]
+    Source: 'certificate/src/table.rs', lines 391:0-408:1 -/
+@[discriminant isize]
+inductive table.ProductCursor where
+| Meet :
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  table.ProductCursor
+| Join :
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  Bool →
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  table.ProductCursor
+
 /-- [rwlog_certificate::table::CompareSpan]
-    Source: 'certificate/src/table.rs', lines 140:0-147:1 -/
+    Source: 'certificate/src/table.rs', lines 144:0-151:1 -/
 structure table.CompareSpan where
   pending : rwlog_graph.lowering.Stack (Std.Usize × Std.Usize)
   matched : alloc.vec.Vec (Option Std.Usize)
@@ -828,7 +859,7 @@ structure family_spans.SpanWork where
   job : family_spans.Job
 
 /-- [rwlog_certificate::table::Scan]
-    Source: 'certificate/src/table.rs', lines 313:0-358:1 -/
+    Source: 'certificate/src/table.rs', lines 326:0-388:1 -/
 @[discriminant isize]
 inductive table.Scan where
 | Initial : table.Scan
@@ -852,6 +883,13 @@ inductive table.Scan where
   Bool →
   table.Scan
 | Meet : Std.Usize → Std.Usize → Std.Usize → Std.Usize → table.Scan
+| ProductMeet :
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  Option Std.Usize →
+  table.Scan
 | Join :
   Std.Usize →
   Std.Usize →
@@ -860,18 +898,25 @@ inductive table.Scan where
   Std.Usize →
   Option (Std.Usize × Std.Usize) →
   table.Scan
+| CloseProduct :
+  table.ProductCursor →
+  Option Std.Usize →
+  Std.Usize →
+  family_spans.SpanWork →
+  table.Scan
+| CompareProduct : table.ProductCursor → table.CompareSpan → table.Scan
 | Accepted : table.Scan
 | Rejected : table.Scan
 
 /-- [rwlog_certificate::table::Replay]
-    Source: 'certificate/src/table.rs', lines 264:0-268:1 -/
+    Source: 'certificate/src/table.rs', lines 277:0-281:1 -/
 structure table.Replay where
   nodes : alloc.vec.Vec rwlog_term.view.Node
   guards : alloc.vec.Vec Std.Usize
   rows : alloc.vec.Vec (Option machine.Row)
 
 /-- [rwlog_certificate::table::CheckState]
-    Source: 'certificate/src/table.rs', lines 299:0-302:1 -/
+    Source: 'certificate/src/table.rs', lines 312:0-315:1 -/
 structure table.CheckState where
   scan : table.Scan
   replay : table.Replay
@@ -914,7 +959,7 @@ inductive family_spans.SpanWorkStep where
 | DiscardReadback : family_spans.SpanWorkStep
 
 /-- [rwlog_certificate::table::CompareSpanStep]
-    Source: 'certificate/src/table.rs', lines 134:0-138:1 -/
+    Source: 'certificate/src/table.rs', lines 138:0-142:1 -/
 @[discriminant isize]
 inductive table.CompareSpanStep where
 | Pending : table.CompareSpanStep
@@ -1411,7 +1456,7 @@ inductive query.Admission where
 | Partial : table.TableClaim → table.CheckState → query.Admission
 
 /-- [rwlog_certificate::query::Advance]
-    Source: 'certificate/src/query.rs', lines 59:0-64:1
+    Source: 'certificate/src/query.rs', lines 60:0-65:1
     Visibility: public -/
 structure query.Advance where
   report : gate.Advance
@@ -1420,7 +1465,7 @@ structure query.Advance where
   «end» : Std.U128
 
 /-- [rwlog_certificate::query::Query]
-    Source: 'certificate/src/query.rs', lines 66:0-74:1
+    Source: 'certificate/src/query.rs', lines 67:0-75:1
     Visibility: public -/
 structure query.Query where
   «protected» : gate.Query

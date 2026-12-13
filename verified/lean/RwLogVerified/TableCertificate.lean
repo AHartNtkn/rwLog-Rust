@@ -44,9 +44,7 @@ theorem reverse_relation (spell : Nat → Sym) (M : Interp) (key : Nat → GTerm
             ScopedSpans.rowDenotation_swap]
           rfl
 
-def relationRows (spell : Nat → Sym) (M : Interp) (key : Nat → GTerm)
-    (arena : Option table.TableArena) (rows : Slice table.Row) : PRel :=
-  {point | ∃ value, HasValue rows.val value ∧ point ∈ valueRelation spell M key arena value}
+export TableScan (relationRows)
 
 theorem relationRows_ground {spell : Nat → Sym} {M : Interp} {key : Nat → GTerm}
     {arena : Option table.TableArena} {rows : Slice table.Row} (ground : TableScan.AllGround rows.val) :
@@ -80,13 +78,6 @@ def unboundGroundPairs (key : Nat → GTerm) (snapshot : table.TableClaim) (inst
   match selected snapshot (TableScan.unbound instruction) with
   | some rows => decodedRows key rows
   | none => ∅
-
-private theorem decode_injective {key : Nat → GTerm} (distinct : Function.Injective key) :
-    Function.Injective (decode key) := by
-  intro a b eq
-  have fields := Prod.mk.inj eq
-  exact Prod.ext (UScalar.eq_of_val_eq (distinct fields.1))
-    (UScalar.eq_of_val_eq (distinct fields.2))
 
 private theorem match_unbound (key : Nat → GTerm) (instruction : Usize) (point : GTerm × GTerm) :
     Matches key ⟨instruction, none, none⟩ point := by
@@ -325,6 +316,21 @@ private theorem fact_value_typed {raw : RawProgram} {query : RawExpr} {tape : so
       rw [value]
       exact ⟨storage, row, span, arenaAt, rowAt, decoded⟩
 
+private theorem selected_value_typed {raw : RawProgram} {query : RawExpr}
+    {tape : source.SourceTape} {scope : ground.Scope} {snapshot : table.TableClaim}
+    {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts}
+    (sourceAt : SourceAt raw query tape) (groundAt : GroundCertificate.ScopeAt tape scope spell key S)
+    (bodies : tape.bodies.val = scope.input.bodies.val) (verified : DerivationsAt scope snapshot)
+    {demand : table.DemandKey} {expr : RawExpr} {rows : Slice table.Row} {value : table.RowValue}
+    (found : selected snapshot demand = some rows) (typed : ExprAt tape demand.instruction expr)
+    (present : HasValue rows.val value) :
+    TableScan.ValueTyped spell snapshot.arena value := by
+  obtain ⟨row, stored, atValue⟩ := present
+  obtain ⟨_, facts, checked, proofs⟩ := verified.rows _ _ found
+  obtain ⟨fact, placed, atDemand, same⟩ := proofs row stored
+  have geometry := fact_value_typed sourceAt groundAt bodies checked placed (atDemand.symm ▸ typed)
+  simpa only [same, atValue] using geometry
+
 /-- Every symbolic table value reachable from a typed demand has a checked scoped row. -/
 theorem row_span {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
     {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym} {key : Nat → GTerm}
@@ -337,11 +343,7 @@ theorem row_span {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
     (selectedHere : selected snapshot demand = some rows) (present : HasValue rows.val (.Span spanId reverse)) :
     ∃ storage row span, snapshot.arena = some storage ∧ storage.spans.val[spanId.val]? = some row ∧
       DirectReference.RowSpanAt storage.nodes.deref spell storage.guards.val row span := by
-  obtain ⟨row, stored, symbolic⟩ := present
-  obtain ⟨_, facts, checked, proofs⟩ := verified.rows _ _ selectedHere
-  obtain ⟨fact, placed, atDemand, same⟩ := proofs row stored
-  have geometry := fact_value_typed sourceAt groundAt bodies checked placed (atDemand.symm ▸ typed)
-  simpa only [same, symbolic, TableScan.ValueTyped] using geometry
+  exact selected_value_typed sourceAt groundAt bodies verified selectedHere typed present
 
 private theorem seed_meaning {scope : ground.Scope} {arena : Option table.TableArena} {fact : table.Fact}
     {tape : source.SourceTape} {expr : RawExpr} {spell : Nat → Sym} {key : Nat → GTerm} {M : Interp}
@@ -466,13 +468,6 @@ private theorem fact_sound {raw : RawProgram} {query : RawExpr} {tape : source.S
       rw [semantic]
       exact lower
 
-private theorem decode_ground_rows {spell : Nat → Sym} {M : Interp} {key : Nat → GTerm}
-    {arena : Option table.TableArena} {rows : Slice table.Row} {point : GTerm × GTerm}
-    (ground : TableScan.AllGround rows.val) (member : point ∈ relationRows spell M key arena rows) :
-    ∃ pair, Has rows.val pair ∧ decode key pair = point := by
-  rw [relationRows_ground ground] at member
-  exact member
-
 private theorem show_ground_row {spell : Nat → Sym} {M : Interp} {key : Nat → GTerm}
     {arena : Option table.TableArena} {rows : Slice table.Row} {point : GTerm × GTerm} {pair : Pair}
     (present : Has rows.val pair) (meaning : decode key pair = point) :
@@ -521,6 +516,9 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
     {output : Slice table.Row} (selectedHere : selected snapshot demand = some output) :
     {point | point ∈ denoteAt (sourceProgram raw).sorts.interp (upper raw tape snapshot spell key)
       (sourceRel expr) ∧ Matches key demand point} ⊆ relationRows spell (sourceProgram raw).sorts.interp key snapshot.arena output := by
+  have sourceInput := leaf_input groundAt
+  have groundInputs : TableScan.GroundInputs scope tape key :=
+    fun _ marked => GroundCertificate.ground_source groundAt marked
   induction typed generalizing demand output with
   | zero => simp [sourceRel, denoteAt]
   | span instruction shape =>
@@ -571,53 +569,74 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
       exact ⟨value, covered value (.inl present), meaning⟩
     · obtain ⟨value, present, meaning⟩ := right rfl bAt ⟨member, matched⟩
       exact ⟨value, covered value (.inr present), meaning⟩
-  | and instruction _ _ _ _ left right =>
+  | and instruction _ _ typedLeft typedRight left right =>
     obtain ⟨a, b, aAt, bAt, covered⟩ :=
       verified.closure _ _ _ selectedHere (address.symm ▸ (groundAt.expressions ▸ instruction))
     intro point ⟨member, matched⟩
     change point ∈ _ ∩ _ at member
-    have leftMember := left rfl aAt ⟨member.1, matched⟩
-    have rightMember := right rfl bAt ⟨member.2, matched⟩
-    rcases covered.1 with absent | absent | ⟨allLeft, allRight⟩
-    · obtain ⟨_, ⟨row, present, _⟩, _⟩ := leftMember
-      simp [absent] at present
-    · obtain ⟨_, ⟨row, present, _⟩, _⟩ := rightMember
-      simp [absent] at present
-    · obtain ⟨p, atLeft, pAt⟩ := decode_ground_rows allLeft leftMember
-      obtain ⟨q, atRight, qAt⟩ := decode_ground_rows allRight rightMember
-      obtain rfl := decode_injective groundAt.key_injective (pAt.trans qAt.symm)
-      exact show_ground_row (covered.2 p atLeft atRight) pAt
-  | seq instruction _ _ _ _ left right =>
-    obtain ⟨reverse, a, aAt, allOuter, covered⟩ :=
+    obtain ⟨first, firstStored, firstAt⟩ := left rfl aAt ⟨member.1, matched⟩
+    obtain ⟨second, secondStored, secondAt⟩ := right rfl bAt ⟨member.2, matched⟩
+    exact covered first second firstStored secondStored _ sourceInput groundInputs groundAt.distinct groundAt.key_injective
+      (selected_value_typed sourceAt groundAt bodies verified.toDerivationsAt aAt typedLeft firstStored)
+      (selected_value_typed sourceAt groundAt bodies verified.toDerivationsAt bAt typedRight secondStored)
+      ⟨firstAt, secondAt⟩
+  | @seq _ lpc rpc _ _ instruction _ _ typedLeft typedRight left right =>
+    obtain ⟨reverse, a, aAt, covered⟩ :=
       verified.closure _ _ _ selectedHere (address.symm ▸ (groundAt.expressions ▸ instruction))
     rintro point ⟨⟨middle, first, second⟩, matched⟩
     cases reverse with
     | false =>
-      simp [TableScan.sequenceStart] at aAt
-      obtain ⟨p, found, pAt⟩ := decode_ground_rows allOuter (left rfl aAt ⟨first, matched.1, by simp⟩)
-      obtain ⟨b, bAt, allInner, joined⟩ := covered p found
-      simp [TableScan.sequenceFollow] at bAt
-      have matchedMiddle (expected : Usize) (bound : some p.2 = some expected) :
-          middle = key expected.val := by
-        obtain rfl : p.2 = expected := Option.some.inj bound
-        exact (congrArg Prod.snd pAt).symm
-      obtain ⟨q, retained, qAt⟩ := decode_ground_rows allInner (right rfl bAt ⟨second, matchedMiddle, matched.2⟩)
-      have firstAt := congrArg Prod.fst pAt
-      have secondAt := congrArg Prod.snd qAt
-      exact show_ground_row (joined q retained) (Prod.ext firstAt secondAt)
+      change selected snapshot ⟨lpc, demand.left, none⟩ = some a at aAt
+      obtain ⟨outer, outerStored, outerAt⟩ := left rfl aAt ⟨first, matched.1, by simp⟩
+      obtain ⟨b, bAt, joined⟩ := covered outer outerStored
+      let next := TableScan.sequenceTarget demand rpc outer false
+      change selected snapshot next = some b at bAt
+      have nextAt : next.instruction = rpc := by cases outer <;> rfl
+      have nextMatches : Matches key next (middle, point.2) := by
+        cases outer with
+        | Ground pair =>
+          refine ⟨?_, matched.2⟩
+          intro expected bound
+          have same : pair.2 = expected := Option.some.inj bound
+          subst expected
+          change (point.1, middle) ∈ ({decode key pair} : PRel) at outerAt
+          exact congrArg Prod.snd (Set.mem_singleton_iff.mp outerAt)
+        | Span _ _ =>
+          refine ⟨?_, matched.2⟩
+          intro _ impossible
+          cases impossible
+      obtain ⟨inner, innerStored, innerAt⟩ := right nextAt bAt ⟨second, nextMatches⟩
+      exact joined inner innerStored _ sourceInput groundInputs groundAt.distinct groundAt.key_injective
+        (selected_value_typed sourceAt groundAt bodies verified.toDerivationsAt aAt typedLeft outerStored)
+        (selected_value_typed sourceAt groundAt bodies verified.toDerivationsAt bAt
+          (nextAt.symm ▸ typedRight) innerStored)
+        ⟨middle, outerAt, innerAt⟩
     | true =>
-      simp [TableScan.sequenceStart] at aAt
-      obtain ⟨p, found, pAt⟩ := decode_ground_rows allOuter (right rfl aAt ⟨second, by simp, matched.2⟩)
-      obtain ⟨b, bAt, allInner, joined⟩ := covered p found
-      simp [TableScan.sequenceFollow] at bAt
-      have matchedMiddle (expected : Usize) (bound : some p.1 = some expected) :
-          middle = key expected.val := by
-        obtain rfl : p.1 = expected := Option.some.inj bound
-        exact (congrArg Prod.fst pAt).symm
-      obtain ⟨q, retained, qAt⟩ := decode_ground_rows allInner (left rfl bAt ⟨first, matched.1, matchedMiddle⟩)
-      have firstAt := congrArg Prod.fst qAt
-      have secondAt := congrArg Prod.snd pAt
-      exact show_ground_row (joined q retained) (Prod.ext firstAt secondAt)
+      change selected snapshot ⟨rpc, none, demand.right⟩ = some a at aAt
+      obtain ⟨outer, outerStored, outerAt⟩ := right rfl aAt ⟨second, by simp, matched.2⟩
+      obtain ⟨b, bAt, joined⟩ := covered outer outerStored
+      let next := TableScan.sequenceTarget demand lpc outer true
+      change selected snapshot next = some b at bAt
+      have nextAt : next.instruction = lpc := by cases outer <;> rfl
+      have nextMatches : Matches key next (point.1, middle) := by
+        cases outer with
+        | Ground pair =>
+          refine ⟨matched.1, ?_⟩
+          intro expected bound
+          have same : pair.1 = expected := Option.some.inj bound
+          subst expected
+          change (middle, point.2) ∈ ({decode key pair} : PRel) at outerAt
+          exact congrArg Prod.fst (Set.mem_singleton_iff.mp outerAt)
+        | Span _ _ =>
+          refine ⟨matched.1, ?_⟩
+          intro _ impossible
+          cases impossible
+      obtain ⟨inner, innerStored, innerAt⟩ := left nextAt bAt ⟨first, nextMatches⟩
+      exact joined inner innerStored _ sourceInput groundInputs groundAt.distinct groundAt.key_injective
+        (selected_value_typed sourceAt groundAt bodies verified.toDerivationsAt bAt
+          (nextAt.symm ▸ typedLeft) innerStored)
+        (selected_value_typed sourceAt groundAt bodies verified.toDerivationsAt aAt typedRight outerStored)
+        ⟨middle, innerAt, outerAt⟩
   | conv instruction _ _ body =>
     obtain ⟨rows, found, covered⟩ :=
       verified.closure _ _ _ selectedHere (address.symm ▸ (groundAt.expressions ▸ instruction))

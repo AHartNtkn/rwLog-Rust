@@ -175,10 +175,12 @@ private def AtScan (scope : ground.Scope) (snapshot : table.TableClaim) (arena :
   | .Record i span row => FactsPrefix scope snapshot (i.val + 1) ∧
       TableReplay.ReplayAt scope snapshot arena ∧ TableReplay.RowLink snapshot arena span row
   | .Row demand row => FactsAt scope snapshot ∧ DemandPrefix snapshot demand.val ∧
-      InDemand snapshot demand.val row.val
-  | .RowsDone => FactsAt scope snapshot ∧ RowsAt snapshot
-  | .Closure _ | .Copy .. | .Meet .. | .Join .. | .Accepted =>
-      FactsAt scope snapshot ∧ RowsAt snapshot ∧ TableClosure.At scope snapshot state
+      InDemand snapshot demand.val row.val ∧ TableReplay.ReplayAt scope snapshot arena
+  | .RowsDone => FactsAt scope snapshot ∧ RowsAt snapshot ∧ TableReplay.ReplayAt scope snapshot arena
+  | .Closure _ | .Copy .. | .Meet .. | .ProductMeet .. | .Join .. | .CloseProduct .. |
+      .CompareProduct .. | .Accepted =>
+      FactsAt scope snapshot ∧ RowsAt snapshot ∧ TableClosure.At scope snapshot arena state ∧
+        TableReplay.ReplayAt scope snapshot arena
 
 def At (scope : ground.Scope) (snapshot : table.TableClaim) (state : table.CheckState) : Prop :=
   AtScan scope snapshot state.replay state.scan
@@ -198,13 +200,13 @@ theorem derivations {scope : ground.Scope} {snapshot : table.TableClaim} {state 
     (checked : At scope snapshot state) (done : state.scan = .RowsDone) :
     TableScan.DerivationsAt scope snapshot := by
   simp only [At, done, AtScan] at checked
-  exact derivations_of_rows checked.1 checked.2
+  exact derivations_of_rows checked.1 checked.2.1
 
 theorem accepted {scope : ground.Scope} {snapshot : table.TableClaim} {state : table.CheckState}
     (checked : At scope snapshot state) (done : state.scan = .Accepted) :
     TableScan.Accepted scope snapshot := by
   simp only [At, done, AtScan] at checked
-  exact ⟨derivations_of_rows checked.1 checked.2.1, checked.2.2⟩
+  exact ⟨derivations_of_rows checked.1 checked.2.1, checked.2.2.1⟩
 
 private theorem rejected {scope : ground.Scope} {snapshot : table.TableClaim}
     {after : table.Scan} {replay : table.Replay} (executed : ok table.Scan.Rejected = .ok after) :
@@ -229,7 +231,7 @@ private theorem fact_step {scope : ground.Scope} {snapshot : table.TableClaim}
   | none =>
     simp only [read] at executed
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective executed).symm
-    exact ⟨facts_done checked read, prefix_initial _ _, row_initial _ _⟩
+    exact ⟨facts_done checked read, prefix_initial _ _, row_initial _ _, arena⟩
   | some fact =>
     simp only [read] at executed
     obtain ⟨valid, run, remaining⟩ := returnedBind executed
@@ -316,12 +318,13 @@ private theorem compare_step {scope : ground.Scope} {snapshot : table.TableClaim
 
 private theorem move_closure {scope : ground.Scope} {snapshot : table.TableClaim}
     {before after : table.Scan} {replay written : table.Replay}
-    (facts : FactsAt scope snapshot) (rows : RowsAt snapshot) (checked : TableClosure.At scope snapshot before)
+    (facts : FactsAt scope snapshot) (rows : RowsAt snapshot)
+    (checked : TableClosure.At scope snapshot replay before) (arena : TableReplay.ReplayAt scope snapshot replay)
     (executed : table.check_scan scope snapshot before replay = .ok (after, written)) :
     AtScan scope snapshot written after := by
-  have next := TableClosure.step_preserves rows checked executed
+  obtain ⟨next, geometry⟩ := TableClosure.step_preserves rows arena checked executed
   cases after <;> first
-    | exact ⟨facts, rows, next⟩
+    | exact ⟨facts, rows, next, geometry⟩
     | exact next.elim
     | trivial
 
@@ -340,6 +343,7 @@ private theorem matches_at {demand : table.DemandKey} {value : table.RowValue}
 private theorem row_step {scope : ground.Scope} {snapshot : table.TableClaim}
     {demand index : Usize} {after : table.Scan} {replay : table.Replay} (facts : FactsAt scope snapshot)
     (previous : DemandPrefix snapshot demand.val) (current : InDemand snapshot demand.val index.val)
+    (arena : TableReplay.ReplayAt scope snapshot replay)
     (executed : table.check_row scope snapshot demand index = .ok after) : AtScan scope snapshot replay after := by
   unfold table.check_row at executed
   simp only [read_vec, bind_ok] at executed
@@ -347,7 +351,7 @@ private theorem row_step {scope : ground.Scope} {snapshot : table.TableClaim}
   | none =>
     simp only [entryAt] at executed
     obtain rfl := (Result.ok_injective executed).symm
-    exact ⟨facts, rows_done previous entryAt⟩
+    exact ⟨facts, rows_done previous entryAt, arena⟩
   | some entry =>
     simp only [entryAt] at executed
     obtain ⟨orderAfterFirst, rows⟩ := current entry entryAt
@@ -392,7 +396,7 @@ private theorem row_step {scope : ground.Scope} {snapshot : table.TableClaim}
         simp only [rowAt] at remaining
         obtain ⟨next, added, done⟩ := returnedBind remaining
         obtain rfl := (Result.ok_injective done).symm
-        refine ⟨facts, ?_, row_initial _ _⟩
+        refine ⟨facts, ?_, row_initial _ _, arena⟩
         rw [value_added added]
         exact prefix_push previous entryAt (entry_done ordered rows rowAt)
       | some row =>
@@ -419,7 +423,7 @@ private theorem row_step {scope : ground.Scope} {snapshot : table.TableClaim}
                     AtScan scope snapshot replay after := by
                   obtain ⟨next, added, done⟩ := returnedBind step
                   obtain rfl := (Result.ok_injective done).symm
-                  refine ⟨facts, previous, ?_⟩
+                  refine ⟨facts, previous, ?_, arena⟩
                   intro observed stored
                   obtain rfl := Option.some.inj (entryAt.symm.trans stored)
                   refine ⟨fun _ => ordered, ?_⟩
@@ -511,12 +515,12 @@ private theorem scan_step {scope : ground.Scope} {snapshot : table.TableClaim}
   case Row demand index =>
     obtain ⟨actual, stepped, finished⟩ := returnedBind executed
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective finished)
-    exact row_step checked.1 checked.2.1 checked.2.2 stepped
+    exact row_step checked.1 checked.2.1 checked.2.2.1 checked.2.2.2 stepped
   case RowsDone =>
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective executed).symm
-    exact ⟨checked.1, checked.2, TableClosure.initial scope snapshot⟩
+    exact ⟨checked.1, checked.2.1, TableClosure.initial scope snapshot _, checked.2.2⟩
   case Rejected => exact rejected_pair executed
-  all_goals exact move_closure checked.1 checked.2.1 checked.2.2 executed
+  all_goals exact move_closure checked.1 checked.2.1 checked.2.2.1 checked.2.2.2 executed
 
 /-- Every actual checker step preserves admission evidence and replay links. -/
 theorem step_preserves {scope : ground.Scope} {snapshot : table.TableClaim}

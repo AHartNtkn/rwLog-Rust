@@ -73,6 +73,10 @@ impl DemandKey {
         }
     }
 
+    pub fn sequence_broad(self, instruction: usize, reverse: bool) -> Self {
+        self.sequence_start(instruction, !reverse)
+    }
+
     pub fn accepts(self, pair: Pair) -> bool {
         matches_endpoint(self.left, pair.0) && matches_endpoint(self.right, pair.1)
     }
@@ -258,6 +262,15 @@ pub struct TableClaim {
     /// Sorted by instruction and endpoint restrictions. Absent demands are outside the closed graph.
     pub demands: Vec<DemandRows>,
     pub arena: Option<TableArena>,
+    pub products: Vec<Product>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Product {
+    pub compose: bool,
+    pub first: RowValue,
+    pub second: RowValue,
+    pub output: usize,
 }
 
 /// Reconstructed rows stay in the same DAG for subsequent derivations.
@@ -345,6 +358,13 @@ pub(crate) enum Scan {
         second: usize,
         row: usize,
     },
+    ProductMeet {
+        demand: usize,
+        left: usize,
+        right: usize,
+        row: usize,
+        peer: Option<usize>,
+    },
     Join {
         demand: usize,
         outer: usize,
@@ -353,8 +373,80 @@ pub(crate) enum Scan {
         row: usize,
         bucket: Option<(usize, usize)>,
     },
+    CloseProduct {
+        cursor: ProductCursor,
+        expected: Option<usize>,
+        first_node: usize,
+        work: SpanWork,
+    },
+    CompareProduct {
+        cursor: ProductCursor,
+        comparison: CompareSpan,
+    },
     Accepted,
     Rejected,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum ProductCursor {
+    Meet {
+        demand: usize,
+        left: usize,
+        right: usize,
+        row: usize,
+        peer: usize,
+    },
+    Join {
+        demand: usize,
+        outer: usize,
+        inner: usize,
+        reverse: bool,
+        row: usize,
+        source: usize,
+        position: usize,
+    },
+}
+
+impl ProductCursor {
+    fn demand(self) -> usize {
+        match self {
+            Self::Meet { demand, .. } | Self::Join { demand, .. } => demand,
+        }
+    }
+
+    fn resume(self) -> Scan {
+        match self {
+            Self::Meet {
+                demand,
+                left,
+                right,
+                row,
+                peer,
+            } => Scan::ProductMeet {
+                demand,
+                left,
+                right,
+                row,
+                peer: Some(peer + 1),
+            },
+            Self::Join {
+                demand,
+                outer,
+                inner,
+                reverse,
+                row,
+                source,
+                position,
+            } => Scan::Join {
+                demand,
+                outer,
+                inner,
+                reverse,
+                row,
+                bucket: Some((source, position + 1)),
+            },
+        }
+    }
 }
 
 fn matches_endpoint(bound: Option<usize>, term: usize) -> bool {
@@ -683,6 +775,19 @@ fn begin_closure(scope: Scope<'_>, snapshot: &TableClaim, demand: usize) -> Scan
                     converse: false,
                 },
                 Instruction::And { .. } => {
+                    let left_rows = &snapshot.demands[left].rows;
+                    let right_rows = &snapshot.demands[right].rows;
+                    if first_span(left_rows) < left_rows.len()
+                        || first_span(right_rows) < right_rows.len()
+                    {
+                        return Scan::ProductMeet {
+                            demand,
+                            left,
+                            right,
+                            row: 0,
+                            peer: None,
+                        };
+                    }
                     let (first, second) = if snapshot.demands[left].rows.len()
                         <= snapshot.demands[right].rows.len()
                     {
@@ -807,7 +912,9 @@ fn check_meet(
 }
 
 fn check_join(
+    scope: Scope<'_>,
     snapshot: &TableClaim,
+    replay: &Replay,
     demand: usize,
     outer: usize,
     inner: usize,
@@ -818,14 +925,13 @@ fn check_join(
     let Some(&input) = snapshot.demands[outer].rows.get(row) else {
         return Scan::Closure(demand + 1);
     };
-    let Some(outer_pair) = input.value.ground() else {
-        return Scan::Rejected;
-    };
     let (source, position) = match bucket {
         None => {
-            let key = snapshot.demands[demand]
-                .demand
-                .sequence_follow(inner, outer_pair, reverse);
+            let key = snapshot.demands[demand].demand;
+            let key = match input.value.ground() {
+                Some(pair) => key.sequence_follow(inner, pair, reverse),
+                None => key.sequence_broad(inner, reverse),
+            };
             let Some(source) = find_demand(&snapshot.demands, key) else {
                 return Scan::Rejected;
             };
@@ -834,21 +940,37 @@ fn check_join(
         Some(location) => location,
     };
     if let Some(candidate) = snapshot.demands[source].rows.get(position) {
-        let Some(inner_pair) = candidate.value.ground() else {
-            return Scan::Rejected;
-        };
-        let pair = sequence_pair(outer_pair, inner_pair, reverse);
-        if !contains(&snapshot.demands[demand].rows, pair) {
-            return Scan::Rejected;
+        if let (Some(outer_pair), Some(inner_pair)) =
+            (input.value.ground(), candidate.value.ground())
+        {
+            let pair = sequence_pair(outer_pair, inner_pair, reverse);
+            if !contains(&snapshot.demands[demand].rows, pair) {
+                return Scan::Rejected;
+            }
+            return Scan::Join {
+                demand,
+                outer,
+                inner,
+                reverse,
+                row,
+                bucket: Some((source, position + 1)),
+            };
         }
-        return Scan::Join {
+        let (first, second) = if reverse {
+            (candidate.value, input.value)
+        } else {
+            (input.value, candidate.value)
+        };
+        let cursor = ProductCursor::Join {
             demand,
             outer,
             inner,
             reverse,
             row,
-            bucket: Some((source, position + 1)),
+            source,
+            position,
         };
+        return begin_product(scope, snapshot, replay, cursor, true, first, second);
     }
     Scan::Join {
         demand,
@@ -857,6 +979,130 @@ fn check_join(
         reverse,
         row: row + 1,
         bucket: None,
+    }
+}
+
+fn check_product_meet(
+    scope: Scope<'_>,
+    snapshot: &TableClaim,
+    replay: &Replay,
+    demand: usize,
+    left: usize,
+    right: usize,
+    row: usize,
+    peer: Option<usize>,
+) -> Scan {
+    let Some(first) = snapshot.demands[left].rows.get(row) else {
+        return Scan::Closure(demand + 1);
+    };
+    let peers = &snapshot.demands[right].rows;
+    let peer = match peer {
+        Some(i) => i,
+        None => match first.value.ground() {
+            None => 0,
+            Some(pair) => {
+                if contains(peers, pair) && !contains(&snapshot.demands[demand].rows, pair) {
+                    return Scan::Rejected;
+                }
+                first_span(peers)
+            }
+        },
+    };
+    match peers.get(peer) {
+        None => Scan::ProductMeet {
+            demand,
+            left,
+            right,
+            row: row + 1,
+            peer: None,
+        },
+        Some(second) => begin_product(
+            scope,
+            snapshot,
+            replay,
+            ProductCursor::Meet {
+                demand,
+                left,
+                right,
+                row,
+                peer,
+            },
+            false,
+            first.value,
+            second.value,
+        ),
+    }
+}
+
+fn find_product(
+    products: &[Product],
+    compose: bool,
+    first: RowValue,
+    second: RowValue,
+) -> Option<usize> {
+    let mut start = 0;
+    let mut end = products.len();
+    while start < end {
+        let middle = start + (end - start) / 2;
+        let item = products[middle];
+        if item.compose != compose {
+            if item.compose {
+                end = middle;
+            } else {
+                start = middle + 1;
+            }
+        } else if value_less(item.first, first) {
+            start = middle + 1;
+        } else if value_less(first, item.first) {
+            end = middle;
+        } else if value_less(item.second, second) {
+            start = middle + 1;
+        } else if value_less(second, item.second) {
+            end = middle;
+        } else {
+            return Some(item.output);
+        }
+    }
+    None
+}
+
+fn begin_product(
+    scope: Scope<'_>,
+    snapshot: &TableClaim,
+    replay: &Replay,
+    cursor: ProductCursor,
+    compose: bool,
+    first: RowValue,
+    second: RowValue,
+) -> Scan {
+    let expected = find_product(&snapshot.products, compose, first, second);
+    if let Some(output) = expected {
+        if !contains_value(
+            &snapshot.demands[cursor.demand()].rows,
+            RowValue::Span(output, false),
+        ) {
+            return Scan::Rejected;
+        }
+    }
+    let (Some(first), Some(second)) = (
+        replay.operand(scope.input, first),
+        replay.operand(scope.input, second),
+    ) else {
+        return Scan::Rejected;
+    };
+    let operation = if compose {
+        Binary::Compose
+    } else {
+        Binary::Meet
+    };
+    match SpanWork::operands(operation, first, second, replay.guards.len()) {
+        Some(work) => Scan::CloseProduct {
+            cursor,
+            expected,
+            first_node: replay.nodes.len(),
+            work,
+        },
+        None => Scan::Rejected,
     }
 }
 
@@ -1014,6 +1260,13 @@ fn check_scan(scope: Scope<'_>, snapshot: &TableClaim, state: Scan, replay: &mut
             second,
             row,
         } => check_meet(snapshot, demand, first, second, row),
+        Scan::ProductMeet {
+            demand,
+            left,
+            right,
+            row,
+            peer,
+        } => check_product_meet(scope, snapshot, replay, demand, left, right, row, peer),
         Scan::Join {
             demand,
             outer,
@@ -1021,7 +1274,55 @@ fn check_scan(scope: Scope<'_>, snapshot: &TableClaim, state: Scan, replay: &mut
             reverse,
             row,
             bucket,
-        } => check_join(snapshot, demand, outer, inner, reverse, row, bucket),
+        } => check_join(
+            scope, snapshot, replay, demand, outer, inner, reverse, row, bucket,
+        ),
+        Scan::CloseProduct {
+            cursor,
+            expected,
+            first_node,
+            work,
+        } => match replay.step(scope.input, work) {
+            SpanWorkStep::Pending(work) => Scan::CloseProduct {
+                cursor,
+                expected,
+                first_node,
+                work,
+            },
+            SpanWorkStep::Empty if expected.is_none() => cursor.resume(),
+            SpanWorkStep::Ready(row) => {
+                let Some(span) = expected else {
+                    return Scan::Rejected;
+                };
+                let Some(arena) = &snapshot.arena else {
+                    return Scan::Rejected;
+                };
+                let Some(&advertised) = arena.spans.get(span) else {
+                    return Scan::Rejected;
+                };
+                match CompareSpan::new(row, advertised, first_node) {
+                    Some(comparison) => Scan::CompareProduct { cursor, comparison },
+                    None => Scan::Rejected,
+                }
+            }
+            _ => Scan::Rejected,
+        },
+        Scan::CompareProduct {
+            cursor,
+            mut comparison,
+        } => {
+            let Some(arena) = &snapshot.arena else {
+                return Scan::Rejected;
+            };
+            if comparison.first.end_guard > replay.guards.len() {
+                return Scan::Rejected;
+            }
+            match comparison.step(replay, arena) {
+                CompareSpanStep::Pending => Scan::CompareProduct { cursor, comparison },
+                CompareSpanStep::Equal => cursor.resume(),
+                CompareSpanStep::Different => Scan::Rejected,
+            }
+        }
         Scan::Accepted | Scan::Rejected => state,
     }
 }

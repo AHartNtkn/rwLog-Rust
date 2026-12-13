@@ -5,8 +5,8 @@ use rwlog_certificate::ground::{Scope, Seed};
 use rwlog_certificate::machine::{Binary, Input, Row as SpanRow};
 use rwlog_certificate::source::{Instruction, APPLICATION, SYMBOL};
 use rwlog_certificate::table::{
-    restricted_seed, sequence_pair, sequence_reverse, DemandKey, DemandRows, Fact, Reason, Row,
-    RowValue, TableArena, TableClaim,
+    restricted_seed, sequence_pair, sequence_reverse, DemandKey, DemandRows, Fact, Product, Reason,
+    Row, RowValue, TableArena, TableClaim,
 };
 use rwlog_term::Node;
 use std::collections::{btree_map::Entry, BTreeMap, HashMap, HashSet, VecDeque};
@@ -14,6 +14,8 @@ use std::ops::Bound::{Excluded, Unbounded};
 
 // Small queries normally reach exact closure before a preview pays for itself.
 const FIRST_PREVIEW_FACTS: usize = 128;
+
+type ProductKey = (bool, RowValue, RowValue);
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 enum Head {
@@ -44,23 +46,28 @@ struct Demand {
 #[derive(Default)]
 struct Buckets {
     order: Vec<usize>,
-    by_left: BTreeMap<Head, Vec<usize>>,
+    left: ColumnBuckets,
+    right: ColumnBuckets,
+}
+
+#[derive(Default)]
+struct ColumnBuckets {
+    by_head: BTreeMap<Head, Vec<usize>>,
     applications: Vec<usize>,
 }
 
-impl Buckets {
+impl ColumnBuckets {
     fn insert(&mut self, head: Head, fact: usize) {
-        self.order.push(fact);
-        self.by_left.entry(head).or_default().push(fact);
+        self.by_head.entry(head).or_default().push(fact);
         if let Head::Application(_) = head {
             self.applications.push(fact);
         }
     }
 
-    fn bucket(&self, head: Head, select: usize) -> Option<&[usize]> {
-        let exact = |head| self.by_left.get(&head).map_or(&[][..], Vec::as_slice);
+    fn bucket<'a>(&'a self, order: &'a [usize], head: Head, select: usize) -> Option<&'a [usize]> {
+        let exact = |head| self.by_head.get(&head).map_or(&[][..], Vec::as_slice);
         match (head, select) {
-            (Head::Variable, 0) => Some(&self.order),
+            (Head::Variable, 0) => Some(order),
             (Head::Application(None), 0) => Some(&self.applications),
             (Head::Application(Some(_)), 1) => Some(exact(Head::Application(None))),
             (Head::Symbol(_) | Head::Application(Some(_)), 0) => Some(exact(head)),
@@ -69,6 +76,29 @@ impl Buckets {
             }
             _ => None,
         }
+    }
+}
+
+impl Buckets {
+    fn insert(&mut self, (left, right): (Head, Head), fact: usize) {
+        self.order.push(fact);
+        self.left.insert(left, fact);
+        self.right.insert(right, fact);
+    }
+
+    fn bucket(&self, head: Head, right: bool, select: usize) -> Option<&[usize]> {
+        let column = if right { &self.right } else { &self.left };
+        column.bucket(&self.order, head, select)
+    }
+
+    fn prefer_right(&self, (left, right): (Head, Head)) -> bool {
+        let size = |head, column| {
+            (0..3)
+                .filter_map(|select| self.bucket(head, column, select))
+                .map(<[usize]>::len)
+                .sum::<usize>()
+        };
+        size(right, true) < size(left, false)
     }
 }
 
@@ -103,6 +133,7 @@ enum Work {
         fact: usize,
         consumer: Consumer,
         source: DemandKey,
+        right: bool,
         bucket: usize,
         position: usize,
     },
@@ -110,11 +141,13 @@ enum Work {
         demand: DemandKey,
         work: SpanWork,
         reason: Reason,
+        product: Option<ProductKey>,
     },
     InternSpan {
         demand: DemandKey,
         row: SpanRow,
         reason: Reason,
+        product: Option<ProductKey>,
         next_guard: usize,
         guard_prefix: usize,
     },
@@ -138,6 +171,7 @@ struct Request {
     offered_alternative: bool,
     preview: Option<Preview>,
     blocked: bool,
+    symbolic_products: bool,
     opened: BTreeMap<DemandKey, Demand>,
     work: VecDeque<Work>,
 }
@@ -176,6 +210,7 @@ struct SpanStore {
     by_guard_prefix: HashMap<(usize, usize), usize>,
     by_term: HashMap<Node, usize>,
     representatives: Vec<usize>,
+    heads: Vec<Head>,
 }
 
 impl SpanStore {
@@ -186,6 +221,7 @@ impl SpanStore {
             by_guard_prefix: HashMap::new(),
             by_term: HashMap::new(),
             representatives: Vec::new(),
+            heads: Vec::new(),
         }
     }
 
@@ -230,20 +266,7 @@ impl SpanStore {
                 };
                 Some((head(left)?, head(right)?))
             }
-            Operand::Scoped(row) => {
-                let head = |id| match *self.arena.nodes.get(id)? {
-                    Node::Var(_) => Some(Head::Variable),
-                    Node::Sym(code) => Some(Head::Symbol(code)),
-                    Node::App(function, _) => {
-                        let name = match *self.arena.nodes.get(function)? {
-                            Node::Sym(code) => Some(code),
-                            _ => None,
-                        };
-                        Some(Head::Application(name))
-                    }
-                };
-                Some((head(row.left)?, head(row.right)?))
-            }
+            Operand::Scoped(row) => Some((*self.heads.get(row.left)?, *self.heads.get(row.right)?)),
         }
     }
 
@@ -253,6 +276,16 @@ impl SpanStore {
             let descriptor = canonical_node(&self.representatives, node);
             let representative = *self.by_term.entry(descriptor).or_insert(next);
             self.representatives.push(representative);
+            let head = match descriptor {
+                Node::Var(_) => Head::Variable,
+                Node::Sym(code) => Head::Symbol(code),
+                Node::App(function, _) => Head::Application(match self.heads[function] {
+                    Head::Symbol(code) => Some(code),
+                    Head::Application(code) => code,
+                    Head::Variable => None,
+                }),
+            };
+            self.heads.push(head);
         }
     }
 
@@ -307,6 +340,7 @@ pub(crate) struct Saturation {
     facts: Vec<Fact>,
     current: Option<Request>,
     spans: SpanStore,
+    products: BTreeMap<ProductKey, usize>,
 }
 
 impl Saturation {
@@ -316,6 +350,7 @@ impl Saturation {
             facts: Vec::new(),
             current: None,
             spans: SpanStore::new(),
+            products: BTreeMap::new(),
         }
     }
 
@@ -340,6 +375,7 @@ impl Saturation {
             offered_alternative: false,
             preview: None,
             blocked: false,
+            symbolic_products: false,
             opened: BTreeMap::new(),
             work: VecDeque::new(),
         };
@@ -358,7 +394,8 @@ impl Saturation {
             let rows = &request.opened.get(&preview.root)?.facts;
             let progress = match preview.tick(&self.facts, rows, &self.spans) {
                 Some(snapshot) => {
-                    let alternative = request.blocked && !request.offered_alternative;
+                    let alternative = (request.blocked || request.symbolic_products)
+                        && !request.offered_alternative;
                     request.offered_facts = preview.fact_end;
                     request.offered_alternative |= alternative;
                     request.preview = None;
@@ -397,7 +434,8 @@ impl Saturation {
         let root = request.partial_root?;
         let fact_end = self.facts.len();
         // Doubling pays for copying and checking all supporting facts again.
-        let first_blocked_preview = request.blocked && !request.offered_alternative;
+        let first_blocked_preview =
+            (request.blocked || request.symbolic_products) && !request.offered_alternative;
         if !first_blocked_preview
             && fact_end < FIRST_PREVIEW_FACTS.max(request.offered_facts.saturating_mul(2))
         {
@@ -446,6 +484,8 @@ impl Saturation {
             source: store.arena,
             representatives: store.representatives,
             arena: ArenaExport::new(),
+            remaining_products: BTreeMap::new().into_iter(),
+            products: Vec::new(),
         })
     }
 
@@ -461,12 +501,12 @@ impl Saturation {
         let Entry::Vacant(slot) = table.facts.entry(value) else {
             return Some(());
         };
-        let head = self.spans.heads(input, value)?.0;
+        let heads = self.spans.heads(input, value)?;
         let fact = self.facts.len();
         slot.insert(fact);
-        table.all.insert(head, fact);
+        table.all.insert(heads, fact);
         if matches!(value, RowValue::Span(_, _)) {
-            table.spans.insert(head, fact);
+            table.spans.insert(heads, fact);
         }
         self.facts.push(Fact {
             demand,
@@ -530,6 +570,7 @@ impl Saturation {
                         demand: key,
                         work,
                         reason: Reason::Leaf,
+                        product: None,
                     });
                 }
             },
@@ -597,6 +638,7 @@ impl Saturation {
                 fact,
                 consumer,
                 source,
+                right,
                 bucket,
                 position,
             } => self.meet_bucket(
@@ -605,6 +647,7 @@ impl Saturation {
                 fact,
                 consumer,
                 source,
+                right,
                 bucket,
                 position,
             ),
@@ -612,6 +655,7 @@ impl Saturation {
                 demand,
                 work,
                 reason,
+                product,
             } => {
                 let result = self.spans.step(scope.input, work);
                 match result {
@@ -620,11 +664,13 @@ impl Saturation {
                         demand,
                         work,
                         reason,
+                        product,
                     }),
                     SpanWorkStep::Ready(row) => request.work.push_back(Work::InternSpan {
                         demand,
                         row,
                         reason,
+                        product,
                         next_guard: row.first_guard,
                         guard_prefix: 0,
                     }),
@@ -639,11 +685,15 @@ impl Saturation {
                 demand,
                 row,
                 reason,
+                product,
                 next_guard,
                 guard_prefix,
             } => {
                 if next_guard == row.end_guard {
                     let value = self.spans.store(row, guard_prefix);
+                    if let (Some(key), RowValue::Span(output, false)) = (product, value) {
+                        self.products.insert(key, output);
+                    }
                     self.insert(request, scope.input, demand, value, reason)
                 } else {
                     let guard_prefix = self.spans.extend_guard_prefix(guard_prefix, next_guard)?;
@@ -651,6 +701,7 @@ impl Saturation {
                         demand,
                         row,
                         reason,
+                        product,
                         next_guard: next_guard + 1,
                         guard_prefix,
                     });
@@ -697,15 +748,21 @@ impl Saturation {
         left: usize,
         right: usize,
     ) -> Option<()> {
-        let first = self.spans.operand(self.facts.get(left)?.value)?;
-        let second = self.spans.operand(self.facts.get(right)?.value)?;
-        let work = SpanWork::operands(operation, first, second, self.spans.arena.guards.len())?;
-        // A checked preview can use this derivation before symbolic closure is available.
-        request.blocked = true;
+        let first = self.facts.get(left)?.value;
+        let second = self.facts.get(right)?.value;
+        let key = (matches!(operation, Binary::Compose), first, second);
+        let work = SpanWork::operands(
+            operation,
+            self.spans.operand(first)?,
+            self.spans.operand(second)?,
+            self.spans.arena.guards.len(),
+        )?;
+        request.symbolic_products = true;
         request.work.push_front(Work::Span {
             demand,
             work,
             reason: Reason::Both(left, right),
+            product: Some(key),
         });
         Some(())
     }
@@ -717,6 +774,7 @@ impl Saturation {
         fact: usize,
         consumer: Consumer,
         source: DemandKey,
+        use_right: bool,
         bucket: usize,
         position: usize,
     ) -> Option<()> {
@@ -728,7 +786,8 @@ impl Saturation {
         } else {
             &table.all
         };
-        let Some(peers) = index.bucket(left, bucket) else {
+        let indexed = if use_right { right } else { left };
+        let Some(peers) = index.bucket(indexed, use_right, bucket) else {
             return Some(());
         };
         let Some(other) = peers.get(position).copied().filter(|&other| other <= fact) else {
@@ -736,6 +795,7 @@ impl Saturation {
                 fact,
                 consumer,
                 source,
+                right: use_right,
                 bucket: bucket + 1,
                 position: 0,
             });
@@ -745,11 +805,13 @@ impl Saturation {
             fact,
             consumer,
             source,
+            right: use_right,
             bucket,
             position: position + 1,
         });
         let second = self.facts.get(other)?.value;
-        if !right.compatible(self.spans.heads(input, second)?.1) {
+        let (second_left, second_right) = self.spans.heads(input, second)?;
+        if !left.compatible(second_left) || !right.compatible(second_right) {
             return Some(());
         }
         let Route::Meet { from_right, .. } = consumer.route else {
@@ -787,6 +849,16 @@ impl Saturation {
             } => {
                 let peers = self.read_table(request, opposite)?;
                 let symbolic = !peers.spans.order.is_empty() || fact.value.ground().is_none();
+                let right = if symbolic {
+                    let index = if fact.value.ground().is_some() {
+                        &peers.spans
+                    } else {
+                        &peers.all
+                    };
+                    index.prefer_right(self.spans.heads(input, fact.value)?)
+                } else {
+                    false
+                };
                 if fact.value.ground().is_some() {
                     if let Some(other) = peers
                         .facts
@@ -809,6 +881,7 @@ impl Saturation {
                         fact: id,
                         consumer,
                         source: opposite,
+                        right,
                         bucket: 0,
                         position: 0,
                     });
@@ -818,16 +891,7 @@ impl Saturation {
             Route::SequenceOuter { inner, reverse } => {
                 let source = match fact.value.ground() {
                     Some(pair) => demand.sequence_follow(inner, pair, reverse),
-                    None if reverse => DemandKey {
-                        instruction: inner,
-                        left: demand.left,
-                        right: None,
-                    },
-                    None => DemandKey {
-                        instruction: inner,
-                        left: None,
-                        right: demand.right,
-                    },
+                    None => demand.sequence_broad(inner, reverse),
                 };
                 self.subscribe(
                     request,
@@ -882,6 +946,8 @@ impl Saturation {
             source: self.spans.arena,
             representatives: self.spans.representatives,
             arena: ArenaExport::new(),
+            remaining_products: self.products.into_iter(),
+            products: Vec::new(),
         }
     }
 }
@@ -1062,6 +1128,7 @@ impl Preview {
                     rows: std::mem::take(&mut self.rows),
                 }],
                 arena: Some(self.arena.finish()),
+                products: Vec::new(),
             }),
         }
     }
@@ -1078,6 +1145,8 @@ pub(crate) struct TableExport {
     source: TableArena,
     representatives: Vec<usize>,
     arena: ArenaExport,
+    remaining_products: std::collections::btree_map::IntoIter<ProductKey, usize>,
+    products: Vec<Product>,
 }
 
 impl TableExport {
@@ -1102,6 +1171,15 @@ impl TableExport {
                 None
             }
             None => {
+                if let Some(((compose, first, second), output)) = self.remaining_products.next() {
+                    self.products.push(Product {
+                        compose,
+                        first,
+                        second,
+                        output,
+                    });
+                    return None;
+                }
                 if !self.source.spans.is_empty()
                     && !matches!(
                         self.arena
@@ -1115,6 +1193,7 @@ impl TableExport {
                     facts: std::mem::take(&mut self.facts),
                     demands: std::mem::take(&mut self.finished),
                     arena: Some(self.arena.finish()),
+                    products: std::mem::take(&mut self.products),
                 })
             }
         }

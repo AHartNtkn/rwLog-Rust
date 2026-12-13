@@ -313,33 +313,6 @@ theorem sequence_pair_eval (first second : Pair) (reverse : Bool) :
     table.sequence_pair first second reverse = .ok (sequencePair first second reverse) := by
   cases reverse <;> rfl
 
-def Coverage (scope : ground.Scope) (snapshot : table.TableClaim)
-    (demand : table.DemandKey) (output : Slice table.Row) : source.Instruction → Prop
-  | .Zero => True
-  | .Span _ _ _ => ∃ seed, table.restricted_seed scope demand = .ok seed ∧ match seed with
-    | .Unsupported => ∃ span, HasValue output.val (.Span span false)
-    | .Empty => True
-    | .Pair a b => Has output.val (a, b)
-  | .Conv body => ∃ child, selected snapshot ⟨body, demand.right, demand.left⟩ = some child ∧
-      ∀ value, HasValue child.val value → HasValue output.val (reversedValue value)
-  | .Call definition => ∃ body child, scope.input.bodies.val[definition.val]? = some body ∧
-      selected snapshot ⟨body, demand.left, demand.right⟩ = some child ∧
-      ∀ value, HasValue child.val value → HasValue output.val value
-  | .Or left right => ∃ a b, selected snapshot ⟨left, demand.left, demand.right⟩ = some a ∧
-      selected snapshot ⟨right, demand.left, demand.right⟩ = some b ∧
-      ∀ value, HasValue a.val value ∨ HasValue b.val value → HasValue output.val value
-  | .And left right => ∃ a b, selected snapshot ⟨left, demand.left, demand.right⟩ = some a ∧
-      selected snapshot ⟨right, demand.left, demand.right⟩ = some b ∧
-      (a.val = [] ∨ b.val = [] ∨ AllGround a.val ∧ AllGround b.val) ∧
-      ∀ pair, Has a.val pair → Has b.val pair → Has output.val pair
-  | .Seq left right => ∃ (reverse : Bool) (a : Slice table.Row),
-      selected snapshot (sequenceStart demand (if reverse then right else left) reverse) = some a ∧
-      AllGround a.val ∧
-      ∀ x, Has a.val x → ∃ b,
-        selected snapshot (sequenceFollow demand (if reverse then left else right) x reverse) = some b ∧
-        AllGround b.val ∧
-        ∀ y, Has b.val y → Has output.val (sequencePair x y reverse)
-
 def CheckedSeed (scope : ground.Scope) (arena : Option table.TableArena) (fact : table.Fact) : Prop :=
   fact.reason = .Leaf ∧
   ∃ stored index row, arena = some stored ∧ fact.value = .Span index false ∧
@@ -372,6 +345,86 @@ def GroundInputs (scope : ground.Scope) (tape : source.SourceTape)
   ∀ id : Usize, scope.input.term_ground.val[id.val]? = some true →
     ∃ raw, SourceCertificate.TermAt tape.symbols tape.terms id raw ∧
       ∀ σ, (SourceCertificate.rawPattern raw).bind σ = key id.val
+
+def relationRows (spell : Nat → RwLog.Sym) (M : RwLog.Interp) (key : Nat → RwLog.GTerm)
+    (arena : Option table.TableArena) (rows : Slice table.Row) : RwLog.PRel :=
+  {point | ∃ value, HasValue rows.val value ∧ point ∈ valueRelation spell M key arena value}
+
+/-- Each checked product stays within the output table, even when its scoped rows overlap. -/
+def ProductCovered (scope : ground.Scope) (arena : Option table.TableArena)
+    (output : Slice table.Row) (operation : machine.Binary) (first second : table.RowValue) : Prop :=
+  ∀ {tape spell key} (M : RwLog.Interp),
+    DirectReference.LeafInputAt spell tape scope.input → GroundInputs scope tape key →
+    Function.Injective spell → Function.Injective key → ValueTyped spell arena first → ValueTyped spell arena second →
+    ScopedSpans.applyRelation operation (valueRelation spell M key arena first)
+      (valueRelation spell M key arena second) ⊆ relationRows spell M key arena output
+
+theorem ground_meet_covered {scope : ground.Scope} {arena : Option table.TableArena}
+    {output : Slice table.Row} {first second : Pair}
+    (present : first = second → Has output.val first) :
+    ProductCovered scope arena output .Meet (.Ground first) (.Ground second) := by
+  intro tape spell key M _ _ _ distinct _ _ point together
+  have left : point = (key first.1.val, key first.2.val) := Set.mem_singleton_iff.mp together.1
+  have right : point = (key second.1.val, key second.2.val) := Set.mem_singleton_iff.mp together.2
+  have equal := Prod.mk.inj (left.symm.trans right)
+  have same : first = second := Prod.ext (UScalar.eq_of_val_eq (distinct equal.1))
+    (UScalar.eq_of_val_eq (distinct equal.2))
+  exact ⟨.Ground first, present same, Set.mem_singleton_iff.mpr left⟩
+
+theorem ground_compose_covered {scope : ground.Scope} {arena : Option table.TableArena}
+    {output : Slice table.Row} {first second : Pair}
+    (present : Has output.val (first.1, second.2)) :
+    ProductCovered scope arena output .Compose (.Ground first) (.Ground second) := by
+  intro tape spell key M _ _ _ _ _ _ point together
+  obtain ⟨middle, left, right⟩ := together
+  have firstAt : (point.1, middle) = (key first.1.val, key first.2.val) := Set.mem_singleton_iff.mp left
+  have secondAt : (middle, point.2) = (key second.1.val, key second.2.val) := Set.mem_singleton_iff.mp right
+  have leftEndpoint := congrArg Prod.fst firstAt
+  have rightEndpoint := congrArg Prod.snd secondAt
+  exact ⟨.Ground (first.1, second.2), present, Set.mem_singleton_iff.mpr
+    (Prod.ext leftEndpoint rightEndpoint)⟩
+
+def sequenceTarget (demand : table.DemandKey) (instruction : Usize) (outer : table.RowValue)
+    (reverse : Bool) : table.DemandKey :=
+  match outer with
+  | .Ground pair => sequenceFollow demand instruction pair reverse
+  | .Span _ _ => sequenceStart demand instruction (!reverse)
+
+theorem sequence_target_eval (demand : table.DemandKey) (instruction : Usize)
+    (outer : table.RowValue) (reverse : Bool) :
+    (match outer with
+      | .Ground pair => table.DemandKey.sequence_follow demand instruction pair reverse
+      | .Span _ _ => table.DemandKey.sequence_broad demand instruction reverse) =
+      .ok (sequenceTarget demand instruction outer reverse) := by
+  cases outer with
+  | Ground pair => exact sequence_follow_eval demand instruction pair reverse
+  | Span _ _ => cases reverse <;> rfl
+
+def Coverage (scope : ground.Scope) (snapshot : table.TableClaim)
+    (demand : table.DemandKey) (output : Slice table.Row) : source.Instruction → Prop
+  | .Zero => True
+  | .Span _ _ _ => ∃ seed, table.restricted_seed scope demand = .ok seed ∧ match seed with
+    | .Unsupported => ∃ span, HasValue output.val (.Span span false)
+    | .Empty => True
+    | .Pair a b => Has output.val (a, b)
+  | .Conv body => ∃ child, selected snapshot ⟨body, demand.right, demand.left⟩ = some child ∧
+      ∀ value, HasValue child.val value → HasValue output.val (reversedValue value)
+  | .Call definition => ∃ body child, scope.input.bodies.val[definition.val]? = some body ∧
+      selected snapshot ⟨body, demand.left, demand.right⟩ = some child ∧
+      ∀ value, HasValue child.val value → HasValue output.val value
+  | .Or left right => ∃ a b, selected snapshot ⟨left, demand.left, demand.right⟩ = some a ∧
+      selected snapshot ⟨right, demand.left, demand.right⟩ = some b ∧
+      ∀ value, HasValue a.val value ∨ HasValue b.val value → HasValue output.val value
+  | .And left right => ∃ a b, selected snapshot ⟨left, demand.left, demand.right⟩ = some a ∧
+      selected snapshot ⟨right, demand.left, demand.right⟩ = some b ∧
+      ∀ first second, HasValue a.val first → HasValue b.val second →
+        ProductCovered scope snapshot.arena output .Meet first second
+  | .Seq left right => ∃ (reverse : Bool) (a : Slice table.Row),
+      selected snapshot (sequenceStart demand (if reverse then right else left) reverse) = some a ∧
+      ∀ first, HasValue a.val first → ∃ b,
+        selected snapshot (sequenceTarget demand (if reverse then left else right) first reverse) = some b ∧
+        ∀ second, HasValue b.val second → ProductCovered scope snapshot.arena output .Compose
+          (if reverse then second else first) (if reverse then first else second)
 
 inductive BinaryRule (scope : ground.Scope) (fact first second : table.Fact) : machine.Binary → Prop where
   | meet {left right : Usize}
@@ -408,7 +461,7 @@ def CheckedFacts (scope : ground.Scope) (arena : Option table.TableArena) (facts
     FactEvidence scope arena facts i fact
 
 def eraseFacts (snapshot : table.TableClaim) : table.TableClaim :=
-  { snapshot with facts := alloc.vec.Vec.new table.Fact }
+  { snapshot with facts := alloc.vec.Vec.new table.Fact, products := alloc.vec.Vec.new table.Product }
 
 @[simp] theorem selected_eraseFacts (snapshot : table.TableClaim) (demand : table.DemandKey) :
     selected (eraseFacts snapshot) demand = selected snapshot demand := by rfl

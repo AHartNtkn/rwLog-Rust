@@ -53,6 +53,7 @@ fn check_rows(
 
 fn without_facts(mut snapshot: table::TableClaim) -> table::TableClaim {
     snapshot.facts = Vec::new();
+    snapshot.products = Vec::new();
     snapshot
 }
 

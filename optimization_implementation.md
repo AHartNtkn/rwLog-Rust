@@ -48,9 +48,10 @@ remaining backend capabilities are tracked below.
   checker. Verify symbolic sources and recursive delivery through calls,
   unions, and converse, including borrowed span readout and guarded
   membership. Converse shares the span's terms and residual guards.
-- [ ] Extend incremental tabling to recursive symbolic families with
-  constructor-indexed and endpoint-restricted demands. Check symbolic meet
-  and composition when deriving rows and closing demands.
+- [x] Close recursive tables containing symbolic meets and compositions.
+  Replay each required product with the shared unifier, checking the
+  offered row or a refutation before accepting closure.
+- [ ] Propagate general symbolic endpoint patterns through demand lookup.
 - [x] Replay symbolic meet and sequence derivations for partial tables in
   the same checker used for finite closure. Share the replay arena across
   facts and use constructor buckets to select symbolic meet candidates.
@@ -241,13 +242,15 @@ preview. Partial approval stops at the checked row checkpoint and establishes
 source soundness from the supporting facts. The checker reproduces symbolic
 meet and composition with the same scoped unifier used by the protected
 lane. It checks the result against the offered DAG and drops its replay arena
-and the supporting facts after admission. Native snapshots pack reachable
+and the supporting facts after admission. Exact table admission checks
+products in the reached demands and discards the product witnesses with
+the facts. The producer indexes both endpoints by constructor and probes
+the smaller candidate group during a meet. Native snapshots pack reachable
 canonical terms and guard windows while retaining span addresses. A
 nonclosing table can offer a preview and let the circuit compiler try the
 same query. The table remains available if that attempt cannot finish.
-Exact closure for recursive symbolic products and general pattern
-specialization remain open. The public ledger records protected ranges
-and each family in service order.
+General pattern specialization remains open. The public ledger records
+protected ranges and each family in service order.
 Public answer positions use `u128`. Reference rows and family IDs retain
 their existing native address type. When no graph work remains, the
 protected reference can use the full budget.
