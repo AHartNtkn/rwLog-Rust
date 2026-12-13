@@ -204,7 +204,7 @@ private def ProductAt (scope : ground.Scope) (snapshot : table.TableClaim) (repl
 private def SeedGuardsAt (scope : ground.Scope) (snapshot : table.TableClaim)
     (replay : table.Replay) (demand : Usize) (scan : table.Scan) : Prop :=
   Prefix scope snapshot demand ∧
-    RefutingSeed scope snapshot demand (fun key => TableSeedGuards.At scope key demand replay scan)
+    RefutingSeed scope snapshot demand (fun key => TableSeedGuards.At scope snapshot key demand replay scan)
 
 /-- Live closure cursors retain coverage and any pending native check. -/
 def At (scope : ground.Scope) (snapshot : table.TableClaim) (replay : table.Replay)
@@ -212,7 +212,7 @@ def At (scope : ground.Scope) (snapshot : table.TableClaim) (replay : table.Repl
   match scan with
   | .CloseProduct .. | .CompareProduct .. | .RefuteProduct .. | .CompareGuard .. | .ReduceProductSort .. =>
       ProductAt scope snapshot replay scan
-  | .ReadSeedGuards demand .. | .ReduceSeedGuards demand .. =>
+  | .ReadSeedGuards demand .. | .ReduceSeedGuards demand .. | .CheckProjectedSeed demand .. =>
       SeedGuardsAt scope snapshot replay demand scan
   | _ => ScanAt scope snapshot scan
 
@@ -895,7 +895,7 @@ private theorem advance_seed_guards {scope snapshot replay written before after 
     At scope snapshot written after ∧ TableReplay.ReplayAt scope snapshot written := by
   obtain ⟨done, entry, left, right, window, stored, declared, running⟩ := prior
   obtain ⟨kept, next | rfl | ⟨resumed, advanced, rfl, refuted⟩⟩ :=
-    TableSeedGuards.step replayAt running executed
+    TableSeedGuards.step replayAt stored running executed
   · exact ⟨guards_at ⟨done, entry, left, right, window, stored, declared, next⟩, kept⟩
   · exact ⟨trivial, kept⟩
   · exact ⟨extend_prefix done stored ⟨.Span left right window, declared, .inr (.inr (.inr refuted))⟩
@@ -936,7 +936,7 @@ theorem step_preserves {scope : ground.Scope} {snapshot : table.TableClaim}
   | RefuteSort demand probe =>
     obtain ⟨run, rfl⟩ := read_result executed
     exact ⟨scan_at (check_sort_refutation (demand := demand) (probe := probe) prior run), replayAt⟩
-  | ReadSeedGuards demand _ _ | ReduceSeedGuards demand _ _ =>
+  | ReadSeedGuards demand _ _ | ReduceSeedGuards demand _ _ | CheckProjectedSeed demand _ _ =>
     exact advance_seed_guards (demand := demand) replayAt prior executed
   | Copy demand source row next converse =>
     obtain ⟨run, rfl⟩ := read_result executed

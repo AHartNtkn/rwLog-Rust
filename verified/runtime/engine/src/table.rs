@@ -7,8 +7,9 @@ use rwlog_certificate::sort_reduction::{ReductionStep, RowSortReduction};
 use rwlog_certificate::source::{Instruction, Window, APPLICATION, SYMBOL};
 use rwlog_certificate::table::{
     restricted_seed, sequence_pair, sequence_reverse, DemandKey, DemandRows, Endpoint,
-    EndpointGuards, Fact, PatternPair, PatternPort, PatternStep, Product, Reason, Row, RowValue,
-    SeedClash, SeedConflict, SortProbe, SortProbeStep, TableArena, TableClaim,
+    EndpointGuards, Fact, PatternPair, PatternPort, PatternStep, Product, ProjectedSeedStep,
+    ProjectedSeedWork, Reason, Row, RowValue, SeedClash, SeedConflict, SortProbe, SortProbeStep,
+    TableArena, TableClaim,
 };
 use rwlog_term::Node;
 use std::collections::{btree_map::Entry, BTreeMap, HashMap, HashSet, VecDeque};
@@ -167,6 +168,10 @@ enum Work {
     ReduceSpan {
         publication: SpanPublication,
         reduction: Box<RowSortReduction>,
+    },
+    ProbeProjectedSeed {
+        publication: SpanPublication,
+        work: Box<ProjectedSeedWork>,
     },
     Deliver {
         fact: usize,
@@ -1217,6 +1222,33 @@ impl Saturation {
         )
     }
 
+    fn finish_span(
+        &mut self,
+        request: &mut Request,
+        input: &Input,
+        publication: SpanPublication,
+    ) -> Option<()> {
+        if let Reason::Leaf = publication.reason {
+            if let Some(projection) = publication.demand.seed_projection() {
+                let projected = self.spans.operand(projection.operand())?;
+                if let Some(work) = ProjectedSeedWork::new(
+                    publication.row,
+                    projected,
+                    projection.demand_right,
+                    self.spans.arena.nodes.len(),
+                    self.spans.arena.guards.len(),
+                ) {
+                    request.work.push_front(Work::ProbeProjectedSeed {
+                        publication,
+                        work: Box::new(work),
+                    });
+                    return Some(());
+                }
+            }
+        }
+        self.publish_span(request, input, publication)
+    }
+
     fn seed(
         &mut self,
         request: &mut Request,
@@ -1425,7 +1457,7 @@ impl Saturation {
                         });
                         return Some(());
                     }
-                    self.publish_span(request, scope.input, publication)
+                    self.finish_span(request, scope.input, publication)
                 } else {
                     // The exact checker can replay an omitted product's normalized guards.
                     if publication.product.is_some()
@@ -1459,7 +1491,31 @@ impl Saturation {
                         Some(())
                     }
                     ReductionStep::Refuted => Some(()),
-                    ReductionStep::Possible => self.publish_span(request, scope.input, publication),
+                    ReductionStep::Possible => self.finish_span(request, scope.input, publication),
+                }
+            }
+            Work::ProbeProjectedSeed { publication, work } => {
+                let arena = &mut self.spans.arena;
+                let step = work.step(scope, &mut arena.nodes, &mut arena.guards);
+                self.spans.index_new_node();
+                match step {
+                    ProjectedSeedStep::Pending(work) => {
+                        let fusing = work.is_fusing();
+                        let obligation = Work::ProbeProjectedSeed {
+                            publication,
+                            work: Box::new(work),
+                        };
+                        if fusing {
+                            request.work.push_front(obligation);
+                        } else {
+                            request.work.push_back(obligation);
+                        }
+                        Some(())
+                    }
+                    ProjectedSeedStep::Refuted => Some(()),
+                    ProjectedSeedStep::Possible => {
+                        self.publish_span(request, scope.input, publication)
+                    }
                 }
             }
             Work::Deliver { fact, next, end } => {

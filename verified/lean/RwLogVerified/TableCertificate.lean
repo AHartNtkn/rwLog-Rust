@@ -77,6 +77,34 @@ def Matches (spell : Nat → Sym) (M : Interp) (key : Nat → GTerm) (arena : Op
   (∀ left, demand.left = some left → EndpointAt spell M key arena left point.1) ∧
   (∀ right, demand.right = some right → EndpointAt spell M key arena right point.2)
 
+private theorem projection_member {spell : Nat → Sym} {M : Interp} {key : Nat → GTerm}
+    {arena : Option table.TableArena} {projection : table.SeedProjection} {term : GTerm}
+    (held : EndpointAt spell M key arena (.Projected projection.span projection.endpoint_right) term) :
+    TableScan.ValueTyped spell arena (TableScan.projectedValue projection) ∧
+      ∃ mate, (if projection.demand_right then (term, mate) else (mate, term)) ∈
+        valueRelation spell M key arena (TableScan.projectedValue projection) := by
+  obtain ⟨mate, member⟩ := held
+  have physical : TableScan.ValueTyped spell arena (TableScan.projectedValue projection) := by
+    cases arena with
+    | none => exact member.elim
+    | some storage =>
+      cases stored : storage.spans.val[projection.span.val]? with
+      | none => simp [valueRelation, stored] at member
+      | some row =>
+        have decoded :
+            (if projection.endpoint_right then (mate, term) else (term, mate)) ∈
+              ScopedSpans.rowDenotation spell M storage row := by
+          simpa [valueRelation, stored, ScopedSpans.orientedRow] using member
+        obtain ⟨span, typed, _⟩ := decoded
+        exact ⟨storage, row, span, rfl, stored, typed⟩
+  refine ⟨physical, mate, ?_⟩
+  have swapped : valueRelation spell M key arena (.Span projection.span true) =
+      (valueRelation spell M key arena (.Span projection.span false)).inv :=
+    reverse_relation spell M key arena (.Span projection.span false)
+  rcases projection with ⟨_, endpointRight, demandRight⟩
+  cases endpointRight <;> cases demandRight <;>
+    simpa [TableScan.projectedValue, swapped, PRel.inv] using member
+
 private theorem projected_endpoint {spell : Nat → Sym} {M : Interp} {key : Nat → GTerm}
     {arena : Option table.TableArena} {span : Usize} {flipped : Bool} {point : GTerm × GTerm}
     (member : point ∈ valueRelation spell M key arena (.Span span flipped)) (right : Bool) :
@@ -1199,6 +1227,36 @@ private theorem refuted_sort_span {tape : source.SourceTape} {scope : ground.Sco
     obtain ⟨_, typed⟩ := shared_sort_started known model firstEq secondEq firstProjected secondProjected started
     exact sort_conflict_false known model typed conflict
 
+private theorem refuted_projected_seed {tape scope spell key M arena demand expr point}
+    (inputAt : DirectReference.LeafInputAt spell tape scope.input)
+    (typed : ExprAt tape demand.instruction expr)
+    (grounded : TableScan.GroundInputs scope tape key)
+    (distinct : Function.Injective spell)
+    (sorts : TableScan.SortReductionAt scope spell M)
+    (disequality : TableScan.DisequalityAt scope spell M)
+    (matched : Matches spell M key arena demand point)
+    (member : point ∈ denoteAt M (fun _ => ∅) (sourceRel expr))
+    (refuted : TableScan.ProjectedSeedRefutation scope arena demand) : False := by
+  obtain ⟨projection, selected, empty⟩ := refuted
+  have endpoint := TableScan.projection_endpoint selected
+  have held : EndpointAt spell M key arena (.Projected projection.span projection.endpoint_right)
+      (if projection.demand_right then point.2 else point.1) := by
+    cases right : projection.demand_right
+    · exact matched.1 _ (by simpa [right] using endpoint)
+    · exact matched.2 _ (by simpa [right] using endpoint)
+  obtain ⟨physical, mate, oriented⟩ := projection_member (projection := projection) held
+  have joined : (if projection.demand_right then (point.1, mate) else (mate, point.2)) ∈
+      TableScan.projectedRelation projection
+        (valueRelation spell M key arena (TableScan.projectedValue projection))
+        (denoteAt M (fun _ => ∅) (sourceRel expr)) := by
+    cases right : projection.demand_right
+    · simp [TableScan.projectedRelation, right, ScopedSpans.applyRelation, PRel.comp]
+      exact ⟨point.1, by simpa [right] using oriented, member⟩
+    · simp [TableScan.projectedRelation, right, ScopedSpans.applyRelation, PRel.comp]
+      exact ⟨point.2, member, by simpa [right] using oriented⟩
+  rw [empty inputAt typed grounded distinct physical sorts disequality] at joined
+  exact joined.elim
+
 /-- Each table restricts only points that match its demand. A definition
 without a matching stored demand places no restriction on that point. -/
 private def upper (raw : RawProgram) (tape : source.SourceTape) (snapshot : table.TableClaim)
@@ -1232,7 +1290,8 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
   | span instruction shape =>
     have read := address.symm ▸ (groundAt.expressions ▸ instruction)
     intro point ⟨member, matched⟩
-    rcases verified.closure _ _ _ selectedHere read with ⟨candidate, tested, covered⟩ | refuted | refuted | refuted
+    rcases verified.closure _ _ _ selectedHere read with
+      ⟨candidate, tested, covered⟩ | refuted | refuted | refuted | refuted
     · cases candidate with
       | Unsupported =>
         obtain ⟨span, evidence⟩ := covered
@@ -1275,6 +1334,9 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
       simp only [sourceRel, denoteAt] at empty member
       rw [empty] at member
       exact member.elim
+    · have typed := address.symm ▸ ExprAt.span instruction shape
+      exact (refuted_projected_seed sourceInput typed groundInputs groundAt.distinct sortReduction
+        groundAt.disequality matched member refuted).elim
   | or instruction _ _ _ _ left right =>
     obtain ⟨a, b, aAt, bAt, covered⟩ :=
       verified.closure _ _ _ selectedHere (address.symm ▸ (groundAt.expressions ▸ instruction))

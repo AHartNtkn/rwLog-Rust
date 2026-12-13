@@ -609,6 +609,58 @@ fn fused_ground_sort_guard_skips_an_infinite_continuation() {
 }
 
 #[test]
+fn projected_joint_sort_guards_skip_an_infinite_continuation() {
+    let span = |l, r, c| Expr::Span(Span { l, r, c });
+    let app = |name, x| SourceTerm::App(Box::new(symbol(name)), Box::new(x));
+    let seq = |left, right| Expr::Seq(Box::new(left), Box::new(right));
+    let union = |left, right| Expr::Or(Box::new(left), Box::new(right));
+    let sort = |roots: [&str; 2], includes_atom| {
+        let mut cases = roots
+            .into_iter()
+            .map(|root| (root.into(), vec![None]))
+            .collect::<Vec<_>>();
+        if includes_atom {
+            cases.push(("a".into(), vec![]));
+        }
+        SourceSortDef { cases, rest: None }
+    };
+    let x = SourceTerm::Var(0);
+    let left = span(
+        symbol("origin"),
+        app("wrap", x.clone()),
+        vec![app("A", x.clone()), app("B", x.clone())],
+    );
+    let restricted = span(
+        app("wrap", x.clone()),
+        symbol("k"),
+        vec![app("C", x.clone())],
+    );
+    let p = union(call("p"), seq(restricted, call("grow")));
+    let grow = union(
+        seq(call("grow"), span(x.clone(), app("s", x), vec![])),
+        span(symbol("k"), symbol("k"), vec![]),
+    );
+    let source = SourceProgram {
+        defs: vec![("p".into(), p), ("grow".into(), grow)],
+        // Every pair of sorts overlaps. The projected guards refute all three together.
+        sorts: vec![
+            ("A".into(), sort(["f", "g"], true)),
+            ("B".into(), sort(["g", "h"], true)),
+            ("C".into(), sort(["f", "h"], false)),
+        ],
+    };
+    let mut query =
+        start(source, seq(left, call("p")), Default::default()).expect("well-formed source");
+    let finished = (0..4_000)
+        .map(|_| query.advance(1))
+        .find(|advance| advance.status != EngineStatus::Pending)
+        .expect("the native table should refute the projected demand before following grow");
+    assert_eq!(finished.status, EngineStatus::Complete);
+    assert_eq!(finished.graph_work, 1);
+    assert!(finished.emitted.is_empty());
+}
+
+#[test]
 fn fused_sort_context_refutation_produces_an_empty_exact_table() {
     let span = |l, r, c| Expr::Span(Span { l, r, c });
     let app = |name, arg| SourceTerm::App(Box::new(symbol(name)), Box::new(arg));

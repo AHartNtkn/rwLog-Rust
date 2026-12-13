@@ -811,6 +811,55 @@ def SeedGuardRefutation (scope : ground.Scope) (demand : table.DemandKey) : Prop
     DisequalityAt scope spell M →
     RwLog.denoteAt M (fun _ => ∅) (SourceCertificate.sourceRel expr) = ∅
 
+/-- Orient the projected endpoint toward the seed in a composition. -/
+def projectedValue (projection : table.SeedProjection) : table.RowValue :=
+  .Span projection.span
+    (if projection.demand_right then projection.endpoint_right else !projection.endpoint_right)
+
+def projectedRelation (projection : table.SeedProjection)
+    (projected source : RwLog.PRel) : RwLog.PRel :=
+  if projection.demand_right then ScopedSpans.applyRelation .Compose source projected
+  else ScopedSpans.applyRelation .Compose projected source
+
+theorem projection_operand (projection : table.SeedProjection) :
+    projection.operand = .ok (projectedValue projection) := by
+  rcases projection with ⟨_, endpointRight, demandRight⟩
+  cases endpointRight <;> cases demandRight <;> rfl
+
+theorem projection_endpoint {demand : table.DemandKey} {projection : table.SeedProjection}
+    (selected : demand.seed_projection = .ok (some projection)) :
+    (if projection.demand_right then demand.right else demand.left) =
+      some (.Projected projection.span projection.endpoint_right) := by
+  unfold table.DemandKey.seed_projection at selected
+  cases left : demand.left
+  case' some endpoint =>
+    cases endpoint
+    case Projected _ _ =>
+      simp only [left] at selected
+      obtain rfl := (Option.some.inj (Result.ok_injective selected)).symm
+      rfl
+  all_goals
+    cases right : demand.right with
+    | none => simp [left, right] at selected
+    | some endpoint =>
+      cases endpoint with
+      | Ground _ => simp [left, right] at selected
+      | Projected _ _ =>
+        simp only [left, right] at selected
+        obtain rfl := (Option.some.inj (Result.ok_injective selected)).symm
+        rfl
+
+/-- A projected seed has no matching witness when its checked composition is empty. -/
+def ProjectedSeedRefutation (scope : ground.Scope) (arena : Option table.TableArena)
+    (demand : table.DemandKey) : Prop :=
+  ∃ projection, demand.seed_projection = .ok (some projection) ∧
+    ∀ {tape spell expr M key}, DirectReference.LeafInputAt spell tape scope.input →
+      SourceCertificate.ExprAt tape demand.instruction expr → GroundInputs scope tape key →
+      Function.Injective spell → ValueTyped spell arena (projectedValue projection) →
+      SortReductionAt scope spell M → DisequalityAt scope spell M →
+      projectedRelation projection (valueRelation spell M key arena (projectedValue projection))
+        (RwLog.denoteAt M (fun _ => ∅) (SourceCertificate.sourceRel expr)) = ∅
+
 def Coverage (scope : ground.Scope) (snapshot : table.TableClaim)
     (demand : table.DemandKey) (output : Slice table.Row) : source.Instruction → Prop
   | .Zero => True
@@ -820,7 +869,7 @@ def Coverage (scope : ground.Scope) (snapshot : table.TableClaim)
       | .Empty => True
       | .Pair a b => Has output.val (a, b)) ∨
     SeedRefutation scope.input snapshot.arena demand ∨ SeedSortRefutation scope snapshot.arena demand ∨
-    SeedGuardRefutation scope demand
+    SeedGuardRefutation scope demand ∨ ProjectedSeedRefutation scope snapshot.arena demand
   | .Conv body => ∃ child, selected snapshot ⟨body, demand.right, demand.left⟩ = some child ∧
       ∀ value, HasValue child.val value → HasValue output.val (reversedValue value)
   | .Call definition => ∃ body child, scope.input.bodies.val[definition.val]? = some body ∧

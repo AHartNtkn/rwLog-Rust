@@ -29,6 +29,19 @@ pub struct DemandKey {
     pub right: Option<Endpoint>,
 }
 
+#[derive(Clone, Copy)]
+pub struct SeedProjection {
+    pub span: usize,
+    pub endpoint_right: bool,
+    pub demand_right: bool,
+}
+
+impl SeedProjection {
+    pub fn operand(self) -> RowValue {
+        RowValue::Span(self.span, self.endpoint_right == self.demand_right)
+    }
+}
+
 impl DemandKey {
     pub fn unbound(instruction: usize) -> Self {
         Self {
@@ -94,6 +107,24 @@ impl DemandKey {
 
     pub fn accepts(self, pair: Pair) -> bool {
         matches_endpoint(self.left, pair.0) && matches_endpoint(self.right, pair.1)
+    }
+
+    pub fn seed_projection(self) -> Option<SeedProjection> {
+        if let Some(Endpoint::Projected(span, endpoint_right)) = self.left {
+            return Some(SeedProjection {
+                span,
+                endpoint_right,
+                demand_right: false,
+            });
+        }
+        match self.right {
+            Some(Endpoint::Projected(span, endpoint_right)) => Some(SeedProjection {
+                span,
+                endpoint_right,
+                demand_right: true,
+            }),
+            _ => None,
+        }
     }
 }
 
@@ -733,6 +764,85 @@ impl Replay {
     }
 }
 
+pub struct ProjectedSeedWork {
+    stage: ProjectedSeedStage,
+}
+
+enum ProjectedSeedStage {
+    Fuse(SpanWork, usize),
+    Reduce(RowSortReduction),
+}
+
+pub enum ProjectedSeedStep {
+    Pending(ProjectedSeedWork),
+    Refuted,
+    Possible,
+}
+
+impl ProjectedSeedWork {
+    pub fn new(
+        source: SpanRow,
+        projected: Operand,
+        demand_right: bool,
+        first_node: usize,
+        first_guard: usize,
+    ) -> Option<Self> {
+        let source = Operand::Scoped(source);
+        let (first, second) = if demand_right {
+            (source, projected)
+        } else {
+            (projected, source)
+        };
+        match SpanWork::operands(Binary::Compose, first, second, first_guard) {
+            Some(work) => Some(Self {
+                stage: ProjectedSeedStage::Fuse(work, first_node),
+            }),
+            None => None,
+        }
+    }
+
+    pub fn is_fusing(&self) -> bool {
+        matches!(self.stage, ProjectedSeedStage::Fuse(..))
+    }
+
+    /// Use the actual projected row's scope and guards during composition.
+    pub fn step(
+        self,
+        scope: Scope<'_>,
+        nodes: &mut Vec<Node>,
+        guards: &mut Vec<usize>,
+    ) -> ProjectedSeedStep {
+        match self.stage {
+            ProjectedSeedStage::Fuse(work, first_node) => {
+                match work.step(scope.input, nodes, guards) {
+                    SpanWorkStep::Pending(work) => ProjectedSeedStep::Pending(Self {
+                        stage: ProjectedSeedStage::Fuse(work, first_node),
+                    }),
+                    SpanWorkStep::Ready(row) => {
+                        match RowSortReduction::new(row, first_node, nodes.len()) {
+                            Some(work) => ProjectedSeedStep::Pending(Self {
+                                stage: ProjectedSeedStage::Reduce(work),
+                            }),
+                            None => ProjectedSeedStep::Possible,
+                        }
+                    }
+                    SpanWorkStep::Empty => ProjectedSeedStep::Refuted,
+                    SpanWorkStep::Unavailable | SpanWorkStep::DiscardReadback => {
+                        ProjectedSeedStep::Possible
+                    }
+                }
+            }
+            ProjectedSeedStage::Reduce(mut work) => match work.step(scope, nodes, guards) {
+                ReductionStep::Pending => ProjectedSeedStep::Pending(Self {
+                    stage: ProjectedSeedStage::Reduce(work),
+                }),
+                ReductionStep::Refuted => ProjectedSeedStep::Refuted,
+                ReductionStep::Possible => ProjectedSeedStep::Possible,
+            },
+        }
+    }
+}
+
 pub(crate) struct CheckState {
     pub(crate) scan: Scan,
     replay: Replay,
@@ -773,6 +883,7 @@ pub(crate) enum Scan {
     RefuteSort(usize, SortProbe),
     ReadSeedGuards(usize, usize, SpanWork),
     ReduceSeedGuards(usize, SpanRow, RowSortReduction),
+    CheckProjectedSeed(usize, SeedProjection, ProjectedSeedWork),
     Copy {
         demand: usize,
         source: usize,
@@ -1377,6 +1488,7 @@ fn begin_seed_guards(scope: Scope<'_>, key: DemandKey, demand: usize, replay: &R
 
 fn read_seed_guards(
     scope: Scope<'_>,
+    snapshot: &TableClaim,
     replay: &mut Replay,
     demand: usize,
     first_node: usize,
@@ -1387,7 +1499,7 @@ fn read_seed_guards(
         SpanWorkStep::Ready(row) => {
             match RowSortReduction::new(row, first_node, replay.nodes.len()) {
                 Some(work) => Scan::ReduceSeedGuards(demand, row, work),
-                None => Scan::Rejected,
+                None => begin_projected_seed(scope, snapshot, replay, demand, row),
             }
         }
         _ => Scan::Rejected,
@@ -1396,6 +1508,7 @@ fn read_seed_guards(
 
 fn reduce_seed_guards(
     scope: Scope<'_>,
+    snapshot: &TableClaim,
     replay: &Replay,
     demand: usize,
     row: SpanRow,
@@ -1404,7 +1517,49 @@ fn reduce_seed_guards(
     match work.step(scope, &replay.nodes, &replay.guards) {
         ReductionStep::Pending => Scan::ReduceSeedGuards(demand, row, work),
         ReductionStep::Refuted => Scan::Closure(demand + 1),
-        ReductionStep::Possible => Scan::Rejected,
+        ReductionStep::Possible => begin_projected_seed(scope, snapshot, replay, demand, row),
+    }
+}
+
+fn begin_projected_seed(
+    scope: Scope<'_>,
+    snapshot: &TableClaim,
+    replay: &Replay,
+    demand: usize,
+    row: SpanRow,
+) -> Scan {
+    let Some(entry) = snapshot.demands.get(demand) else {
+        return Scan::Rejected;
+    };
+    let Some(projection) = entry.demand.seed_projection() else {
+        return Scan::Rejected;
+    };
+    let Some(projected) = replay.operand(scope.input, projection.operand()) else {
+        return Scan::Rejected;
+    };
+    match ProjectedSeedWork::new(
+        row,
+        projected,
+        projection.demand_right,
+        replay.nodes.len(),
+        replay.guards.len(),
+    ) {
+        Some(work) => Scan::CheckProjectedSeed(demand, projection, work),
+        None => Scan::Rejected,
+    }
+}
+
+fn check_projected_seed(
+    scope: Scope<'_>,
+    replay: &mut Replay,
+    demand: usize,
+    projection: SeedProjection,
+    work: ProjectedSeedWork,
+) -> Scan {
+    match work.step(scope, &mut replay.nodes, &mut replay.guards) {
+        ProjectedSeedStep::Pending(work) => Scan::CheckProjectedSeed(demand, projection, work),
+        ProjectedSeedStep::Refuted => Scan::Closure(demand + 1),
+        ProjectedSeedStep::Possible => Scan::Rejected,
     }
 }
 
@@ -2055,10 +2210,13 @@ fn check_scan(scope: Scope<'_>, snapshot: &TableClaim, state: Scan, replay: &mut
         }
         Scan::RefuteSort(demand, probe) => check_sort_refutation(scope, demand, probe),
         Scan::ReadSeedGuards(demand, first_node, work) => {
-            read_seed_guards(scope, replay, demand, first_node, work)
+            read_seed_guards(scope, snapshot, replay, demand, first_node, work)
         }
         Scan::ReduceSeedGuards(demand, row, work) => {
-            reduce_seed_guards(scope, replay, demand, row, work)
+            reduce_seed_guards(scope, snapshot, replay, demand, row, work)
+        }
+        Scan::CheckProjectedSeed(demand, projection, work) => {
+            check_projected_seed(scope, replay, demand, projection, work)
         }
         Scan::Copy {
             demand,
