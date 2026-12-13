@@ -11,6 +11,37 @@ open Runtime.Term (Node View TermAt)
 def Topological (nodes : Slice Node) : Prop :=
   ∀ (id : Nat) (f x : Usize), nodes.val[id]? = some (.App f x) → f.val < id ∧ x.val < id
 
+private def ChildrenBefore (size : Nat) : Node → Prop
+  | .App f x => f.val < size ∧ x.val < size
+  | _ => True
+
+theorem vec_push_result {α : Type} {vec recent : alloc.vec.Vec α} {item : α}
+    (returned : alloc.vec.Vec.push vec item = .ok recent) : recent.val = vec.val ++ [item] := by
+  unfold alloc.vec.Vec.push at returned
+  dsimp only at returned
+  split at returned
+  · cases Result.ok_injective returned
+    simp
+  · simp at returned
+
+open Classical in
+private theorem arena_append_eval (nodes : alloc.vec.Vec Node) (node : Node) :
+    arena.append nodes node =
+      if ChildrenBefore nodes.val.length node then
+        do let recent ← nodes.push node; ok (some nodes.len, recent)
+      else ok (none, nodes) := by
+  cases node with
+  | Var _ | Sym _ => simp [arena.append, ChildrenBefore]
+  | App f x =>
+    have leftCmp : nodes.len ≤ f ↔ ¬ f.val < nodes.val.length := by
+      change nodes.val.length ≤ f.val ↔ _
+      omega
+    have rightCmp : nodes.len ≤ x ↔ ¬ x.val < nodes.val.length := by
+      change nodes.val.length ≤ x.val ↔ _
+      omega
+    by_cases left : f.val < nodes.val.length <;> by_cases right : x.val < nodes.val.length <;>
+      simp [arena.append, ChildrenBefore, leftCmp, rightCmp, left, right]
+
 def NodeAt (spell : Nat → Sym) (nodes : Slice Node) (names : List Usize) : Node → Pat → Prop
   | .Var index, p => ∃ raw, names[index.val]? = some raw ∧ p = .var raw.val
   | .Sym code, p => p = .sym (spell code.val)
@@ -38,14 +69,17 @@ theorem node_kept {spell : Nat → Sym} {before after : Slice Node} {names oldNa
     obtain ⟨a, b, left, right, exactApp⟩ := meaning
     exact ⟨a, b, output_kept left retains same, output_kept right retains same, exactApp⟩
 
-theorem node_children_older {spell : Nat → Sym} {nodes : Slice Node} {names : List Usize} {f x : Usize} {p : Pat}
-    (meaning : NodeAt spell nodes names (.App f x) p) : f.val < nodes.val.length ∧ x.val < nodes.val.length := by
-  obtain ⟨_, _, left, right, _⟩ := meaning
-  exact ⟨output_inside left, output_inside right⟩
+private theorem node_children_older {spell : Nat → Sym} {nodes : Slice Node} {names : List Usize} {node : Node} {p : Pat}
+    (meaning : NodeAt spell nodes names node p) : ChildrenBefore nodes.val.length node := by
+  cases node with
+  | Var _ | Sym _ => trivial
+  | App f x =>
+    obtain ⟨_, _, left, right, _⟩ := meaning
+    exact ⟨output_inside left, output_inside right⟩
 
-theorem topological_append {spell : Nat → Sym} {before after : Slice Node} {names : List Usize} {node : Node} {p : Pat}
+private theorem topological_append {before after : Slice Node} {node : Node}
     (topo : Topological before) (append : after.val = before.val ++ [node])
-    (meaning : NodeAt spell before names node p) : Topological after := by
+    (children : ChildrenBefore before.val.length node) : Topological after := by
   intro id f x stored
   rw [append] at stored
   by_cases older : id < before.val.length
@@ -58,7 +92,23 @@ theorem topological_append {spell : Nat → Sym} {before after : Slice Node} {na
       omega
     subst id
     simp only [Nat.sub_self, List.getElem?_cons_zero, Option.some.injEq] at stored
-    exact node_children_older (stored ▸ meaning)
+    rw [stored] at children
+    exact children
+
+theorem arena_append_keeps {nodes recent : alloc.vec.Vec Node} {node : Node} {result : Option Usize}
+    (returned : arena.append nodes node = .ok (result, recent)) :
+    nodes.val <+: recent.val ∧ (Topological nodes.deref → Topological recent.deref) := by
+  rw [arena_append_eval] at returned
+  split at returned
+  · rename_i children
+    obtain ⟨fresh, pushed, final⟩ := SourceCertificate.returnedBind returned
+    obtain ⟨_, rfl⟩ := Prod.mk.inj (Result.ok_injective final)
+    have appended := vec_push_result pushed
+    refine ⟨appended.symm ▸ List.prefix_append _ _, fun topo => topological_append (node := node) topo ?_ ?_⟩
+    · simpa only [Runtime.Term.deref_list] using appended
+    · simpa only [Runtime.Term.deref_list] using children
+  · obtain ⟨_, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
+    exact ⟨List.prefix_refl _, id⟩
 
 theorem output_checked_node {spell : Nat → Sym} {nodes : Slice Node} {names : List Usize} {id : Usize} {node : Node} {p : Pat}
     (topo : Topological nodes) (stored : nodes.val[id.val]? = some node) (meaning : NodeAt spell nodes names node p) :
@@ -108,12 +158,15 @@ theorem append_step_spec (ctx : ReadContext) (before : readback.Reifier) (nodes 
     (valueRoom : before.values.val.length < Usize.max) :
     before.step ctx.scope ctx.source nodes ⦃ event after recent =>
       event = .Pending ∧ AppendAt ctx before nodes root node p after recent ⦄ := by
-  simp only [readback.Reifier.step, phase]
+  have children := node_children_older meaning
+  simp only [readback.Reifier.step, phase, arena_append_eval,
+    ite_eq_left (show ChildrenBefore nodes.val.length node by
+      simpa only [Runtime.Term.deref_list] using children)]
   step with alloc.vec.Vec.push_spec nodes node nodeRoom as ⟨recent, appended⟩
   have append : recent.deref.val = nodes.deref.val ++ [node] := by
     simpa only [Runtime.Term.deref_list] using appended
   have retained := keeps_append append
-  have recentTopo := topological_append topological append meaning
+  have recentTopo := topological_append topological append children
   have stored : recent.deref.val[nodes.len.val]? = some node := by
     rw [Runtime.Term.deref_list, appended]
     simp

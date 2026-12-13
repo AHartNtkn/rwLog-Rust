@@ -106,12 +106,79 @@ theorem created_family {base : gate.AdmittedSource} {started : query.Query}
   simp only [query.Query.new, publication.Ledger.new, bind_ok] at created
   exact (Result.ok_injective created).symm
 
+/-- The compiler history contains exactly the successful native batches
+granted to one checked circuit. Only an unfinished history can advance. -/
+inductive CompilerRun (input : machine.Input) (entries : Slice family.ClaimEntry) :
+    Bool → family_spans.SpanCompiler → Prop where
+  | start {compiler} (made : family_spans.SpanCompiler.new = .ok compiler) :
+      CompilerRun input entries false compiler
+  | advance {before after done slots} (previous : CompilerRun input entries false before)
+      (executed : before.advance input entries slots = .ok (done, after)) :
+      CompilerRun input entries done after
+
+/-- Individual steps of the compiler, including all steps inside a granted
+batch. This trace lets the arena proof check one operational rule at a time. -/
+inductive CompilerTicks (input : machine.Input) (entries : Slice family.ClaimEntry) :
+    Bool → family_spans.SpanCompiler → Prop where
+  | start {compiler} (made : family_spans.SpanCompiler.new = .ok compiler) :
+      CompilerTicks input entries false compiler
+  | step {before after done} (previous : CompilerTicks input entries false before)
+      (executed : before.step input entries = .ok (done, after)) :
+      CompilerTicks input entries done after
+
+private theorem advance_ticks {input : machine.Input} {entries : Slice family.ClaimEntry}
+    {before after : family_spans.SpanCompiler} {done : Bool} {slots : Usize}
+    (previous : CompilerTicks input entries false before)
+    (executed : before.advance input entries slots = .ok (done, after)) :
+    CompilerTicks input entries done after := by
+  generalize budgetAt : slots.val = budget
+  induction budget using Nat.strong_induction_on generalizing before slots with
+  | h budget ih =>
+    unfold family_spans.SpanCompiler.advance family_spans.SpanCompiler.advance_loop at executed
+    rw [loop.eq_1] at executed
+    obtain ⟨event, called, tail⟩ := returnedBind executed
+    unfold family_spans.SpanCompiler.advance_loop.body at called
+    dsimp only at called
+    by_cases available : slots > 0#usize
+    · simp only [available, ite_true] at called
+      obtain ⟨remaining, charged, afterCharge⟩ := returnedBind called
+      have decrement := UScalar.sub_equiv slots 1#usize
+      rw [charged] at decrement
+      have positive : slots.val = remaining.val + 1 := decrement.2.1
+      obtain ⟨⟨finished, next⟩, serviced, continued⟩ := returnedBind afterCharge
+      cases finished with
+      | false =>
+        obtain rfl := (Result.ok_injective continued).symm
+        exact ih remaining.val (by omega) (.step previous serviced) tail rfl
+      | true =>
+        obtain rfl := (Result.ok_injective continued).symm
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective tail)
+        exact .step previous serviced
+    · simp only [available, ite_false] at called
+      obtain rfl := (Result.ok_injective called).symm
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective tail)
+      exact previous
+
+theorem CompilerRun.ticks {input : machine.Input} {entries : Slice family.ClaimEntry}
+    {done : Bool} {compiler : family_spans.SpanCompiler}
+    (run : CompilerRun input entries done compiler) : CompilerTicks input entries done compiler := by
+  induction run with
+  | start made => exact .start made
+  | advance _ executed ih => exact advance_ticks ih executed
+
+private def CompiledFamily (scope : ground.Scope) (claim : family.FamilyClaim) : Prop :=
+  ∃ compiler, claim.arena = some compiler.arena ∧
+    CompilerRun scope.input claim.entries.deref true compiler
+
 private def AdmissionAt (scope : ground.Scope) : query.Admission → Prop
   | .Exact claim progress => FamilyCertificate.CheckedPrefix scope claim progress
+  | .Compile claim compiler => FamilyCertificate.CheckedPrefix scope claim .Accepted ∧
+      CompilerRun scope.input claim.entries.deref false compiler
   | .Partial snapshot progress => TableCheck.At scope snapshot progress
 
 def Pipeline (scope : ground.Scope) (state : query.Query) : Prop :=
-  (∀ claim, state.family = some claim → FamilyCertificate.CheckedPrefix scope claim .Accepted) ∧
+  (∀ claim, state.family = some claim →
+    FamilyCertificate.CheckedPrefix scope claim .Accepted ∧ CompiledFamily scope claim) ∧
   (∀ offer, state.admission = some offer →
     state.family = none ∧ AdmissionAt scope offer) ∧
   (∀ claim ∈ state.partial.val, PartialAdmission.PartialAt scope claim)
@@ -275,24 +342,20 @@ theorem Finish.preserves {before after : query.Query} {out : query.Advance} {sco
           have verified := FamilyCertificate.check_preserves received.2 checked
           cases progress with
           | Accepted =>
-            have saved : ok { before with family := some (FamilyCertificate.eraseFacts claim), admission := none } =
+            have saved : (do
+                let compiler ← family_spans.SpanCompiler.new
+                ok {before with admission := some (.Compile (FamilyCertificate.eraseFacts claim) compiler)}) =
                 ok after := by
-              cases found : claim.table with
-              | none =>
-                have same : FamilyCertificate.eraseFacts claim = claim := by
-                  obtain ⟨_, table⟩ := claim
-                  change table = none at found
-                  subst table
-                  rfl
-                simpa only [found, same] using kept
-              | some snapshot =>
-                simpa only [found, FamilyCertificate.eraseFacts, TableScan.eraseFacts, query.without_facts,
-                  Option.map, bind_ok] using kept
-            obtain rfl := (Result.ok_injective saved).symm
-            refine ⟨rfl, rfl, rfl, ⟨?_, by simp, certified.2.2⟩, by simp [received.1], .unchanged rfl rfl⟩
-            intro claim stored
-            obtain rfl := Option.some.inj stored
-            exact FamilyCertificate.accepted_eraseFacts verified
+              cases found : claim.table <;>
+                simpa only [found, FamilyCertificate.eraseFacts, TableScan.eraseFacts,
+                  query.without_facts, Option.map, bind_ok] using kept
+            obtain ⟨compiler, made, installed⟩ := returnedBind saved
+            obtain rfl := (Result.ok_injective installed).symm
+            refine ⟨rfl, rfl, rfl, ⟨certified.1, ?_, certified.2.2⟩,
+              fun _ same => same, .unchanged rfl rfl⟩
+            intro candidate atCandidate
+            obtain rfl := Option.some.inj atCandidate
+            exact ⟨received.1, FamilyCertificate.accepted_eraseFacts verified, .start made⟩
           | Rejected =>
             obtain rfl := (Result.ok_injective kept).symm
             exact ⟨rfl, rfl, rfl, cleared, fun _ same => same, .unchanged rfl rfl⟩
@@ -302,6 +365,26 @@ theorem Finish.preserves {before after : query.Query} {out : query.Advance} {sco
             intro candidate atCandidate
             obtain rfl := Option.some.inj atCandidate
             exact ⟨received.1, verified⟩
+        | Compile claim compiler =>
+          obtain ⟨⟨done, next⟩, compiled, kept⟩ := returnedBind ran
+          change compiler.advance (scopeOf before).input claim.entries.deref out.report.graph_slots =
+            .ok (done, next) at compiled
+          rw [atScope] at compiled
+          have history := received.2.2.advance compiled
+          cases done with
+          | true =>
+            obtain rfl := (Result.ok_injective kept).symm
+            refine ⟨rfl, rfl, rfl, ⟨?_, by simp, certified.2.2⟩, by simp [received.1], .unchanged rfl rfl⟩
+            intro actual stored
+            obtain rfl := Option.some.inj stored
+            exact ⟨FamilyCertificate.accepted_arena received.2.1 next.arena, next, rfl, history⟩
+          | false =>
+            obtain rfl := (Result.ok_injective kept).symm
+            refine ⟨rfl, rfl, rfl, ⟨certified.1, ?_, certified.2.2⟩,
+              fun _ same => same, .unchanged rfl rfl⟩
+            intro candidate atCandidate
+            obtain rfl := Option.some.inj atCandidate
+            exact ⟨received.1, received.2.1, history⟩
         | Partial snapshot initial =>
           obtain ⟨progress, checked, kept⟩ := returnedBind ran
           change query.check_rows (scopeOf before) snapshot initial out.report.graph_slots = .ok progress at checked
@@ -445,7 +528,17 @@ theorem Run.protected_service {started after : query.Query} {credits : Nat}
     ExactPublished after := by
   obtain ⟨scopeAt, certified, reference, emitted⟩ :=
     trace.certified_service noFamily unpublished noAdmission emptyPartial
-  exact ⟨scopeAt, certified.1, reference, emitted⟩
+  exact ⟨scopeAt, fun claim stored => (certified.1 claim stored).1, reference, emitted⟩
+
+/-- The dynamic arena of an accepted family is produced by that circuit's
+completed compiler history on the query's checked input. -/
+theorem Run.compiled_family {started after : query.Query} {credits : Nat}
+    (trace : Run started credits after) (noFamily : started.family = none) (unpublished : started.exact = none)
+    (noAdmission : started.admission = none) (emptyPartial : started.partial.val = [])
+    {claim : family.FamilyClaim} (stored : after.family = some claim) :
+    ∃ compiler, claim.arena = some compiler.arena ∧
+      CompilerRun (scopeOf started).input claim.entries.deref true compiler :=
+  ((trace.certified_service noFamily unpublished noAdmission emptyPartial).2.1.1 claim stored).2
 
 theorem Run.partial_claims {started after : query.Query} {credits : Nat}
     (trace : Run started credits after) (noFamily : started.family = none) (unpublished : started.exact = none)

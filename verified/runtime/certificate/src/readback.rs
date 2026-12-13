@@ -156,8 +156,9 @@ impl Reifier {
                 }
             },
             TermPhase::Append(view, node) => {
-                let result = nodes.len();
-                nodes.push(node);
+                let Some(result) = rwlog_term::arena::append(nodes, node) else {
+                    return TermStep::Malformed;
+                };
                 self.record(view, result);
             }
         }
@@ -211,6 +212,15 @@ pub(super) enum ReadStep {
 }
 
 impl Readback {
+    pub(super) fn has_room(&self, nodes: &[Node], guards: &[usize]) -> bool {
+        self.reifier.stack.len().checked_add(3).is_some()
+            && self.reifier.names.len() < usize::MAX
+            && self.reifier.memo.len() < usize::MAX
+            && self.reifier.values.len() < usize::MAX
+            && nodes.len() < usize::MAX
+            && guards.len() < usize::MAX
+    }
+
     pub(super) fn new(
         scope: Scope,
         left: View,

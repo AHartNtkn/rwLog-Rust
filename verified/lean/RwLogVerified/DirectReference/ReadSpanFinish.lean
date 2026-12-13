@@ -148,4 +148,108 @@ theorem read_span_finishes (ctx : ReadContext) (input : machine.Input) (reader :
   exact ⟨_, settled, lastNodes, lastGuards, row, dense, ready, (fromFirst.append secondPath).append closePath,
     actual, shape, scopeAt, secondDone.arena, secondDone.topological, retained⟩
 
+private theorem ReadRun.same_endpoint {input : machine.Input}
+    {initial first second : readback.Readback} {nodes firstNodes secondNodes : alloc.vec.Vec Node}
+    {guards firstGuards secondGuards : alloc.vec.Vec Usize} {n : Nat}
+    (firstRun : ReadRun input initial nodes guards n first firstNodes firstGuards)
+    (secondRun : ReadRun input initial nodes guards n second secondNodes secondGuards) :
+    first = second ∧ firstNodes = secondNodes ∧ firstGuards = secondGuards := by
+  induction firstRun generalizing second secondNodes secondGuards with
+  | root =>
+    cases secondRun
+    exact ⟨rfl, rfl, rfl⟩
+  | step _ firstStep ih =>
+    cases secondRun with
+    | step prior secondStep =>
+      obtain ⟨rfl, rfl, rfl⟩ := ih prior
+      cases Result.ok_injective (firstStep.symm.trans secondStep)
+      exact ⟨rfl, rfl, rfl⟩
+
+private theorem ReadRun.exists_at {input : machine.Input} {initial settled : readback.Readback}
+    {nodes built : alloc.vec.Vec Node} {guards output : alloc.vec.Vec Usize} {n k : Nat}
+    (run : ReadRun input initial nodes guards n settled built output) (within : k ≤ n) :
+    ∃ current recent written, ReadRun input initial nodes guards k current recent written := by
+  induction run with
+  | root =>
+    have same : k = 0 := by omega
+    subst k
+    exact ⟨_, _, _, .root _ _ _⟩
+  | @step n _ _ _ _ _ _ prior physical ih =>
+    by_cases earlier : k ≤ n
+    · exact ih earlier
+    · have same : k = n + 1 := by omega
+      subst k
+      exact ⟨_, _, _, prior.step physical⟩
+
+private theorem ReadRun.length_le_ready {input : machine.Input}
+    {initial settled ready current : readback.Readback}
+    {nodes built resultNodes recent : alloc.vec.Vec Node}
+    {guards output resultGuards written : alloc.vec.Vec Usize} {n k : Nat} {row : machine.Row}
+    (run : ReadRun input initial nodes guards n settled built output)
+    (finished : settled.step input built output = .ok (.Ready row, ready, resultNodes, resultGuards))
+    (path : ReadRun input initial nodes guards k current recent written) : k ≤ n := by
+  by_contra longer
+  obtain ⟨_, _, _, next⟩ := path.exists_at (k := n + 1) (by omega)
+  cases next with
+  | step prior physical =>
+    obtain ⟨rfl, rfl, rfl⟩ := run.same_endpoint prior
+    cases congrArg Prod.fst (Result.ok_injective (finished.symm.trans physical))
+
+/-- Every already serviced state had room for its read step. -/
+def ReadRunRoom (input : machine.Input) (initial : readback.Readback)
+    (nodes : alloc.vec.Vec Node) (guards : alloc.vec.Vec Usize) (n : Nat) : Prop :=
+  ∀ {k current recent written}, k < n → ReadRun input initial nodes guards k current recent written →
+    ReaderRoom current recent written
+
+theorem ReadRunRoom.zero {input : machine.Input} {initial : readback.Readback}
+    {nodes : alloc.vec.Vec Node} {guards : alloc.vec.Vec Usize} : ReadRunRoom input initial nodes guards 0 :=
+  fun within _ => (Nat.not_lt_zero _ within).elim
+
+theorem ReadRunRoom.step {input : machine.Input} {initial before : readback.Readback}
+    {nodes recent : alloc.vec.Vec Node} {guards written : alloc.vec.Vec Usize} {n : Nat}
+    (past : ReadRunRoom input initial nodes guards n)
+    (serviced : ReadRun input initial nodes guards n before recent written)
+    (room : ReaderRoom before recent written) : ReadRunRoom input initial nodes guards (n + 1) := by
+  intro k current currentNodes currentGuards within path
+  by_cases earlier : k < n
+  · exact past earlier path
+  · have same : k = n := by omega
+    subst k
+    obtain ⟨rfl, rfl, rfl⟩ := serviced.same_endpoint path
+    exact room
+
+/-- A physically completed reader has the same scoped span as the finite
+readback proof. Checking room along the executed path suffices because a
+pending prefix cannot extend past the actual Ready transition. -/
+theorem read_span_ready (ctx : ReadContext) (input : machine.Input) (reader : readback.Readback)
+    (nodes : alloc.vec.Vec Node) (guards : alloc.vec.Vec Usize) (lhs rhs : View)
+    (firstRange secondRange : readback.GuardRange) (original : Span) (first second : List Pat)
+    (rank : View → Nat) (order : ReadOrder ctx rank) (well : ctx.Well) (source : input.terms.deref = ctx.source)
+    (layout : ReaderStart reader ctx.scope lhs rhs firstRange secondRange guards.len)
+    (arena : Keeps ctx.base nodes.deref) (topo : Topological nodes.deref)
+    (left : ctx.Input lhs original.l) (right : ctx.Input rhs original.r)
+    (firstAt : GuardRangeAt ctx input guards.val firstRange first)
+    (secondAt : GuardRangeAt ctx input guards.val secondRange second)
+    (originalGuards : original.c = first ++ second)
+    {n : Nat} {settled ready : readback.Readback} {built resultNodes : alloc.vec.Vec Node}
+    {output resultGuards : alloc.vec.Vec Usize} {row : machine.Row}
+    (actual : ReadRun input reader nodes guards n settled built output)
+    (room : ReadRunRoom input reader nodes guards n)
+    (settledRoom : ReaderRoom settled built output)
+    (finished : settled.step input built output = .ok (.Ready row, ready, resultNodes, resultGuards)) :
+    ∃ dense : Span, RowSpanAt resultNodes.deref ctx.spell resultGuards.val row dense ∧
+      SpanScopeAt settled.reifier.names.val dense original ∧ Keeps ctx.base resultNodes.deref ∧
+      Topological resultNodes.deref ∧ guards.val <+: resultGuards.val := by
+  obtain ⟨m, target, targetNodes, targetGuards, emitted, dense, after, trace, returned, shape, scopeAt,
+    kept, topology, retained⟩ :=
+    read_span_finishes ctx input reader nodes guards lhs rhs firstRange secondRange original first second
+      rank order well source layout arena topo left right firstAt secondAt originalGuards
+      (fun _ _ _ _ path => room.step actual settledRoom
+        (Nat.lt_succ_of_le (actual.length_le_ready finished path)) path)
+  have sameLength := Nat.le_antisymm (trace.length_le_ready returned actual) (actual.length_le_ready finished trace)
+  subst m
+  obtain ⟨rfl, rfl, rfl⟩ := actual.same_endpoint trace
+  cases Result.ok_injective (finished.symm.trans returned)
+  exact ⟨dense, shape, scopeAt, kept, topology, retained⟩
+
 end RwLogVerified.DirectReference

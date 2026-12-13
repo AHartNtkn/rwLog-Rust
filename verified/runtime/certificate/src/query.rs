@@ -3,6 +3,7 @@
 
 use crate::answer::SpanReadout;
 use crate::family::{self, FamilyClaim, FamilyId, FamilyNode};
+use crate::family_spans::SpanCompiler;
 use crate::family_view::{self, FamilyView};
 use crate::gate::{AdmittedSource, Advance as ProtectedAdvance, Query as Protected, Status};
 use crate::ground::{Automaton, Scope};
@@ -30,6 +31,7 @@ struct PublishedFamily {
 
 enum Admission {
     Exact(FamilyClaim, family::CheckState),
+    Compile(FamilyClaim, SpanCompiler),
     Partial(table::TableClaim, table::CheckState),
 }
 
@@ -123,10 +125,18 @@ impl Query {
                             Some(snapshot) => Some(without_facts(snapshot)),
                             None => None,
                         };
-                        self.family = Some(claim);
+                        self.admission = Some(Admission::Compile(claim, SpanCompiler::new()));
                     }
                     family::CheckState::Rejected => (),
                     next => self.admission = Some(Admission::Exact(claim, next)),
+                }
+            }
+            Admission::Compile(mut claim, mut compiler) => {
+                if compiler.advance(self.protected.input(), &claim.entries, slots) {
+                    claim.arena = Some(compiler.arena);
+                    self.family = Some(claim);
+                } else {
+                    self.admission = Some(Admission::Compile(claim, compiler));
                 }
             }
             Admission::Partial(snapshot, progress) => {
@@ -166,10 +176,8 @@ impl Query {
             empty: false,
         });
         if self.ledger.record_family(FamilyId(index)).is_some() {
-            self.partial.push(FamilyClaim {
-                entries,
-                table: Some(without_facts(snapshot)),
-            });
+            self.partial
+                .push(FamilyClaim::new(entries, Some(without_facts(snapshot))));
         }
     }
 
@@ -314,7 +322,7 @@ impl Query {
         let Some(entry) = claim.entries.get(local.0) else {
             return None;
         };
-        family_view::read(self.protected.input(), claim, entry.node)
+        family_view::read(self.protected.input(), claim, local, entry.node)
     }
 
     pub fn contains(

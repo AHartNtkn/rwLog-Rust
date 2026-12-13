@@ -11,12 +11,12 @@ theorem materialize_zero (state : query.Query) (id : family.FamilyId) :
     state.materialize id 0#usize = .ok none := by
   simp [query.Query.materialize]
 
-private theorem materialize_selected {state : query.Query} {id localId : Usize}
+theorem materialize_selected {state : query.Query} {id localId : Usize}
     {claim : family.FamilyClaim} {entry : family.ClaimEntry} {work : Usize}
     (available : work ≠ 0#usize) (selected : state.family_at id = .ok (some (claim, localId)))
     (found : claim.entries.val[localId.val]? = some entry) :
     state.materialize id work =
-      family_view.read state.protected.reference.input claim entry.node := by
+      family_view.read state.protected.reference.input claim localId entry.node := by
   simp [query.Query.materialize, available, selected, TableScan.read_vec, found,
     gate.Query.input, machine.Reference.impl.input]
 
@@ -42,7 +42,7 @@ theorem public_span {started after : query.Query} {credits : Nat} {tape : source
     (verified claim stored) found node typed
   refine ⟨window, view, ?_, correct⟩
   rw [materialize_selected available (FamilyGate.exact_family_at published stored eligible) found, node]
-  change family_view.read (FamilyGate.scopeOf after).input claim (.Span address) = _
+  change family_view.read (FamilyGate.scopeOf after).input claim id (.Span address) = _
   rwa [same]
 
 theorem public_circuit {state : query.Query} {exact : query.PublishedFamily}
@@ -51,11 +51,21 @@ theorem public_circuit {state : query.Query} {exact : query.PublishedFamily}
     (eligible : id.val < state.protected.reference.input.instructions.val.length)
     (found : claim.entries.val[id.val]? = some entry)
     (notSpan : ∀ address, entry.node ≠ .Span address)
-    (notTable : ∀ address, entry.node ≠ .Table address) (available : work ≠ 0#usize) :
+    (notTable : ∀ address, entry.node ≠ .Table address)
+    (uncompiled : ∀ arena, claim.arena = some arena → family_view.read_arena arena id = .ok none)
+    (available : work ≠ 0#usize) :
     state.materialize id work = .ok (some (.Circuit entry.node)) := by
   rw [materialize_selected available (FamilyGate.exact_family_at published stored eligible) found]
-  cases node : entry.node
-  all_goals first | rfl | exact ((notSpan _ node).elim) | exact ((notTable _ node).elim)
+  cases arena : claim.arena with
+  | none =>
+    cases node : entry.node
+    all_goals first | exact ((notSpan _ node).elim) | exact ((notTable _ node).elim) |
+      simp [family_view.read, arena]
+  | some compiled =>
+    have notReady := uncompiled compiled arena
+    cases node : entry.node
+    all_goals first | exact ((notSpan _ node).elim) | exact ((notTable _ node).elim) |
+      simp [family_view.read, arena, notReady, bind_ok]
 
 theorem rows_length (rows : GroundRows) : rows.len = .ok rows.rows.len := rfl
 
@@ -86,9 +96,9 @@ theorem rows_enumerate (rows : GroundRows) (decode : Nat → GTerm) (point : GTe
     exact ⟨cursor, pair, by rw [rows_get]; simp [cursor, found, pairAt], same⟩
 
 private theorem table_view {input : machine.Input} {claim : family.FamilyClaim}
-    {snapshot : table.TableClaim} {demand : Usize} {rows : Slice table.Row}
+    {snapshot : table.TableClaim} {demand id : Usize} {rows : Slice table.Row}
     (stored : claim.table = some snapshot) (read : table.rows snapshot demand = .ok (some rows)) :
-    family_view.read input claim (.Table demand) = .ok (some (.Table ⟨rows⟩)) := by
+    family_view.read input claim id (.Table demand) = .ok (some (.Table ⟨rows⟩)) := by
   simp [family_view.read, stored, read]
 
 private theorem materialize_table {scope : ground.Scope} {state : query.Query}

@@ -1,5 +1,6 @@
 //! Exact family circuits over instruction-addressed subdemands.
 
+use crate::family_spans::SpanArena;
 use crate::ground::{self, Scope, Seed};
 use crate::machine::Input;
 use crate::recurrence::{self, RecurrenceClaim};
@@ -49,6 +50,17 @@ pub struct ClaimEntry {
 pub struct FamilyClaim {
     pub entries: Vec<ClaimEntry>,
     pub table: Option<TableClaim>,
+    pub(crate) arena: Option<SpanArena>,
+}
+
+impl FamilyClaim {
+    pub fn new(entries: Vec<ClaimEntry>, table: Option<TableClaim>) -> Self {
+        Self {
+            entries,
+            table,
+            arena: None,
+        }
+    }
 }
 
 fn covers(entries: &[ClaimEntry], index: usize, child: FamilyId, instruction: usize) -> bool {

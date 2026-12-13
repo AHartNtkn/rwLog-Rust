@@ -238,6 +238,54 @@ private theorem add_widths {first second : Usize} (room : first.val + second.val
   | none => rw [added] at correct; omega
   | some width => rw [added] at correct; exact ⟨width, rfl, correct.2.1⟩
 
+/-- The shared constructor starts the same scoped equations for each
+composition or intersection, independently of the scheduling path. -/
+theorem begin_fusion_spec (operation : machine.Binary) (l r : machine.Row)
+    (supported : operation ≠ .Union) (widthRoom : l.width.val + r.width.val ≤ Usize.max) :
+    machine.begin_fusion operation l r ⦃ result => ∃ job width, result = some job ∧
+      width.val = l.width.val + r.width.val ∧
+      Runtime.Term.BootAt (fusionEquations operation l r) width job ⦄ := by
+  obtain ⟨width, computed, widthAt⟩ := add_widths widthRoom
+  cases operation with
+  | Union => exact (supported rfl).elim
+  | Compose =>
+    simp only [machine.begin_fusion, bind_ok, lift, computed, machine.port]
+    step with alloc.vec.Vec.push_spec (alloc.vec.Vec.new Runtime.Term.Equation)
+      (⟨l.right, 0#usize⟩, ⟨r.left, l.width⟩) (by change 0 < Usize.max; scalar_tac) as ⟨equations, appended⟩
+    step with Runtime.Term.new_spec width equations as ⟨job, ready⟩
+    exact ⟨job, width, rfl, widthAt, by simpa [fusionEquations, appended, alloc.vec.Vec.new] using ready⟩
+  | Meet =>
+    simp only [machine.begin_fusion, bind_ok, lift, computed, machine.port]
+    step with alloc.vec.Vec.push_spec (alloc.vec.Vec.new Runtime.Term.Equation)
+      (⟨l.left, 0#usize⟩, ⟨r.left, l.width⟩) (by change 0 < Usize.max; scalar_tac) as ⟨equations, leftEq⟩
+    have room : equations.val.length < Usize.max := by rw [leftEq]; change 1 < Usize.max; scalar_tac
+    step with alloc.vec.Vec.push_spec equations (⟨l.right, 0#usize⟩, ⟨r.right, l.width⟩) room as ⟨both, rightEq⟩
+    step with Runtime.Term.new_spec width both as ⟨job, ready⟩
+    exact ⟨job, width, rfl, widthAt, by simpa [fusionEquations, leftEq, rightEq, alloc.vec.Vec.new] using ready⟩
+
+/-- An actual successful request witnesses a supported operation and a
+combined scope width that fits the native word. -/
+theorem begin_fusion_exact {operation : machine.Binary} {l r : machine.Row}
+    {job : rwlog_term.direct.Unifier}
+    (returned : machine.begin_fusion operation l r = .ok (some job)) :
+    operation ≠ .Union ∧ ∃ width, width.val = l.width.val + r.width.val ∧
+      Runtime.Term.BootAt (fusionEquations operation l r) width job := by
+  cases computed : Usize.checked_add l.width r.width with
+  | none => simp [machine.begin_fusion, lift, computed, bind_ok] at returned
+  | some width =>
+    have supported : operation ≠ .Union := by
+      intro union
+      simp [machine.begin_fusion, lift, computed, bind_ok, union] at returned
+    have exactWidth := Usize.checked_add_bv_spec l.width r.width
+    rw [computed] at exactWidth
+    have room : l.width.val + r.width.val ≤ Usize.max := by
+      rw [← exactWidth.2.1]
+      scalar_tac
+    have observed := begin_fusion_spec operation l r supported room
+    rw [returned, WP.spec_ok] at observed
+    obtain ⟨actual, width, selected, exactWidth, ready⟩ := observed
+    exact ⟨supported, width, exactWidth, Option.some.inj selected ▸ ready⟩
+
 /-- The actual sequence Cartesian step starts the exact shared-middle
 unification job when both boundary spans are present. -/
 theorem step_cross_compose_boot {before outer pair left right} (known : PairAt before outer pair left right)
@@ -249,14 +297,13 @@ theorem step_cross_compose_boot {before outer pair left right} (known : PairAt b
     before.step ⦃ event after => event = .Pending ∧ FusionBoot before pair l r after ⦄ := by
   apply step_top_pending_spec before outer (.Cross pair) known.top phase
   change before.cross pair ⦃ event after => event = .Pending ∧ FusionBoot before pair l r after ⦄
-  obtain ⟨width, computed, widthAt⟩ := add_widths widthRoom
   simp only [machine.Reference.cross, known.not_left_end, known.not_empty_right, ite_false,
     index_product known.readLeft, index_product known.readRight, bind_ok, operation, last, first,
-    readLeft, readRight, lift, computed, machine.port]
-  step with alloc.vec.Vec.push_spec (alloc.vec.Vec.new Runtime.Term.Equation)
-    (⟨l.right, 0#usize⟩, ⟨r.left, l.width⟩) (by change 0 < Usize.max; scalar_tac) as ⟨equations, appended⟩
-  step with Runtime.Term.new_spec width equations as ⟨job, ready⟩
-  exact ⟨job, width, widthAt, by simpa [fusionEquations, operation, appended, alloc.vec.Vec.new] using ready, rfl⟩
+    readLeft, readRight]
+  step with begin_fusion_spec .Compose l r (by simp) widthRoom as ⟨result, job, width, selected, widthAt, ready⟩
+  subst result
+  simp only [WP.spec_ok]
+  exact ⟨rfl, job, width, widthAt, by simpa [operation] using ready, rfl⟩
 
 /-- A native meet starts exactly the two common-endpoint equations and no
 other matching work. -/
@@ -268,15 +315,12 @@ theorem step_cross_meet_boot {before outer pair leftId rightId}
     before.step ⦃ event after => event = .Pending ∧ FusionBoot before pair l r after ⦄ := by
   apply step_top_pending_spec before outer (.Cross pair) known.top phase
   change before.cross pair ⦃ event after => event = .Pending ∧ FusionBoot before pair l r after ⦄
-  obtain ⟨width, computed, widthAt⟩ := add_widths widthRoom
   simp only [machine.Reference.cross, known.not_left_end, known.not_empty_right, ite_false,
     index_product known.readLeft, index_product known.readRight, bind_ok, operation,
-    readLeft, readRight, lift, computed, machine.port]
-  step with alloc.vec.Vec.push_spec (alloc.vec.Vec.new Runtime.Term.Equation)
-    (⟨l.left, 0#usize⟩, ⟨r.left, l.width⟩) (by change 0 < Usize.max; scalar_tac) as ⟨equations, leftEq⟩
-  have room : equations.val.length < Usize.max := by rw [leftEq]; change 1 < Usize.max; scalar_tac
-  step with alloc.vec.Vec.push_spec equations (⟨l.right, 0#usize⟩, ⟨r.right, l.width⟩) room as ⟨both, rightEq⟩
-  step with Runtime.Term.new_spec width both as ⟨job, ready⟩
-  exact ⟨job, width, widthAt, by simpa [fusionEquations, operation, leftEq, rightEq, alloc.vec.Vec.new] using ready, rfl⟩
+    readLeft, readRight]
+  step with begin_fusion_spec .Meet l r (by simp) widthRoom as ⟨result, job, width, selected, widthAt, ready⟩
+  subst result
+  simp only [WP.spec_ok]
+  exact ⟨rfl, job, width, widthAt, by simpa [operation] using ready, rfl⟩
 
 end RwLogVerified.DirectReference

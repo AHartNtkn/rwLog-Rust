@@ -40,8 +40,11 @@ remaining backend capabilities are tracked below.
 - [x] Complete proven empty spans and tables without publishing an answer
   slot. Use exact empty operands to close conjunctions and compositions,
   including with recursive or unsupported siblings.
-- [ ] Extend incremental tabling to recursive symbolic families and reduce
-  constraints on terms that contain variables.
+- [x] Compile span-valued circuit entries in a resumable shared DAG arena.
+  Use the protected binding kernel for composition and intersection, and
+  verify the generated endpoints and residual guards against the source.
+- [ ] Extend incremental tabling to recursive symbolic families with
+  constructor-indexed and endpoint-restricted demands.
 - [x] Resume demand discovery, indexed delivery and table export across
   public advances. Resume fact, row, and closure checks over each late offer
   on the bound source before it can affect publication or completion.
@@ -180,9 +183,11 @@ per credit. It shares child counts, distinguishes infinite results, and only
 adds counts for disjoint union operands. Counts for unsupported spans and
 overlapping finite operands can remain unknown.
 `AnswerFamily::materialize` returns a borrowed view of one circuit
-descriptor. Span endpoints and guards are source DAG handles, and table
-views read the existing sorted rows. Compound nodes retain links to their
-operands in the same family.
+descriptor. Span-valued circuit entries can borrow endpoints and guards
+from a checked dynamic arena. Each compiler tick uses a graph credit, and
+composition can construct terms absent from the source DAG. The
+`checked_compiled_span` theorem relates the borrowed result to its source
+subexpression. Finite tables still use sorted source DAG handles.
 Once the count is finite, `FamilyCount::pair_at` reads a rank under a work
 budget. It uses child counts to select union branches and to split ranks
 across fixed-middle products. Converse exchanges endpoint reads. A

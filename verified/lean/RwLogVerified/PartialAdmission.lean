@@ -173,10 +173,11 @@ theorem publish_partial_at {scope : ground.Scope} {snapshot : table.TableClaim}
             exact ⟨unchanged same, .inl same⟩
           | some marker =>
             cases marker
-            simp only [query.without_facts, bind_ok] at checkedLedger
+            simp only [query.without_facts, family.FamilyClaim.new, bind_ok] at checkedLedger
             obtain ⟨updated, retained, returned⟩ := returnedBind checkedLedger
             obtain rfl := (Result.ok_injective returned).symm
-            let claim : family.FamilyClaim := ⟨entries, some (TableScan.eraseFacts snapshot)⟩
+            let claim : family.FamilyClaim :=
+              { entries := entries, table := some (TableScan.eraseFacts snapshot), arena := none }
             have claimAt : PartialAt ⟨before.protected.reference.input, before.automaton⟩ claim :=
               ⟨rootShape, TableScan.eraseFacts snapshot, rfl, checked.eraseFacts, rows,
                 by simpa only [TableScan.selected_eraseFacts] using selected, nonempty⟩

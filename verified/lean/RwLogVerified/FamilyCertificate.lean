@@ -776,7 +776,7 @@ private theorem entry_valid_eraseFacts (scope : ground.Scope) (claim : family.Fa
     (index : Usize) (entry : family.ClaimEntry) :
     family.entry_valid scope (eraseFacts claim) index entry =
       family.entry_valid scope claim index entry := by
-  obtain ⟨_, table⟩ := claim
+  obtain ⟨_, table, _⟩ := claim
   cases table <;> rfl
 
 theorem accepted_eraseFacts {scope : ground.Scope} {claim : family.FamilyClaim}
@@ -1225,6 +1225,59 @@ theorem checked_keyed {scope : ground.Scope} {tape : source.SourceTape}
     claim.entries.val.length le_rfl
   have inside := (List.getElem?_eq_some_iff.mp stored).choose
   simpa only [Runtime.Term.deref_list] using keysAt inside (by simpa only [Runtime.Term.deref_list] using stored)
+
+theorem accepted_arena {scope : ground.Scope} {claim : family.FamilyClaim}
+    (accepted : CheckedPrefix scope claim .Accepted) (arena : family_spans.SpanArena) :
+    CheckedPrefix scope {claim with arena := some arena} .Accepted := by
+  obtain ⟨tableAt, tested, root⟩ := accepted
+  refine ⟨tableAt, ?_, root⟩
+  intro i entry inside read
+  exact tested inside read
+
+/-- A checked separator expresses the full product of its operand relations. -/
+theorem checked_join_pairs {scope : ground.Scope} {tape : source.SourceTape}
+    {raw : RawProgram} {query : RawExpr} {spell : Nat → Sym} {decode : Nat → GTerm}
+    {claim : family.FamilyClaim} (sourceAt : SourceAt raw query tape)
+    (groundAt : GroundCertificate.ScopeAt tape scope spell decode (sourceProgram raw).sorts)
+    (bodies : tape.bodies.val = scope.input.bodies.val)
+    (accepted : CheckedPrefix scope claim .Accepted)
+    {id left right key : Usize} {entry : family.ClaimEntry}
+    (stored : claim.entries.val[id.val]? = some entry) (node : entry.node = .Join left right key)
+    (beforeLeft : left.val < id.val) (beforeRight : right.val < id.val) :
+    let compiled := pairs tape (sourceProgram raw).sorts.interp spell decode claim.table claim.entries.val
+    compiled id.val = (compiled left.val).comp (compiled right.val) := by
+  have within := (List.getElem?_eq_some_iff.mp stored).choose
+  obtain ⟨_, keyed, _⟩ := entry_receipts (accepted.2.1 (index := id) within stored)
+  rw [node] at keyed
+  generalize entry.keys = keys at keyed
+  cases keyed with
+  | join leftAt rightAt fixed =>
+    simp only [Runtime.Term.deref_list] at leftAt rightAt
+    have lhs := checked_keyed sourceAt groundAt bodies accepted leftAt
+    have rhs := checked_keyed sourceAt groundAt bodies accepted rightAt
+    have earlier : left.val < id.val ∧ right.val < id.val := ⟨beforeLeft, beforeRight⟩
+    change pairs tape _ spell decode claim.table claim.entries.val id.val = _
+    conv_lhs =>
+      rw [pairs, stored]
+      simp only [node, earlier, ite_true]
+    exact keyed_join lhs rhs fixed
+
+theorem checked_entry_pairs {scope : ground.Scope} {tape : source.SourceTape}
+    {raw : RawProgram} {query expr : RawExpr} {spell : Nat → Sym} {decode : Nat → GTerm}
+    {claim : family.FamilyClaim} (sourceAt : SourceAt raw query tape)
+    (groundAt : GroundCertificate.ScopeAt tape scope spell decode (sourceProgram raw).sorts)
+    (bodies : tape.bodies.val = scope.input.bodies.val)
+    (accepted : CheckedPrefix scope claim .Accepted)
+    {id : Usize} {entry : family.ClaimEntry} (stored : claim.entries.val[id.val]? = some entry)
+    (typed : ExprAt tape entry.instruction expr) :
+    pairs tape (sourceProgram raw).sorts.interp spell decode claim.table claim.entries.val id.val =
+      (sourceProgram raw).pairs (sourceRel expr) := by
+  obtain ⟨tableAt, tested, _⟩ := accepted
+  obtain ⟨agreed, _, _⟩ := accepted_entries sourceAt groundAt bodies tableAt tested
+    claim.entries.val.length le_rfl
+  have exactAt := agreed (List.getElem?_eq_some_iff.mp stored).choose
+    (by simpa only [Runtime.Term.deref_list] using stored) typed
+  simpa only [Runtime.Term.deref_list] using exactAt
 
 /-- The accepted last node is exact for the actual root, and every cached
 zero-width entry denotes an empty relation. -/

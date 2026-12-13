@@ -250,25 +250,70 @@ private theorem solved_denotation {nodes : Slice Node} {spell : Nat → Sym} {gu
 
 /-- The exact port views and both retained guard intervals selected by the
 native reader after a solve, interpreted through its actual binding bank. -/
-structure SolvedFusionAt (state : machine.Reference) (input : machine.MatchInput)
+structure ArenaSolvedFusionAt (input : machine.Input) (nodes : alloc.vec.Vec Node)
+    (guards : alloc.vec.Vec Usize) (operation : machine.Binary) (leftRow rightRow : machine.Row)
     (spell : Nat → Sym) (solved : direct.Unifier) (a b : Span) (ctx : ReadContext)
     (original : Span) (first second : List Pat) : Prop where
   scope : ctx.scope = .Solved solved.state.bindings
-  source : state.input.terms.deref = ctx.source
-  arena : ctx.base = state.nodes.deref
+  source : input.terms.deref = ctx.source
+  arena : ctx.base = nodes.deref
   spelling : ctx.spell = spell
   well : ctx.Well
-  left : ctx.Input ⟨input.first.left, 0#usize⟩ original.l
-  right : ctx.Input (fusionRight input) original.r
-  firstAt : GuardRangeAt ctx state.input state.guards.val
-    ⟨input.first.first_guard, input.first.end_guard, 0#usize⟩ first
-  secondAt : GuardRangeAt ctx state.input state.guards.val
-    ⟨input.second.first_guard, input.second.end_guard, input.first.width⟩ second
+  left : ctx.Input ⟨leftRow.left, 0#usize⟩ original.l
+  right : ctx.Input (fusionEndpoint operation leftRow rightRow) original.r
+  firstAt : GuardRangeAt ctx input guards.val
+    ⟨leftRow.first_guard, leftRow.end_guard, 0#usize⟩ first
+  secondAt : GuardRangeAt ctx input guards.val
+    ⟨rightRow.first_guard, rightRow.end_guard, leftRow.width⟩ second
   split : original.c = first ++ second
-  meaning : ∀ M, original.denAt M = fusionDenotation input.pair.operation M a b
+  meaning : ∀ M, original.denAt M = fusionDenotation operation M a b
+
+abbrev SolvedFusionAt (state : machine.Reference) (input : machine.MatchInput) :=
+  ArenaSolvedFusionAt state.input state.nodes state.guards input.pair.operation input.first input.second
 
 /-- Every admitted match uses one scope and one most-general substitution for
 both endpoints and all guards, preserving the product in every interpretation. -/
+theorem match_solved_arena_span (input : machine.Input) (nodes : alloc.vec.Vec Node)
+    (guards : alloc.vec.Vec Usize) (operation : machine.Binary) (leftRow rightRow : machine.Row)
+    (symbols : Slice String) {spell : Nat → Sym} {a b : Span} {width : Usize} {job : direct.Unifier}
+    (widthAt : width.val = leftRow.width.val + rightRow.width.val)
+    (left : RowSpanAt nodes.deref spell guards.val leftRow a)
+    (right : RowSpanAt nodes.deref spell guards.val rightRow b)
+    (kind : operation ≠ .Union)
+    (loaded : job.state.bindings.val.length = width.val)
+    (accepted : DecisionAt nodes.deref spell width (fusionEquations operation leftRow rightRow) job .Solved) :
+    ∃ ctx original first second,
+      ArenaSolvedFusionAt input nodes guards operation leftRow rightRow spell job a b ctx original first second := by
+  obtain ⟨θ, well, satisfied, factors⟩ :=
+    solved_read_context symbols input nodes spell job width _ accepted loaded
+  let ctx : ReadContext := ⟨symbols, input.terms.deref, nodes.deref, spell, .Solved job.state.bindings, θ⟩
+  let original := substitute (scopedFusion operation leftRow.width.val a b) θ
+  have leftFits : leftRow.width.val ≤ job.state.bindings.val.length := by omega
+  have rightFits : leftRow.width.val + rightRow.width.val ≤ job.state.bindings.val.length := by omega
+  have capacity : job.state.bindings.val.length ≤ 2 ^ UScalarTy.Usize.numBits := loaded.symm ▸ width_capacity width
+  have zeroShift (p : Pat) : (p.rename (0 + ·)).bind θ = p.bind θ := by simp [Term.rename]
+  have lr : ctx.Input ⟨leftRow.right, 0#usize⟩ (a.r.bind θ) :=
+    ⟨a.r, left.right.widen leftFits capacity, rfl⟩
+  have rr : ctx.Input ⟨rightRow.right, leftRow.width⟩ ((shift leftRow.width.val b.r).bind θ) :=
+    ⟨shift leftRow.width.val b.r,
+      right.right.relocate leftRow.width leftRow.width.val (by simp) rightFits capacity, rfl⟩
+  refine ⟨ctx, original, a.c.map (·.bind θ), b.c.map fun p => (shift leftRow.width.val p).bind θ,
+    ⟨rfl, rfl, rfl, rfl, well, ⟨a.l, left.left.widen leftFits capacity, rfl⟩, ?_, ?_, ?_, ?_, ?_⟩⟩
+  · cases operation with
+    | Union => exact (kind rfl).elim
+    | Compose => simpa only [fusionEndpoint, original, substitute, scopedFusion, outerRight] using rr
+    | Meet => simpa only [fusionEndpoint, original, substitute, scopedFusion, outerRight] using lr
+  · simpa only [UScalar.ofNatCore_val_eq, ctx, zeroShift] using
+      (solved_guard_range ctx input guards.val job.state.bindings
+        ⟨leftRow.first_guard, leftRow.end_guard, 0#usize⟩ a.c leftRow.width.val
+        rfl left.guardCount left.guardAt (by simpa using leftFits) capacity)
+  · exact solved_guard_range ctx input guards.val job.state.bindings
+      ⟨rightRow.first_guard, rightRow.end_guard, leftRow.width⟩ b.c rightRow.width.val
+      rfl right.guardCount right.guardAt rightFits capacity
+  · simp [original, substitute, scopedFusion, List.map_append, List.map_map, Function.comp_def]
+  · exact solved_denotation left kind (((native_equations widthAt left right _).2 θ).mp satisfied)
+      fun σ matched => factors σ (((native_equations widthAt left right _).2 σ).mpr matched)
+
 theorem match_solved_span (state : machine.Reference) (input : machine.MatchInput)
     (symbols : Slice String) {spell : Nat → Sym} {a b : Span} {width : Usize} {job : direct.Unifier}
     (widthAt : width.val = input.first.width.val + input.second.width.val)
@@ -278,36 +323,9 @@ theorem match_solved_span (state : machine.Reference) (input : machine.MatchInpu
     (loaded : job.state.bindings.val.length = width.val)
     (accepted : DecisionAt state.nodes.deref spell width
       (fusionEquations input.pair.operation input.first input.second) job .Solved) :
-    ∃ ctx original first second, SolvedFusionAt state input spell job a b ctx original first second := by
-  obtain ⟨θ, well, satisfied, factors⟩ :=
-    solved_read_context symbols state spell job width _ accepted loaded
-  let ctx : ReadContext := ⟨symbols, state.input.terms.deref, state.nodes.deref, spell, .Solved job.state.bindings, θ⟩
-  let original := substitute (scopedFusion input.pair.operation input.first.width.val a b) θ
-  have leftFits : input.first.width.val ≤ job.state.bindings.val.length := by omega
-  have rightFits : input.first.width.val + input.second.width.val ≤ job.state.bindings.val.length := by omega
-  have capacity : job.state.bindings.val.length ≤ 2 ^ UScalarTy.Usize.numBits := loaded.symm ▸ width_capacity width
-  have zeroShift (p : Pat) : (p.rename (0 + ·)).bind θ = p.bind θ := by simp [Term.rename]
-  have lr : ctx.Input ⟨input.first.right, 0#usize⟩ (a.r.bind θ) :=
-    ⟨a.r, left.right.widen leftFits capacity, rfl⟩
-  have rr : ctx.Input ⟨input.second.right, input.first.width⟩ ((shift input.first.width.val b.r).bind θ) :=
-    ⟨shift input.first.width.val b.r,
-      right.right.relocate input.first.width input.first.width.val (by simp) rightFits capacity, rfl⟩
-  refine ⟨ctx, original, a.c.map (·.bind θ), b.c.map fun p => (shift input.first.width.val p).bind θ,
-    ⟨rfl, rfl, rfl, rfl, well, ⟨a.l, left.left.widen leftFits capacity, rfl⟩, ?_, ?_, ?_, ?_, ?_⟩⟩
-  · cases op : input.pair.operation with
-    | Union => exact (kind op).elim
-    | Compose => simpa only [fusionRight, original, substitute, scopedFusion, outerRight, op] using rr
-    | Meet => simpa only [fusionRight, original, substitute, scopedFusion, outerRight, op] using lr
-  · simpa only [UScalar.ofNatCore_val_eq, ctx, zeroShift] using
-      (solved_guard_range ctx state.input state.guards.val job.state.bindings
-        ⟨input.first.first_guard, input.first.end_guard, 0#usize⟩ a.c input.first.width.val
-        rfl left.guardCount left.guardAt (by simpa using leftFits) capacity)
-  · exact solved_guard_range ctx state.input state.guards.val job.state.bindings
-      ⟨input.second.first_guard, input.second.end_guard, input.first.width⟩ b.c input.second.width.val
-      rfl right.guardCount right.guardAt rightFits capacity
-  · simp [original, substitute, scopedFusion, List.map_append, List.map_map, Function.comp_def]
-  · exact solved_denotation left kind (((native_equations widthAt left right _).2 θ).mp satisfied)
-      fun σ matched => factors σ (((native_equations widthAt left right _).2 σ).mpr matched)
+    ∃ ctx original first second, SolvedFusionAt state input spell job a b ctx original first second :=
+  match_solved_arena_span state.input state.nodes state.guards input.pair.operation input.first input.second
+    symbols widthAt left right kind loaded accepted
 
 private theorem fusion_congr (operation : machine.Binary) (M : Interp)
     {a b pinnedA pinnedB : Span} (left : a.denAt M = pinnedA.denAt M)

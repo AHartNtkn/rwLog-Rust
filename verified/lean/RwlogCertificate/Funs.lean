@@ -3360,6 +3360,32 @@ def rwlog_sorts.sort_wellformed.check_prepared
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
       Bool (core.convert.FromSame rwlog_sorts.sort_wellformed.Failure) residual
 
+/-- [rwlog_term::arena::append]:
+    Source: 'term/src/arena.rs', lines 5:0-5:66
+    Name pattern: [rwlog_term::arena::append]
+    Visibility: public -/
+@[rust_fun "rwlog_term::arena::append"]
+def rwlog_term.arena.append
+  (nodes : alloc.vec.Vec rwlog_term.view.Node) (node : rwlog_term.view.Node) :
+  Result ((Option Std.Usize) × (alloc.vec.Vec rwlog_term.view.Node))
+  := do
+  let id := alloc.vec.Vec.len nodes
+  match node with
+  | rwlog_term.view.Node.Var _ =>
+    let nodes1 ← alloc.vec.Vec.push nodes node
+    ok (some id, nodes1)
+  | rwlog_term.view.Node.Sym _ =>
+    let nodes1 ← alloc.vec.Vec.push nodes node
+    ok (some id, nodes1)
+  | rwlog_term.view.Node.App function argument =>
+    if function >= id
+    then ok (none, nodes)
+    else
+      if argument >= id
+      then ok (none, nodes)
+      else let nodes1 ← alloc.vec.Vec.push nodes node
+           ok (some id, nodes1)
+
 /-- [rwlog_term::direct::take_last]:
     Source: 'term/src/direct.rs', lines 7:0-7:54
     Name pattern: [rwlog_term::direct::take_last] -/
@@ -3878,8 +3904,25 @@ def rwlog_term.direct.Kernel.step
     ok { self1 with phase := p }
   | rwlog_term.direct.Phase.Done _ => ok self
 
+/-- [rwlog_term::direct::{rwlog_term::direct::Unifier}::has_room]:
+    Source: 'term/src/direct.rs', lines 175:4-175:34
+    Name pattern: [rwlog_term::direct::{rwlog_term::direct::Unifier}::has_room]
+    Visibility: public -/
+@[rust_fun "rwlog_term::direct::{rwlog_term::direct::Unifier}::has_room"]
+def rwlog_term.direct.Unifier.has_room
+  (self : rwlog_term.direct.Unifier) : Result Bool := do
+  let i := alloc.vec.Vec.len self.state.pending
+  let o ← lift (Usize.checked_add i 2#usize)
+  let b := core.option.Option.is_some o
+  if b
+  then
+    let i1 := alloc.vec.Vec.len self.state.occurs
+    let o1 ← lift (Usize.checked_add i1 2#usize)
+    ok (core.option.Option.is_some o1)
+  else ok false
+
 /-- [rwlog_term::direct::{rwlog_term::direct::Unifier}::new]:
-    Source: 'term/src/direct.rs', lines 175:4-175:62
+    Source: 'term/src/direct.rs', lines 180:4-180:62
     Name pattern: [rwlog_term::direct::{rwlog_term::direct::Unifier}::new]
     Visibility: public -/
 @[rust_fun "rwlog_term::direct::{rwlog_term::direct::Unifier}::new"]
@@ -3892,7 +3935,7 @@ def rwlog_term.direct.Unifier.new
   ok { width, state := k }
 
 /-- [rwlog_term::direct::{rwlog_term::direct::Unifier}::step]:
-    Source: 'term/src/direct.rs', lines 183:4-183:52
+    Source: 'term/src/direct.rs', lines 188:4-188:52
     Name pattern: [rwlog_term::direct::{rwlog_term::direct::Unifier}::step]
     Visibility: public -/
 @[rust_fun "rwlog_term::direct::{rwlog_term::direct::Unifier}::step"]
@@ -3921,7 +3964,7 @@ def rwlog_term.direct.Unifier.step
       ok (status, { self with state := k })
 
 /-- [rwlog_term::direct::{rwlog_term::direct::Unifier}::into_bindings]:
-    Source: 'term/src/direct.rs', lines 199:4-199:42
+    Source: 'term/src/direct.rs', lines 204:4-204:42
     Name pattern: [rwlog_term::direct::{rwlog_term::direct::Unifier}::into_bindings]
     Visibility: public -/
 @[rust_fun "rwlog_term::direct::{rwlog_term::direct::Unifier}::into_bindings"]
@@ -3931,8 +3974,18 @@ def rwlog_term.direct.Unifier.into_bindings
   := do
   ok self.state.bindings
 
+/-- [rwlog_certificate::family::{rwlog_certificate::family::FamilyClaim}::new]:
+    Source: 'certificate/src/family.rs', lines 57:4-63:5
+    Visibility: public -/
+def family.FamilyClaim.new
+  (entries : alloc.vec.Vec family.ClaimEntry) (table : Option table.TableClaim)
+  :
+  Result family.FamilyClaim
+  := do
+  ok { entries, table, arena := none }
+
 /-- [rwlog_certificate::family::covers]:
-    Source: 'certificate/src/family.rs', lines 54:0-62:1 -/
+    Source: 'certificate/src/family.rs', lines 66:0-74:1 -/
 def family.covers
   (entries : Slice family.ClaimEntry) (index : Std.Usize)
   (child : family.FamilyId) (instruction : Std.Usize) :
@@ -3949,7 +4002,7 @@ def family.covers
     | some entry => ok (entry.instruction = instruction)
 
 /-- [rwlog_certificate::family::same_key]:
-    Source: 'certificate/src/family.rs', lines 79:0-85:1 -/
+    Source: 'certificate/src/family.rs', lines 91:0-97:1 -/
 def family.same_key
   (left : Option Std.Usize) (right : Option Std.Usize) : Result Bool := do
   match left with
@@ -3961,7 +4014,7 @@ def family.same_key
               | some b => ok (a = b)
 
 /-- [rwlog_certificate::family::or_key]:
-    Source: 'certificate/src/family.rs', lines 64:0-70:1 -/
+    Source: 'certificate/src/family.rs', lines 76:0-82:1 -/
 def family.or_key
   (first : Option Std.Usize) (second : Option Std.Usize) :
   Result (Option Std.Usize)
@@ -3972,7 +4025,7 @@ def family.or_key
   else ok none
 
 /-- [rwlog_certificate::family::and_key]:
-    Source: 'certificate/src/family.rs', lines 72:0-77:1 -/
+    Source: 'certificate/src/family.rs', lines 84:0-89:1 -/
 def family.and_key
   (first : Option Std.Usize) (second : Option Std.Usize) :
   Result (Option Std.Usize)
@@ -3982,7 +4035,7 @@ def family.and_key
   | some _ => ok first
 
 /-- [rwlog_certificate::family::fixed_column]:
-    Source: 'certificate/src/family.rs', lines 87:0-92:1 -/
+    Source: 'certificate/src/family.rs', lines 99:0-104:1 -/
 def family.fixed_column
   (ground : Slice Bool) (term : Std.Usize) : Result (Option Std.Usize) := do
   let o ←
@@ -3995,7 +4048,7 @@ def family.fixed_column
               else ok none
 
 /-- [rwlog_certificate::family::column_keys]:
-    Source: 'certificate/src/family.rs', lines 97:0-179:1
+    Source: 'certificate/src/family.rs', lines 109:0-191:1
     Visibility: public -/
 def family.column_keys
   (input : machine.Input) (entries : Slice family.ClaimEntry)
@@ -4100,7 +4153,7 @@ def family.column_keys
           else ok none
 
 /-- [rwlog_certificate::family::publication_size]:
-    Source: 'certificate/src/family.rs', lines 364:0-369:1 -/
+    Source: 'certificate/src/family.rs', lines 376:0-381:1 -/
 def family.publication_size
   (claim : family.FamilyClaim) (id : family.FamilyId) : Result Std.Usize := do
   let s := alloc.vec.Vec.deref claim.entries
@@ -4114,7 +4167,7 @@ def family.publication_size
                   else ok 1#usize
 
 /-- [rwlog_certificate::family::empty_operand]:
-    Source: 'certificate/src/family.rs', lines 181:0-195:1 -/
+    Source: 'certificate/src/family.rs', lines 193:0-207:1 -/
 def family.empty_operand
   (claim : family.FamilyClaim) (index : Std.Usize)
   (instruction : Option source.Instruction) (child : family.FamilyId) :
@@ -4612,7 +4665,7 @@ def ground.symbol
     else ok none
 
 /-- [rwlog_certificate::family::source_valid]:
-    Source: 'certificate/src/family.rs', lines 197:0-255:1 -/
+    Source: 'certificate/src/family.rs', lines 209:0-267:1 -/
 def family.source_valid
   (scope : ground.Scope) (claim : family.FamilyClaim) (index : Std.Usize)
   (entry : family.ClaimEntry) :
@@ -4822,7 +4875,7 @@ def family.source_valid
       | source.Instruction.Call _ => ok false
 
 /-- [rwlog_certificate::family::node_empty]:
-    Source: 'certificate/src/family.rs', lines 257:0-275:1 -/
+    Source: 'certificate/src/family.rs', lines 269:0-287:1 -/
 def family.node_empty
   (claim : family.FamilyClaim) (index : Std.Usize) (node : family.FamilyNode) :
   Result Bool
@@ -4867,7 +4920,7 @@ def family.node_empty
   | family.FamilyNode.Join _ _ _ => ok false
 
 /-- [rwlog_certificate::family::entry_valid]:
-    Source: 'certificate/src/family.rs', lines 277:0-289:1 -/
+    Source: 'certificate/src/family.rs', lines 289:0-301:1 -/
 def family.entry_valid
   (scope : ground.Scope) (claim : family.FamilyClaim) (index : Std.Usize)
   (entry : family.ClaimEntry) :
@@ -5763,7 +5816,7 @@ def table.check_step
   | table.CheckState.Rejected => ok table.CheckState.Rejected
 
 /-- [rwlog_certificate::family::check_step]:
-    Source: 'certificate/src/family.rs', lines 300:0-343:1 -/
+    Source: 'certificate/src/family.rs', lines 312:0-355:1 -/
 def family.check_step
   (scope : ground.Scope) (claim : family.FamilyClaim)
   (state : family.CheckState) :
@@ -5829,7 +5882,7 @@ def family.check_step
   | family.CheckState.Rejected => ok family.CheckState.Rejected
 
 /-- [rwlog_certificate::family::check]: loop body 0:
-    Source: 'certificate/src/family.rs', lines 352:4-361:1 -/
+    Source: 'certificate/src/family.rs', lines 364:4-373:1 -/
 @[rust_loop_body]
 def family.check_loop.body
   (i : machine.Input) (a : ground.Automaton) (claim : family.FamilyClaim)
@@ -5849,7 +5902,7 @@ def family.check_loop.body
   else ok (done state)
 
 /-- [rwlog_certificate::family::check]: loop 0:
-    Source: 'certificate/src/family.rs', lines 352:4-361:1 -/
+    Source: 'certificate/src/family.rs', lines 364:4-373:1 -/
 @[rust_loop]
 def family.check_loop
   (i : machine.Input) (a : ground.Automaton) (claim : family.FamilyClaim)
@@ -5861,7 +5914,7 @@ def family.check_loop
     (state, budget)
 
 /-- [rwlog_certificate::family::check]:
-    Source: 'certificate/src/family.rs', lines 346:0-361:1 -/
+    Source: 'certificate/src/family.rs', lines 358:0-373:1 -/
 @[reducible]
 def family.check
   (scope : ground.Scope) (claim : family.FamilyClaim)
@@ -5888,7 +5941,7 @@ def table.row_at
     | some entry => ok (some entry.pair)
 
 /-- [rwlog_certificate::family::ground_pair]:
-    Source: 'certificate/src/family.rs', lines 372:0-384:1 -/
+    Source: 'certificate/src/family.rs', lines 384:0-396:1 -/
 def family.ground_pair
   (claim : family.FamilyClaim) (id : family.FamilyId) (index : Std.Usize) :
   Result (Option (Std.Usize × Std.Usize))
@@ -8176,22 +8229,949 @@ def family_membership.contains
       used := 0#usize
     } (alloc.vec.Vec.new family_membership.Resolution)
 
+/-- [rwlog_certificate::family_spans::{rwlog_certificate::family_spans::SpanArena}::new]:
+    Source: 'certificate/src/family_spans.rs', lines 17:4-23:5 -/
+def family_spans.SpanArena.new : Result family_spans.SpanArena := do
+  ok
+    {
+      nodes := (alloc.vec.Vec.new rwlog_term.view.Node),
+      guards := (alloc.vec.Vec.new Std.Usize),
+      rows := (alloc.vec.Vec.new (Option machine.Row))
+    }
+
+/-- [rwlog_certificate::family_spans::{rwlog_certificate::family_spans::SpanArena}::row]:
+    Source: 'certificate/src/family_spans.rs', lines 25:4-30:5 -/
+def family_spans.SpanArena.row
+  (self : family_spans.SpanArena) (id : family.FamilyId) :
+  Result (Option machine.Row)
+  := do
+  let s := alloc.vec.Vec.deref self.rows
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option
+      machine.Row)) s id
+  match o with
+  | none => ok none
+  | some row => ok row
+
+/-- [rwlog_certificate::family_spans::{rwlog_certificate::family_spans::SpanCompiler}::new]:
+    Source: 'certificate/src/family_spans.rs', lines 49:4-54:5 -/
+def family_spans.SpanCompiler.new : Result family_spans.SpanCompiler := do
+  let sa ← family_spans.SpanArena.new
+  ok { arena := sa, job := none }
+
+/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Reifier}::new]:
+    Source: 'certificate/src/readback.rs', lines 88:4-96:5 -/
+def readback.Reifier.new : Result readback.Reifier := do
+  ok
+    {
+      phase := readback.TermPhase.Stack,
+      stack := (alloc.vec.Vec.new readback.Frame),
+      values := (alloc.vec.Vec.new Std.Usize),
+      memo := (alloc.vec.Vec.new (rwlog_term.view.View × Std.Usize)),
+      names := (alloc.vec.Vec.new Std.Usize)
+    }
+
+/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Readback}::new]:
+    Source: 'certificate/src/readback.rs', lines 224:4-251:5 -/
+def readback.Readback.new
+  (scope : readback.Scope) (left : rwlog_term.view.View)
+  (right : rwlog_term.view.View) (first : readback.GuardRange)
+  (second : readback.GuardRange) (output_guard_start : Std.Usize) :
+  Result readback.Readback
+  := do
+  let r ← readback.Reifier.new
+  ok
+    {
+      reifier := r,
+      scope,
+      left,
+      right,
+      first,
+      second,
+      root := readback.Root.Left,
+      running := false,
+      append_guard := none,
+      row :=
+        {
+          left := 0#usize,
+          right := 0#usize,
+          width := 0#usize,
+          visible_width := 0#usize,
+          first_guard := output_guard_start,
+          end_guard := output_guard_start
+        }
+    }
+
+/-- [rwlog_certificate::readback::{rwlog_certificate::readback::GuardRange}::empty]:
+    Source: 'certificate/src/readback.rs', lines 177:4-183:5 -/
+def readback.GuardRange.empty : Result readback.GuardRange := do
+  ok { first := 0#usize, «end» := 0#usize, offset := 0#usize }
+
+/-- [rwlog_certificate::family_spans::{rwlog_certificate::family_spans::SpanCompiler}::source]:
+    Source: 'certificate/src/family_spans.rs', lines 56:4-83:5 -/
+def family_spans.SpanCompiler.source
+  (self : family_spans.SpanCompiler) (input : machine.Input)
+  (instruction : Std.Usize) :
+  Result (Option family_spans.Job)
+  := do
+  let s := alloc.vec.Vec.deref input.instructions
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      source.Instruction) s instruction
+  match o with
+  | none => ok none
+  | some i =>
+    match i with
+    | source.Instruction.Zero => ok none
+    | source.Instruction.Span left right guards =>
+      let gr ← readback.GuardRange.empty
+      let i1 := alloc.vec.Vec.len self.arena.guards
+      let r ←
+        readback.Readback.new readback.Scope.Source
+          { term := left, offset := 0#usize }
+          { term := right, offset := 0#usize }
+          { first := guards.first, «end» := guards.end, offset := 0#usize }
+          gr i1
+      ok (some (family_spans.Job.Read r))
+    | source.Instruction.Or _ _ => ok none
+    | source.Instruction.And _ _ => ok none
+    | source.Instruction.Seq _ _ => ok none
+    | source.Instruction.Conv _ => ok none
+    | source.Instruction.Call _ => ok none
+
+/-- [rwlog_certificate::machine::port]:
+    Source: 'certificate/src/machine.rs', lines 137:0-139:1 -/
+def machine.port
+  (term : Std.Usize) (offset : Std.Usize) : Result rwlog_term.view.View := do
+  ok { term, offset }
+
+/-- [rwlog_certificate::machine::begin_fusion]:
+    Source: 'certificate/src/machine.rs', lines 141:0-156:1 -/
+def machine.begin_fusion
+  (operation : machine.Binary) (first : machine.Row) (second : machine.Row) :
+  Result (Option rwlog_term.direct.Unifier)
+  := do
+  let o ← lift (Usize.checked_add first.width second.width)
+  match o with
+  | none => ok none
+  | some width =>
+    match operation with
+    | machine.Binary.Union => ok none
+    | machine.Binary.Compose =>
+      let v ← machine.port first.right 0#usize
+      let v1 ← machine.port second.left first.width
+      let equations ←
+        alloc.vec.Vec.push (alloc.vec.Vec.new (rwlog_term.view.View ×
+          rwlog_term.view.View)) (v, v1)
+      let u ← rwlog_term.direct.Unifier.new width equations
+      ok (some u)
+    | machine.Binary.Meet =>
+      let v ← machine.port first.left 0#usize
+      let v1 ← machine.port second.left first.width
+      let equations ←
+        alloc.vec.Vec.push (alloc.vec.Vec.new (rwlog_term.view.View ×
+          rwlog_term.view.View)) (v, v1)
+      let v2 ← machine.port first.right 0#usize
+      let v3 ← machine.port second.right first.width
+      let equations1 ← alloc.vec.Vec.push equations (v2, v3)
+      let u ← rwlog_term.direct.Unifier.new width equations1
+      ok (some u)
+
+/-- [rwlog_certificate::family_spans::{rwlog_certificate::family_spans::SpanCompiler}::fusion]:
+    Source: 'certificate/src/family_spans.rs', lines 85:4-101:5 -/
+def family_spans.SpanCompiler.fusion
+  (self : family_spans.SpanCompiler) (operation : machine.Binary)
+  (left : family.FamilyId) (right : family.FamilyId) :
+  Result (Option family_spans.Job)
+  := do
+  let o ← family_spans.SpanArena.row self.arena left
+  match o with
+  | none => ok none
+  | some first =>
+    let o1 ← family_spans.SpanArena.row self.arena right
+    match o1 with
+    | none => ok none
+    | some second =>
+      let o2 ← machine.begin_fusion operation first second
+      match o2 with
+      | none => ok none
+      | some unifier =>
+        ok (some (family_spans.Job.Match unifier operation first second))
+
+/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Readback}::guard_view]:
+    Source: 'certificate/src/readback.rs', lines 253:4-268:5 -/
+def readback.Readback.guard_view
+  (self : readback.Readback) (input : machine.Input) (guards : Slice Std.Usize)
+  («at» : Std.Usize) (offset : Std.Usize) :
+  Result (Option rwlog_term.view.View)
+  := do
+  let values ←
+    match self.scope with
+    | readback.Scope.Source =>
+      alloc.vec.Vec.index (core.slice.index.SliceIndexRangeFullSlice Std.Usize)
+        input.guards ()
+    | readback.Scope.Solved _ => ok guards
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+      values «at»
+  match o with
+  | none => ok none
+  | some term => ok (some { term, offset })
+
+/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Readback}::root_view]:
+    Source: 'certificate/src/readback.rs', lines 270:4-278:5 -/
+def readback.Readback.root_view
+  (self : readback.Readback) (input : machine.Input) (guards : Slice Std.Usize)
+  :
+  Result (Option rwlog_term.view.View)
+  := do
+  match self.root with
+  | readback.Root.Left => ok (some self.left)
+  | readback.Root.Right => ok (some self.right)
+  | readback.Root.First «at» =>
+    readback.Readback.guard_view self input guards «at» self.first.offset
+  | readback.Root.Second «at» =>
+    readback.Readback.guard_view self input guards «at» self.second.offset
+  | readback.Root.Done => ok none
+
+/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Reifier}::record]:
+    Source: 'certificate/src/readback.rs', lines 98:4-102:5 -/
+def readback.Reifier.record
+  (self : readback.Reifier) (root : rwlog_term.view.View) (result : Std.Usize)
+  :
+  Result readback.Reifier
+  := do
+  let v ← alloc.vec.Vec.push self.memo (root, result)
+  let v1 ← alloc.vec.Vec.push self.values result
+  ok { self with phase := readback.TermPhase.Stack, values := v1, memo := v }
+
+/-- [rwlog_certificate::readback::{impl core::clone::Clone for rwlog_certificate::readback::Frame}::clone]:
+    Source: 'certificate/src/readback.rs', lines 58:9-58:14
+    Visibility: public -/
+def readback.Frame.Insts.CoreCloneClone.clone
+  (self : readback.Frame) : Result readback.Frame := do
+  ok self
+
+/-- Trait implementation: [rwlog_certificate::readback::{impl core::clone::Clone for rwlog_certificate::readback::Frame}]
+    Source: 'certificate/src/readback.rs', lines 58:9-58:14 -/
+@[reducible]
+def readback.Frame.Insts.CoreCloneClone : core.clone.Clone readback.Frame := {
+  clone := readback.Frame.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_certificate::readback::{impl core::marker::Copy for rwlog_certificate::readback::Frame}]
+    Source: 'certificate/src/readback.rs', lines 58:16-58:20 -/
+@[reducible]
+def readback.Frame.Insts.CoreMarkerCopy : core.marker.Copy readback.Frame := {
+  cloneInst := readback.Frame.Insts.CoreCloneClone
+}
+
+/-- [rwlog_certificate::readback::source_head]:
+    Source: 'certificate/src/readback.rs', lines 22:0-41:1 -/
+def readback.source_head
+  (terms : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (view : rwlog_term.view.View) :
+  Result (Option rwlog_term.view.Head)
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
+      Std.Usize × Std.Usize)) terms view.term
+  match o with
+  | none => ok none
+  | some t =>
+    let (tag, first, second) := t
+    match tag with
+    | 0#uscalar => ok (some (rwlog_term.view.Head.Var first))
+    | 1#uscalar => ok (some (rwlog_term.view.Head.Sym first))
+    | 2#uscalar =>
+      if first < view.term
+      then
+        if second < view.term
+        then
+          ok (some (rwlog_term.view.Head.App
+            { term := first, offset := 0#usize }
+            { term := second, offset := 0#usize }))
+        else ok none
+      else ok none
+    | _ => ok none
+
+/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Scope}::inspect]:
+    Source: 'certificate/src/readback.rs', lines 44:4-55:5 -/
+def readback.Scope.inspect
+  (self : readback.Scope) (source : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (nodes : Slice rwlog_term.view.Node) (view : rwlog_term.view.View) :
+  Result (Option rwlog_term.view.Hop)
+  := do
+  match self with
+  | readback.Scope.Source =>
+    let o ← readback.source_head source view
+    match o with
+    | none => ok none
+    | some head => ok (some (rwlog_term.view.Hop.Ready head))
+  | readback.Scope.Solved bindings =>
+    let s := alloc.vec.Vec.deref bindings
+    let r ← rwlog_term.view.hop nodes s view
+    match r with
+    | core.result.Result.Ok value => ok (some value)
+    | core.result.Result.Err _ => ok none
+
+/-- [rwlog_certificate::readback::take_last]:
+    Source: 'certificate/src/readback.rs', lines 7:0-15:1 -/
+def readback.take_last
+  {T : Type _} (coremarkerCopyInst : core.marker.Copy T)
+  (items : alloc.vec.Vec T) :
+  Result ((Option T) × (alloc.vec.Vec T))
+  := do
+  let b ← alloc.vec.Vec.is_empty items
+  if b
+  then ok (none, items)
+  else
+    let i := alloc.vec.Vec.len items
+    let index ← i - 1#usize
+    let item ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice T) items index
+    let items1 ←
+      alloc.vec.Vec.resize coremarkerCopyInst.cloneInst items index item
+    ok (some item, items1)
+
+/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Reifier}::step]:
+    Source: 'certificate/src/readback.rs', lines 104:4-166:5 -/
+def readback.Reifier.step
+  (self : readback.Reifier) (scope : readback.Scope)
+  (source : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (nodes : alloc.vec.Vec rwlog_term.view.Node) :
+  Result (readback.TermStep × readback.Reifier × (alloc.vec.Vec
+    rwlog_term.view.Node))
+  := do
+  match self.phase with
+  | readback.TermPhase.Stack =>
+    let (o, v) ←
+      readback.take_last readback.Frame.Insts.CoreMarkerCopy self.stack
+    match o with
+    | none =>
+      let (o1, v1) ← readback.take_last core.marker.CopyUsize self.values
+      match o1 with
+      | none =>
+        ok (readback.TermStep.Malformed,
+          { self with stack := v, values := v1 }, nodes)
+      | some term =>
+        ok (readback.TermStep.Ready term,
+          { self with stack := v, values := v1 }, nodes)
+    | some f =>
+      match f with
+      | readback.Frame.Visit view =>
+        ok (readback.TermStep.Pending,
+          {
+            self
+              with
+              phase := (readback.TermPhase.Memo view 0#usize), stack := v
+          }, nodes)
+      | readback.Frame.Apply view =>
+        let (o1, v1) ← readback.take_last core.marker.CopyUsize self.values
+        match o1 with
+        | none =>
+          ok (readback.TermStep.Malformed,
+            { self with stack := v, values := v1 }, nodes)
+        | some x =>
+          let (o2, v2) ← readback.take_last core.marker.CopyUsize v1
+          match o2 with
+          | none =>
+            ok (readback.TermStep.Malformed,
+              { self with stack := v, values := v2 }, nodes)
+          | some f1 =>
+            ok (readback.TermStep.Pending,
+              {
+                self
+                  with
+                  phase :=
+                    (readback.TermPhase.Append
+                      view
+                      (rwlog_term.view.Node.App
+                      f1
+                      x)),
+                  stack := v,
+                  values := v2
+              }, nodes)
+  | readback.TermPhase.Memo view «at» =>
+    let s := alloc.vec.Vec.deref self.memo
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+        (rwlog_term.view.View × Std.Usize)) s «at»
+    match o with
+    | none =>
+      ok (readback.TermStep.Pending,
+        { self with phase := (readback.TermPhase.Inspect view view) }, nodes)
+    | some p =>
+      let (key, value) := p
+      if key.term = view.term
+      then
+        if key.offset = view.offset
+        then
+          let v ← alloc.vec.Vec.push self.values value
+          ok (readback.TermStep.Pending,
+            { self with phase := readback.TermPhase.Stack, values := v },
+            nodes)
+        else
+          let i ← «at» + 1#usize
+          ok (readback.TermStep.Pending,
+            { self with phase := (readback.TermPhase.Memo view i) }, nodes)
+      else
+        let i ← «at» + 1#usize
+        ok (readback.TermStep.Pending,
+          { self with phase := (readback.TermPhase.Memo view i) }, nodes)
+  | readback.TermPhase.Inspect original view =>
+    let s := alloc.vec.Vec.deref nodes
+    let o ← readback.Scope.inspect scope source s view
+    match o with
+    | none => ok (readback.TermStep.Malformed, self, nodes)
+    | some h =>
+      match h with
+      | rwlog_term.view.Hop.Ready h1 =>
+        match h1 with
+        | rwlog_term.view.Head.Var slot =>
+          ok (readback.TermStep.Pending,
+            {
+              self
+                with
+                phase := (readback.TermPhase.Variable original slot 0#usize)
+            }, nodes)
+        | rwlog_term.view.Head.Sym symbol =>
+          ok (readback.TermStep.Pending,
+            {
+              self
+                with
+                phase :=
+                  (readback.TermPhase.Append
+                    original
+                    (rwlog_term.view.Node.Sym
+                    symbol))
+            }, nodes)
+        | rwlog_term.view.Head.App left right =>
+          let v ←
+            alloc.vec.Vec.push self.stack (readback.Frame.Apply original)
+          let v1 ← alloc.vec.Vec.push v (readback.Frame.Visit right)
+          let v2 ← alloc.vec.Vec.push v1 (readback.Frame.Visit left)
+          ok (readback.TermStep.Pending,
+            { self with phase := readback.TermPhase.Stack, stack := v2 },
+            nodes)
+      | rwlog_term.view.Hop.Link next =>
+        ok (readback.TermStep.Pending,
+          { self with phase := (readback.TermPhase.Inspect original next) },
+          nodes)
+  | readback.TermPhase.Variable view original «at» =>
+    let s := alloc.vec.Vec.deref self.names
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize) s
+        «at»
+    match o with
+    | none =>
+      let v ← alloc.vec.Vec.push self.names original
+      ok (readback.TermStep.Pending,
+        {
+          self
+            with
+            phase :=
+              (readback.TermPhase.Append
+                view
+                (rwlog_term.view.Node.Var
+                «at»)),
+            names := v
+        }, nodes)
+    | some slot =>
+      if slot = original
+      then
+        ok (readback.TermStep.Pending,
+          {
+            self
+              with
+              phase :=
+                (readback.TermPhase.Append
+                  view
+                  (rwlog_term.view.Node.Var
+                  «at»))
+          }, nodes)
+      else
+        let i ← «at» + 1#usize
+        ok (readback.TermStep.Pending,
+          { self with phase := (readback.TermPhase.Variable view original i) },
+          nodes)
+  | readback.TermPhase.Append view node =>
+    let (o, nodes1) ← rwlog_term.arena.append nodes node
+    match o with
+    | none => ok (readback.TermStep.Malformed, self, nodes1)
+    | some result =>
+      let self1 ← readback.Reifier.record self view result
+      ok (readback.TermStep.Pending, self1, nodes1)
+
+/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Readback}::step]:
+    Source: 'certificate/src/readback.rs', lines 280:4-349:5 -/
+def readback.Readback.step
+  (self : readback.Readback) (input : machine.Input)
+  (nodes : alloc.vec.Vec rwlog_term.view.Node)
+  (guards : alloc.vec.Vec Std.Usize) :
+  Result (readback.ReadStep × readback.Readback × (alloc.vec.Vec
+    rwlog_term.view.Node) × (alloc.vec.Vec Std.Usize))
+  := do
+  match self.append_guard with
+  | none =>
+    match self.root with
+    | readback.Root.Left =>
+      if self.running
+      then
+        let s := alloc.vec.Vec.deref input.terms
+        let (ts, r, nodes1) ←
+          readback.Reifier.step self.reifier self.scope s nodes
+        match ts with
+        | readback.TermStep.Pending =>
+          ok (readback.ReadStep.Pending, { self with reifier := r }, nodes1,
+            guards)
+        | readback.TermStep.Ready term =>
+          ok (readback.ReadStep.Pending,
+            {
+              self
+                with
+                reifier := r,
+                root := readback.Root.Right,
+                running := false,
+                row := { self.row with left := term }
+            }, nodes1, guards)
+        | readback.TermStep.Malformed =>
+          ok (readback.ReadStep.Malformed, { self with reifier := r }, nodes1,
+            guards)
+      else
+        let s := alloc.vec.Vec.deref guards
+        let o ← readback.Readback.root_view self input s
+        match o with
+        | none => ok (readback.ReadStep.Malformed, self, nodes, guards)
+        | some view =>
+          let v ←
+            alloc.vec.Vec.push self.reifier.stack (readback.Frame.Visit view)
+          ok (readback.ReadStep.Pending,
+            {
+              self
+                with
+                reifier := { self.reifier with stack := v }, running := true
+            }, nodes, guards)
+    | readback.Root.Right =>
+      if self.running
+      then
+        let s := alloc.vec.Vec.deref input.terms
+        let (ts, r, nodes1) ←
+          readback.Reifier.step self.reifier self.scope s nodes
+        match ts with
+        | readback.TermStep.Pending =>
+          ok (readback.ReadStep.Pending, { self with reifier := r }, nodes1,
+            guards)
+        | readback.TermStep.Ready term =>
+          let i := alloc.vec.Vec.len r.names
+          ok (readback.ReadStep.Pending,
+            {
+              self
+                with
+                reifier := r,
+                root := (readback.Root.First self.first.first),
+                running := false,
+                row := { self.row with right := term, visible_width := i }
+            }, nodes1, guards)
+        | readback.TermStep.Malformed =>
+          ok (readback.ReadStep.Malformed, { self with reifier := r }, nodes1,
+            guards)
+      else
+        let s := alloc.vec.Vec.deref guards
+        let o ← readback.Readback.root_view self input s
+        match o with
+        | none => ok (readback.ReadStep.Malformed, self, nodes, guards)
+        | some view =>
+          let v ←
+            alloc.vec.Vec.push self.reifier.stack (readback.Frame.Visit view)
+          ok (readback.ReadStep.Pending,
+            {
+              self
+                with
+                reifier := { self.reifier with stack := v }, running := true
+            }, nodes, guards)
+    | readback.Root.First «at» =>
+      if «at» = self.first.end
+      then
+        ok (readback.ReadStep.Pending,
+          { self with root := (readback.Root.Second self.second.first) },
+          nodes, guards)
+      else
+        if self.running
+        then
+          let s := alloc.vec.Vec.deref input.terms
+          let (ts, r, nodes1) ←
+            readback.Reifier.step self.reifier self.scope s nodes
+          match ts with
+          | readback.TermStep.Pending =>
+            ok (readback.ReadStep.Pending, { self with reifier := r }, nodes1,
+              guards)
+          | readback.TermStep.Ready term =>
+            let i ← «at» + 1#usize
+            ok (readback.ReadStep.Pending,
+              {
+                self
+                  with
+                  reifier := r,
+                  root := (readback.Root.First i),
+                  running := false,
+                  append_guard := (some (term, self.row.first_guard))
+              }, nodes1, guards)
+          | readback.TermStep.Malformed =>
+            ok (readback.ReadStep.Malformed, { self with reifier := r },
+              nodes1, guards)
+        else
+          let s := alloc.vec.Vec.deref guards
+          let o ← readback.Readback.root_view self input s
+          match o with
+          | none => ok (readback.ReadStep.Malformed, self, nodes, guards)
+          | some view =>
+            let v ←
+              alloc.vec.Vec.push self.reifier.stack (readback.Frame.Visit view)
+            ok (readback.ReadStep.Pending,
+              {
+                self
+                  with
+                  reifier := { self.reifier with stack := v }, running := true
+              }, nodes, guards)
+    | readback.Root.Second «at» =>
+      if «at» = self.second.end
+      then
+        ok (readback.ReadStep.Pending,
+          { self with root := readback.Root.Done }, nodes, guards)
+      else
+        if self.running
+        then
+          let s := alloc.vec.Vec.deref input.terms
+          let (ts, r, nodes1) ←
+            readback.Reifier.step self.reifier self.scope s nodes
+          match ts with
+          | readback.TermStep.Pending =>
+            ok (readback.ReadStep.Pending, { self with reifier := r }, nodes1,
+              guards)
+          | readback.TermStep.Ready term =>
+            let i ← «at» + 1#usize
+            ok (readback.ReadStep.Pending,
+              {
+                self
+                  with
+                  reifier := r,
+                  root := (readback.Root.Second i),
+                  running := false,
+                  append_guard := (some (term, self.row.first_guard))
+              }, nodes1, guards)
+          | readback.TermStep.Malformed =>
+            ok (readback.ReadStep.Malformed, { self with reifier := r },
+              nodes1, guards)
+        else
+          let s := alloc.vec.Vec.deref guards
+          let o ← readback.Readback.root_view self input s
+          match o with
+          | none => ok (readback.ReadStep.Malformed, self, nodes, guards)
+          | some view =>
+            let v ←
+              alloc.vec.Vec.push self.reifier.stack (readback.Frame.Visit view)
+            ok (readback.ReadStep.Pending,
+              {
+                self
+                  with
+                  reifier := { self.reifier with stack := v }, running := true
+              }, nodes, guards)
+    | readback.Root.Done =>
+      let i := alloc.vec.Vec.len self.reifier.names
+      let i1 := alloc.vec.Vec.len guards
+      ok (readback.ReadStep.Ready
+        { self.row with width := i, end_guard := i1 },
+        { self with row := { self.row with width := i, end_guard := i1 } },
+        nodes, guards)
+  | some p =>
+    let (term, scan) := p
+    let i := alloc.vec.Vec.len guards
+    if scan = i
+    then
+      let guards1 ← alloc.vec.Vec.push guards term
+      ok (readback.ReadStep.Pending, { self with append_guard := none }, nodes,
+        guards1)
+    else
+      let i1 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+          guards scan
+      if i1 = term
+      then
+        ok (readback.ReadStep.Pending, { self with append_guard := none },
+          nodes, guards)
+      else
+        let i2 ← scan + 1#usize
+        ok (readback.ReadStep.Pending,
+          { self with append_guard := (some (term, i2)) }, nodes, guards)
+
+/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Readback}::has_room]:
+    Source: 'certificate/src/readback.rs', lines 215:4-222:5 -/
+def readback.Readback.has_room
+  (self : readback.Readback) (nodes : Slice rwlog_term.view.Node)
+  (guards : Slice Std.Usize) :
+  Result Bool
+  := do
+  let i := alloc.vec.Vec.len self.reifier.stack
+  let o ← lift (Usize.checked_add i 3#usize)
+  let b := core.option.Option.is_some o
+  if b
+  then
+    let i1 := alloc.vec.Vec.len self.reifier.names
+    if i1 < core.num.Usize.MAX
+    then
+      let i2 := alloc.vec.Vec.len self.reifier.memo
+      if i2 < core.num.Usize.MAX
+      then
+        let i3 := alloc.vec.Vec.len self.reifier.values
+        if i3 < core.num.Usize.MAX
+        then
+          let i4 := Slice.len nodes
+          if i4 < core.num.Usize.MAX
+          then let i5 := Slice.len guards
+               ok (i5 < core.num.Usize.MAX)
+          else ok false
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- [rwlog_certificate::machine::fused_readback]:
+    Source: 'certificate/src/machine.rs', lines 158:0-186:1 -/
+def machine.fused_readback
+  (operation : machine.Binary) (first : machine.Row) (second : machine.Row)
+  (bindings : alloc.vec.Vec (Option rwlog_term.view.View))
+  (output_guard_offset : Std.Usize) :
+  Result (Option readback.Readback)
+  := do
+  match operation with
+  | machine.Binary.Union => ok none
+  | machine.Binary.Compose =>
+    let «end» ← machine.port second.right first.width
+    let v ← machine.port first.left 0#usize
+    let r ←
+      readback.Readback.new (readback.Scope.Solved bindings) v «end»
+        {
+          first := first.first_guard,
+          «end» := first.end_guard,
+          offset := 0#usize
+        }
+        {
+          first := second.first_guard,
+          «end» := second.end_guard,
+          offset := first.width
+        } output_guard_offset
+    ok (some r)
+  | machine.Binary.Meet =>
+    let «end» ← machine.port first.right 0#usize
+    let v ← machine.port first.left 0#usize
+    let r ←
+      readback.Readback.new (readback.Scope.Solved bindings) v «end»
+        {
+          first := first.first_guard,
+          «end» := first.end_guard,
+          offset := 0#usize
+        }
+        {
+          first := second.first_guard,
+          «end» := second.end_guard,
+          offset := first.width
+        } output_guard_offset
+    ok (some r)
+
+/-- [rwlog_certificate::family_spans::{rwlog_certificate::family_spans::SpanCompiler}::step]:
+    Source: 'certificate/src/family_spans.rs', lines 105:4-189:5 -/
+def family_spans.SpanCompiler.step
+  (self : family_spans.SpanCompiler) (input : machine.Input)
+  (entries : Slice family.ClaimEntry) :
+  Result (Bool × family_spans.SpanCompiler)
+  := do
+  let i := alloc.vec.Vec.len self.arena.rows
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      family.ClaimEntry) entries i
+  match o with
+  | none => ok (true, self)
+  | some entry =>
+    let (o1, o2) := core.option.Option.take self.job
+    match o1 with
+    | none =>
+      let (o3, row) ←
+        match entry.node with
+        | family.FamilyNode.Empty => ok (o2, none)
+        | family.FamilyNode.Pair _ _ =>
+          do
+          let o4 ←
+            family_spans.SpanCompiler.source { self with job := o2 } input
+              entry.instruction
+          ok (o4, none)
+        | family.FamilyNode.Span _ =>
+          do
+          let o4 ←
+            family_spans.SpanCompiler.source { self with job := o2 } input
+              entry.instruction
+          ok (o4, none)
+        | family.FamilyNode.Recurrence _ _ => ok (o2, none)
+        | family.FamilyNode.Table _ => ok (o2, none)
+        | family.FamilyNode.Union _ _ => ok (o2, none)
+        | family.FamilyNode.Meet left right =>
+          do
+          let o4 ←
+            family_spans.SpanCompiler.fusion { self with job := o2 }
+              machine.Binary.Meet left right
+          ok (o4, none)
+        | family.FamilyNode.Converse child =>
+          do
+          let o4 ← family_spans.SpanArena.row self.arena child
+          let o5 ←
+            match o4 with
+            | none => ok none
+            | some row1 =>
+              ok (some { row1 with left := row1.right, right := row1.left })
+          ok (o2, o5)
+        | family.FamilyNode.Alias child =>
+          do
+          let row1 ← family_spans.SpanArena.row self.arena child
+          ok (o2, row1)
+        | family.FamilyNode.Join left right _ =>
+          do
+          let o4 ←
+            family_spans.SpanCompiler.fusion { self with job := o2 }
+              machine.Binary.Compose left right
+          ok (o4, none)
+      let b := core.option.Option.is_none o3
+      if b
+      then
+        let v ← alloc.vec.Vec.push self.arena.rows row
+        ok (false, { arena := { self.arena with rows := v }, job := o3 })
+      else ok (false, { self with job := o3 })
+    | some j =>
+      match j with
+      | family_spans.Job.Match unifier operation first second =>
+        let b ← rwlog_term.direct.Unifier.has_room unifier
+        if b
+        then
+          let s := alloc.vec.Vec.deref self.arena.nodes
+          let (s1, unifier1) ← rwlog_term.direct.Unifier.step unifier s
+          match s1 with
+          | rwlog_term.direct.Status.Solved =>
+            let v ← rwlog_term.direct.Unifier.into_bindings unifier1
+            let i1 := alloc.vec.Vec.len self.arena.guards
+            let o3 ← machine.fused_readback operation first second v i1
+            match o3 with
+            | none =>
+              let v1 ← alloc.vec.Vec.push self.arena.rows none
+              ok (false,
+                { arena := { self.arena with rows := v1 }, job := o2 })
+            | some reader =>
+              ok (false,
+                { self with job := (some (family_spans.Job.Read reader)) })
+          | rwlog_term.direct.Status.NoSolution =>
+            let v ← alloc.vec.Vec.push self.arena.rows none
+            ok (false, { arena := { self.arena with rows := v }, job := o2 })
+          | rwlog_term.direct.Status.Pending =>
+            ok (false,
+              {
+                self
+                  with
+                  job :=
+                    (some
+                      (family_spans.Job.Match
+                      unifier1
+                      operation
+                      first
+                      second))
+              })
+          | rwlog_term.direct.Status.Malformed =>
+            let v ← alloc.vec.Vec.push self.arena.rows none
+            ok (false, { arena := { self.arena with rows := v }, job := o2 })
+        else
+          let v ← alloc.vec.Vec.push self.arena.rows none
+          ok (false, { arena := { self.arena with rows := v }, job := o2 })
+      | family_spans.Job.Read reader =>
+        let s := alloc.vec.Vec.deref self.arena.nodes
+        let s1 := alloc.vec.Vec.deref self.arena.guards
+        let b ← readback.Readback.has_room reader s s1
+        if b
+        then
+          let (rs, reader1, v, v1) ←
+            readback.Readback.step reader input self.arena.nodes
+              self.arena.guards
+          match rs with
+          | readback.ReadStep.Pending =>
+            ok (false,
+              {
+                arena := { self.arena with nodes := v, guards := v1 },
+                job := (some (family_spans.Job.Read reader1))
+              })
+          | readback.ReadStep.Ready row =>
+            let v2 ← alloc.vec.Vec.push self.arena.rows (some row)
+            ok (false,
+              { arena := { nodes := v, guards := v1, rows := v2 }, job := o2 })
+          | readback.ReadStep.Malformed =>
+            let sa ← family_spans.SpanArena.new
+            ok (true, { arena := sa, job := o2 })
+        else
+          let sa ← family_spans.SpanArena.new
+          ok (true, { arena := sa, job := o2 })
+
+/-- [rwlog_certificate::family_spans::{rwlog_certificate::family_spans::SpanCompiler}::advance]: loop body 0:
+    Source: 'certificate/src/family_spans.rs', lines 197:8-204:5 -/
+@[rust_loop_body]
+def family_spans.SpanCompiler.advance_loop.body
+  (input : machine.Input) (entries : Slice family.ClaimEntry)
+  (self : family_spans.SpanCompiler) (slots : Std.Usize) :
+  Result (ControlFlow (family_spans.SpanCompiler × Std.Usize) (Bool ×
+    family_spans.SpanCompiler))
+  := do
+  if slots > 0#usize
+  then
+    let slots1 ← slots - 1#usize
+    let (b, self1) ← family_spans.SpanCompiler.step self input entries
+    if b
+    then ok (done (true, self1))
+    else ok (cont (self1, slots1))
+  else ok (done (false, self))
+
+/-- [rwlog_certificate::family_spans::{rwlog_certificate::family_spans::SpanCompiler}::advance]: loop 0:
+    Source: 'certificate/src/family_spans.rs', lines 197:8-204:5 -/
+@[rust_loop]
+def family_spans.SpanCompiler.advance_loop
+  (self : family_spans.SpanCompiler) (input : machine.Input)
+  (entries : Slice family.ClaimEntry) (slots : Std.Usize) :
+  Result (Bool × family_spans.SpanCompiler)
+  := do
+  loop
+    (fun (self1, slots1) => family_spans.SpanCompiler.advance_loop.body input
+      entries self1 slots1)
+    (self, slots)
+
+/-- [rwlog_certificate::family_spans::{rwlog_certificate::family_spans::SpanCompiler}::advance]:
+    Source: 'certificate/src/family_spans.rs', lines 191:4-204:5 -/
+@[reducible]
+def family_spans.SpanCompiler.advance
+  (self : family_spans.SpanCompiler) (input : machine.Input)
+  (entries : Slice family.ClaimEntry) (slots : Std.Usize) :
+  Result (Bool × family_spans.SpanCompiler)
+  := do
+  family_spans.SpanCompiler.advance_loop self input entries slots
+
 /-- [rwlog_certificate::family_view::{rwlog_certificate::family_view::GroundRows<'_0>}::len]:
-    Source: 'certificate/src/family_view.rs', lines 24:4-26:5
+    Source: 'certificate/src/family_view.rs', lines 28:4-30:5
     Visibility: public -/
 def family_view.GroundRows.len
   (self : family_view.GroundRows) : Result Std.Usize := do
   ok (Slice.len self.rows)
 
 /-- [rwlog_certificate::family_view::{rwlog_certificate::family_view::GroundRows<'_0>}::is_empty]:
-    Source: 'certificate/src/family_view.rs', lines 28:4-30:5
+    Source: 'certificate/src/family_view.rs', lines 32:4-34:5
     Visibility: public -/
 def family_view.GroundRows.is_empty
   (self : family_view.GroundRows) : Result Bool := do
   core.slice.Slice.is_empty self.rows
 
 /-- [rwlog_certificate::family_view::{rwlog_certificate::family_view::GroundRows<'_0>}::get]:
-    Source: 'certificate/src/family_view.rs', lines 32:4-37:5
+    Source: 'certificate/src/family_view.rs', lines 36:4-41:5
     Visibility: public -/
 def family_view.GroundRows.get
   (self : family_view.GroundRows) (index : Std.Usize) :
@@ -8204,16 +9184,45 @@ def family_view.GroundRows.get
   | none => ok none
   | some row => ok (some row.pair)
 
+/-- [rwlog_certificate::family_view::read_arena]:
+    Source: 'certificate/src/family_view.rs', lines 100:0-113:1 -/
+def family_view.read_arena
+  (arena : family_spans.SpanArena) (id : family.FamilyId) :
+  Result (Option family_view.FamilyView)
+  := do
+  let o ← family_spans.SpanArena.row arena id
+  match o with
+  | none => ok none
+  | some row =>
+    let s := alloc.vec.Vec.deref arena.guards
+    let o1 ←
+      core.slice.Slice.get (core.slice.index.SliceIndexRangeUsizeSlice
+        Std.Usize) s { start := row.first_guard, «end» := row.end_guard }
+    match o1 with
+    | none => ok none
+    | some guards =>
+      let s1 := alloc.vec.Vec.deref arena.nodes
+      ok (some (family_view.FamilyView.Span
+        { left := row.left, right := row.right, guards, nodes := (some s1) }))
+
 /-- [rwlog_certificate::family_view::read]:
-    Source: 'certificate/src/family_view.rs', lines 48:0-84:1 -/
+    Source: 'certificate/src/family_view.rs', lines 52:0-98:1 -/
 def family_view.read
-  (input : machine.Input) (claim : family.FamilyClaim)
+  (input : machine.Input) (claim : family.FamilyClaim) (id : family.FamilyId)
   (node : family.FamilyNode) :
   Result (Option family_view.FamilyView)
   := do
   match node with
   | family.FamilyNode.Empty =>
-    ok (some (family_view.FamilyView.Circuit family.FamilyNode.Empty))
+    match claim.arena with
+    | none =>
+      ok (some (family_view.FamilyView.Circuit family.FamilyNode.Empty))
+    | some arena =>
+      let o ← family_view.read_arena arena id
+      match o with
+      | none =>
+        ok (some (family_view.FamilyView.Circuit family.FamilyNode.Empty))
+      | some _ => ok o
   | family.FamilyNode.Pair _ _ =>
     ok (some (family_view.FamilyView.Circuit node))
   | family.FamilyNode.Span address =>
@@ -8235,14 +9244,20 @@ def family_view.read
         | none => ok none
         | some guards1 =>
           ok (some (family_view.FamilyView.Span
-            { left, right, guards := guards1 }))
+            { left, right, guards := guards1, nodes := none }))
       | source.Instruction.Or _ _ => ok none
       | source.Instruction.And _ _ => ok none
       | source.Instruction.Seq _ _ => ok none
       | source.Instruction.Conv _ => ok none
       | source.Instruction.Call _ => ok none
   | family.FamilyNode.Recurrence _ _ =>
-    ok (some (family_view.FamilyView.Circuit node))
+    match claim.arena with
+    | none => ok (some (family_view.FamilyView.Circuit node))
+    | some arena =>
+      let o ← family_view.read_arena arena id
+      match o with
+      | none => ok (some (family_view.FamilyView.Circuit node))
+      | some _ => ok o
   | family.FamilyNode.Table demand =>
     match claim.table with
     | none => ok none
@@ -8252,15 +9267,45 @@ def family_view.read
       | none => ok none
       | some rows => ok (some (family_view.FamilyView.Table { rows }))
   | family.FamilyNode.Union _ _ =>
-    ok (some (family_view.FamilyView.Circuit node))
+    match claim.arena with
+    | none => ok (some (family_view.FamilyView.Circuit node))
+    | some arena =>
+      let o ← family_view.read_arena arena id
+      match o with
+      | none => ok (some (family_view.FamilyView.Circuit node))
+      | some _ => ok o
   | family.FamilyNode.Meet _ _ =>
-    ok (some (family_view.FamilyView.Circuit node))
+    match claim.arena with
+    | none => ok (some (family_view.FamilyView.Circuit node))
+    | some arena =>
+      let o ← family_view.read_arena arena id
+      match o with
+      | none => ok (some (family_view.FamilyView.Circuit node))
+      | some _ => ok o
   | family.FamilyNode.Converse _ =>
-    ok (some (family_view.FamilyView.Circuit node))
+    match claim.arena with
+    | none => ok (some (family_view.FamilyView.Circuit node))
+    | some arena =>
+      let o ← family_view.read_arena arena id
+      match o with
+      | none => ok (some (family_view.FamilyView.Circuit node))
+      | some _ => ok o
   | family.FamilyNode.Alias _ =>
-    ok (some (family_view.FamilyView.Circuit node))
+    match claim.arena with
+    | none => ok (some (family_view.FamilyView.Circuit node))
+    | some arena =>
+      let o ← family_view.read_arena arena id
+      match o with
+      | none => ok (some (family_view.FamilyView.Circuit node))
+      | some _ => ok o
   | family.FamilyNode.Join _ _ _ =>
-    ok (some (family_view.FamilyView.Circuit node))
+    match claim.arena with
+    | none => ok (some (family_view.FamilyView.Circuit node))
+    | some arena =>
+      let o ← family_view.read_arena arena id
+      match o with
+      | none => ok (some (family_view.FamilyView.Circuit node))
+      | some _ => ok o
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::PendingStartup}::sorts]:
     Source: 'certificate/src/gate.rs', lines 60:4-62:5
@@ -8766,7 +9811,7 @@ def ground.empty (input : machine.Input) : Result ground.Automaton := do
     }
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::input]:
-    Source: 'certificate/src/machine.rs', lines 142:4-144:5
+    Source: 'certificate/src/machine.rs', lines 189:4-191:5
     Visibility: public -/
 def machine.Reference.impl.input
   (self : machine.Reference) : Result machine.Input := do
@@ -10348,7 +11393,7 @@ def portfolio.Reservation.graph_first : Result portfolio.Reservation := do
   ok { reference_next := false }
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::new]:
-    Source: 'certificate/src/machine.rs', lines 145:4-166:5
+    Source: 'certificate/src/machine.rs', lines 192:4-213:5
     Visibility: public -/
 def machine.Reference.new
   (input : machine.Input) : Result machine.Reference := do
@@ -10494,7 +11539,7 @@ def machine.Product.Insts.CoreCloneClone : core.clone.Clone machine.Product
 }
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::emit]:
-    Source: 'certificate/src/machine.rs', lines 501:4-533:5 -/
+    Source: 'certificate/src/machine.rs', lines 522:4-554:5 -/
 def machine.Reference.emit
   (self : machine.Reference) (products : machine.Range) (closed : Bool) :
   Result (machine.Step × machine.Reference)
@@ -10540,27 +11585,8 @@ def machine.Reference.emit
         ok (machine.Step.Pending,
           { self with frames := v1, products := v, depth })
 
-/-- [rwlog_certificate::readback::take_last]:
-    Source: 'certificate/src/readback.rs', lines 7:0-15:1 -/
-def readback.take_last
-  {T : Type _} (coremarkerCopyInst : core.marker.Copy T)
-  (items : alloc.vec.Vec T) :
-  Result ((Option T) × (alloc.vec.Vec T))
-  := do
-  let b ← alloc.vec.Vec.is_empty items
-  if b
-  then ok (none, items)
-  else
-    let i := alloc.vec.Vec.len items
-    let index ← i - 1#usize
-    let item ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice T) items index
-    let items1 ←
-      alloc.vec.Vec.resize coremarkerCopyInst.cloneInst items index item
-    ok (some item, items1)
-
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::replace_frame]:
-    Source: 'certificate/src/machine.rs', lines 181:4-184:5 -/
+    Source: 'certificate/src/machine.rs', lines 228:4-231:5 -/
 def machine.Reference.replace_frame
   (self : machine.Reference) (frame : machine.Frame) :
   Result machine.Reference
@@ -10574,7 +11600,7 @@ def machine.Reference.replace_frame
   ok { self with frames := v }
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::commit]:
-    Source: 'certificate/src/machine.rs', lines 345:4-361:5 -/
+    Source: 'certificate/src/machine.rs', lines 392:4-408:5 -/
 def machine.Reference.commit
   (self : machine.Reference) (pair : machine.Cross)
   (product : Option machine.Product) :
@@ -10621,7 +11647,7 @@ def machine.Frame.Insts.CoreMarkerCopy : core.marker.Copy machine.Frame := {
 }
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::finish]:
-    Source: 'certificate/src/machine.rs', lines 186:4-193:5 -/
+    Source: 'certificate/src/machine.rs', lines 233:4-240:5 -/
 def machine.Reference.finish
   (self : machine.Reference) (first : Std.Usize) :
   Result (machine.Step × machine.Reference)
@@ -10634,7 +11660,7 @@ def machine.Reference.finish
   ok (machine.Step.Pending, { self with frames := v1, values := v })
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::row]:
-    Source: 'certificate/src/machine.rs', lines 174:4-179:5
+    Source: 'certificate/src/machine.rs', lines 221:4-226:5
     Visibility: public -/
 def machine.Reference.row
   (self : machine.Reference) (id : Std.Usize) :
@@ -10647,12 +11673,6 @@ def machine.Reference.row
   match o with
   | none => ok none
   | some _ => ok o
-
-/-- [rwlog_certificate::machine::port]:
-    Source: 'certificate/src/machine.rs', lines 137:0-139:1 -/
-def machine.port
-  (term : Std.Usize) (offset : Std.Usize) : Result rwlog_term.view.View := do
-  ok { term, offset }
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Product}::last]:
     Source: 'certificate/src/machine.rs', lines 55:4-60:5 -/
@@ -10671,7 +11691,7 @@ def machine.Product.first
   | machine.Product.Open first _ => ok first
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::cross]:
-    Source: 'certificate/src/machine.rs', lines 363:4-405:5 -/
+    Source: 'certificate/src/machine.rs', lines 410:4-442:5 -/
 def machine.Reference.cross
   (self : machine.Reference) (pair : machine.Cross) :
   Result (machine.Step × machine.Reference)
@@ -10714,22 +11734,17 @@ def machine.Reference.cross
               match o1 with
               | none => ok (machine.Step.Malformed, self)
               | some second =>
-                let o2 ← lift (Usize.checked_add first.width second.width)
+                let o2 ←
+                  machine.begin_fusion machine.Binary.Compose first second
                 match o2 with
                 | none => ok (machine.Step.Malformed, self)
-                | some width =>
-                  let v ← machine.port first.right 0#usize
-                  let v1 ← machine.port second.left first.width
-                  let equations ←
-                    alloc.vec.Vec.push (alloc.vec.Vec.new (rwlog_term.view.View
-                      × rwlog_term.view.View)) (v, v1)
-                  let u ← rwlog_term.direct.Unifier.new width equations
+                | some job =>
                   ok (machine.Step.Pending,
                     {
                       self
                         with
                         phase :=
-                          (machine.Phase.Matching u { first, second, pair })
+                          (machine.Phase.Matching job { first, second, pair })
                     })
       | machine.Binary.Meet =>
         match left with
@@ -10744,25 +11759,17 @@ def machine.Reference.cross
               match o1 with
               | none => ok (machine.Step.Malformed, self)
               | some second =>
-                let o2 ← lift (Usize.checked_add first.width second.width)
+                let o2 ←
+                  machine.begin_fusion machine.Binary.Meet first second
                 match o2 with
                 | none => ok (machine.Step.Malformed, self)
-                | some width =>
-                  let v ← machine.port first.left 0#usize
-                  let v1 ← machine.port second.left first.width
-                  let equations ←
-                    alloc.vec.Vec.push (alloc.vec.Vec.new (rwlog_term.view.View
-                      × rwlog_term.view.View)) (v, v1)
-                  let v2 ← machine.port first.right 0#usize
-                  let v3 ← machine.port second.right first.width
-                  let equations1 ← alloc.vec.Vec.push equations (v2, v3)
-                  let u ← rwlog_term.direct.Unifier.new width equations1
+                | some job =>
                   ok (machine.Step.Pending,
                     {
                       self
                         with
                         phase :=
-                          (machine.Phase.Matching u { first, second, pair })
+                          (machine.Phase.Matching job { first, second, pair })
                     })
           | machine.Product.Open _ _ =>
             machine.Reference.commit self pair (some (machine.Product.Open none
@@ -10772,7 +11779,7 @@ def machine.Reference.cross
             none))
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::union]:
-    Source: 'certificate/src/machine.rs', lines 316:4-343:5 -/
+    Source: 'certificate/src/machine.rs', lines 363:4-390:5 -/
 def machine.Reference.union
   (self : machine.Reference) (left : machine.Range) (right : machine.Range)
   (output : Std.Usize) :
@@ -10825,7 +11832,7 @@ def machine.Range.Insts.CoreMarkerCopy : core.marker.Copy machine.Range := {
 }
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::combine]:
-    Source: 'certificate/src/machine.rs', lines 292:4-314:5 -/
+    Source: 'certificate/src/machine.rs', lines 339:4-361:5 -/
 def machine.Reference.combine
   (self : machine.Reference) (operation : machine.Binary) :
   Result (machine.Step × machine.Reference)
@@ -10869,56 +11876,8 @@ def machine.Reference.combine
         machine.Reference.replace_frame { self with values := v1 } frame
       ok (machine.Step.Pending, self1)
 
-/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Reifier}::new]:
-    Source: 'certificate/src/readback.rs', lines 88:4-96:5 -/
-def readback.Reifier.new : Result readback.Reifier := do
-  ok
-    {
-      phase := readback.TermPhase.Stack,
-      stack := (alloc.vec.Vec.new readback.Frame),
-      values := (alloc.vec.Vec.new Std.Usize),
-      memo := (alloc.vec.Vec.new (rwlog_term.view.View × Std.Usize)),
-      names := (alloc.vec.Vec.new Std.Usize)
-    }
-
-/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Readback}::new]:
-    Source: 'certificate/src/readback.rs', lines 214:4-241:5 -/
-def readback.Readback.new
-  (scope : readback.Scope) (left : rwlog_term.view.View)
-  (right : rwlog_term.view.View) (first : readback.GuardRange)
-  (second : readback.GuardRange) (output_guard_start : Std.Usize) :
-  Result readback.Readback
-  := do
-  let r ← readback.Reifier.new
-  ok
-    {
-      reifier := r,
-      scope,
-      left,
-      right,
-      first,
-      second,
-      root := readback.Root.Left,
-      running := false,
-      append_guard := none,
-      row :=
-        {
-          left := 0#usize,
-          right := 0#usize,
-          width := 0#usize,
-          visible_width := 0#usize,
-          first_guard := output_guard_start,
-          end_guard := output_guard_start
-        }
-    }
-
-/-- [rwlog_certificate::readback::{rwlog_certificate::readback::GuardRange}::empty]:
-    Source: 'certificate/src/readback.rs', lines 176:4-182:5 -/
-def readback.GuardRange.empty : Result readback.GuardRange := do
-  ok { first := 0#usize, «end» := 0#usize, offset := 0#usize }
-
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::singleton]:
-    Source: 'certificate/src/machine.rs', lines 195:4-199:5 -/
+    Source: 'certificate/src/machine.rs', lines 242:4-246:5 -/
 def machine.Reference.singleton
   (self : machine.Reference) (product : machine.Product) :
   Result (machine.Step × machine.Reference)
@@ -10928,7 +11887,7 @@ def machine.Reference.singleton
   machine.Reference.finish { self with products := v } first
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::span]:
-    Source: 'certificate/src/machine.rs', lines 214:4-244:5 -/
+    Source: 'certificate/src/machine.rs', lines 261:4-291:5 -/
 def machine.Reference.span
   (self : machine.Reference) (visit : machine.Visit) (left : Std.Usize)
   (right : Std.Usize) (first : Std.Usize) («end» : Std.Usize) :
@@ -10969,7 +11928,7 @@ def machine.Reference.span
   | some row => machine.Reference.singleton self (machine.Product.Closed row)
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::binary]:
-    Source: 'certificate/src/machine.rs', lines 201:4-212:5 -/
+    Source: 'certificate/src/machine.rs', lines 248:4-259:5 -/
 def machine.Reference.binary
   (self : machine.Reference) (visit : machine.Visit)
   (operation : machine.Binary) (left : Std.Usize) (right : Std.Usize) :
@@ -10986,7 +11945,7 @@ def machine.Reference.binary
   ok (machine.Step.Pending, { self1 with frames := v1 })
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::visit]:
-    Source: 'certificate/src/machine.rs', lines 246:4-290:5 -/
+    Source: 'certificate/src/machine.rs', lines 293:4-337:5 -/
 def machine.Reference.visit
   (self : machine.Reference) (visit : machine.Visit) :
   Result (machine.Step × machine.Reference)
@@ -11037,7 +11996,7 @@ def machine.Reference.visit
           ok (machine.Step.Pending, self1)
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::normalize]:
-    Source: 'certificate/src/machine.rs', lines 485:4-499:5 -/
+    Source: 'certificate/src/machine.rs', lines 506:4-520:5 -/
 def machine.Reference.normalize
   (self : machine.Reference) : Result (machine.Step × machine.Reference) := do
   let b ← alloc.vec.Vec.is_empty self.frames
@@ -11068,494 +12027,8 @@ def machine.Reference.normalize
       machine.Reference.union self left right output
     | machine.Frame.Cross pair => machine.Reference.cross self pair
 
-/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Readback}::guard_view]:
-    Source: 'certificate/src/readback.rs', lines 243:4-258:5 -/
-def readback.Readback.guard_view
-  (self : readback.Readback) (input : machine.Input) (guards : Slice Std.Usize)
-  («at» : Std.Usize) (offset : Std.Usize) :
-  Result (Option rwlog_term.view.View)
-  := do
-  let values ←
-    match self.scope with
-    | readback.Scope.Source =>
-      alloc.vec.Vec.index (core.slice.index.SliceIndexRangeFullSlice Std.Usize)
-        input.guards ()
-    | readback.Scope.Solved _ => ok guards
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-      values «at»
-  match o with
-  | none => ok none
-  | some term => ok (some { term, offset })
-
-/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Readback}::root_view]:
-    Source: 'certificate/src/readback.rs', lines 260:4-268:5 -/
-def readback.Readback.root_view
-  (self : readback.Readback) (input : machine.Input) (guards : Slice Std.Usize)
-  :
-  Result (Option rwlog_term.view.View)
-  := do
-  match self.root with
-  | readback.Root.Left => ok (some self.left)
-  | readback.Root.Right => ok (some self.right)
-  | readback.Root.First «at» =>
-    readback.Readback.guard_view self input guards «at» self.first.offset
-  | readback.Root.Second «at» =>
-    readback.Readback.guard_view self input guards «at» self.second.offset
-  | readback.Root.Done => ok none
-
-/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Reifier}::record]:
-    Source: 'certificate/src/readback.rs', lines 98:4-102:5 -/
-def readback.Reifier.record
-  (self : readback.Reifier) (root : rwlog_term.view.View) (result : Std.Usize)
-  :
-  Result readback.Reifier
-  := do
-  let v ← alloc.vec.Vec.push self.memo (root, result)
-  let v1 ← alloc.vec.Vec.push self.values result
-  ok { self with phase := readback.TermPhase.Stack, values := v1, memo := v }
-
-/-- [rwlog_certificate::readback::{impl core::clone::Clone for rwlog_certificate::readback::Frame}::clone]:
-    Source: 'certificate/src/readback.rs', lines 58:9-58:14
-    Visibility: public -/
-def readback.Frame.Insts.CoreCloneClone.clone
-  (self : readback.Frame) : Result readback.Frame := do
-  ok self
-
-/-- Trait implementation: [rwlog_certificate::readback::{impl core::clone::Clone for rwlog_certificate::readback::Frame}]
-    Source: 'certificate/src/readback.rs', lines 58:9-58:14 -/
-@[reducible]
-def readback.Frame.Insts.CoreCloneClone : core.clone.Clone readback.Frame := {
-  clone := readback.Frame.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [rwlog_certificate::readback::{impl core::marker::Copy for rwlog_certificate::readback::Frame}]
-    Source: 'certificate/src/readback.rs', lines 58:16-58:20 -/
-@[reducible]
-def readback.Frame.Insts.CoreMarkerCopy : core.marker.Copy readback.Frame := {
-  cloneInst := readback.Frame.Insts.CoreCloneClone
-}
-
-/-- [rwlog_certificate::readback::source_head]:
-    Source: 'certificate/src/readback.rs', lines 22:0-41:1 -/
-def readback.source_head
-  (terms : Slice (Std.U8 × Std.Usize × Std.Usize))
-  (view : rwlog_term.view.View) :
-  Result (Option rwlog_term.view.Head)
-  := do
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
-      Std.Usize × Std.Usize)) terms view.term
-  match o with
-  | none => ok none
-  | some t =>
-    let (tag, first, second) := t
-    match tag with
-    | 0#uscalar => ok (some (rwlog_term.view.Head.Var first))
-    | 1#uscalar => ok (some (rwlog_term.view.Head.Sym first))
-    | 2#uscalar =>
-      if first < view.term
-      then
-        if second < view.term
-        then
-          ok (some (rwlog_term.view.Head.App
-            { term := first, offset := 0#usize }
-            { term := second, offset := 0#usize }))
-        else ok none
-      else ok none
-    | _ => ok none
-
-/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Scope}::inspect]:
-    Source: 'certificate/src/readback.rs', lines 44:4-55:5 -/
-def readback.Scope.inspect
-  (self : readback.Scope) (source : Slice (Std.U8 × Std.Usize × Std.Usize))
-  (nodes : Slice rwlog_term.view.Node) (view : rwlog_term.view.View) :
-  Result (Option rwlog_term.view.Hop)
-  := do
-  match self with
-  | readback.Scope.Source =>
-    let o ← readback.source_head source view
-    match o with
-    | none => ok none
-    | some head => ok (some (rwlog_term.view.Hop.Ready head))
-  | readback.Scope.Solved bindings =>
-    let s := alloc.vec.Vec.deref bindings
-    let r ← rwlog_term.view.hop nodes s view
-    match r with
-    | core.result.Result.Ok value => ok (some value)
-    | core.result.Result.Err _ => ok none
-
-/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Reifier}::step]:
-    Source: 'certificate/src/readback.rs', lines 104:4-165:5 -/
-def readback.Reifier.step
-  (self : readback.Reifier) (scope : readback.Scope)
-  (source : Slice (Std.U8 × Std.Usize × Std.Usize))
-  (nodes : alloc.vec.Vec rwlog_term.view.Node) :
-  Result (readback.TermStep × readback.Reifier × (alloc.vec.Vec
-    rwlog_term.view.Node))
-  := do
-  match self.phase with
-  | readback.TermPhase.Stack =>
-    let (o, v) ←
-      readback.take_last readback.Frame.Insts.CoreMarkerCopy self.stack
-    match o with
-    | none =>
-      let (o1, v1) ← readback.take_last core.marker.CopyUsize self.values
-      match o1 with
-      | none =>
-        ok (readback.TermStep.Malformed,
-          { self with stack := v, values := v1 }, nodes)
-      | some term =>
-        ok (readback.TermStep.Ready term,
-          { self with stack := v, values := v1 }, nodes)
-    | some f =>
-      match f with
-      | readback.Frame.Visit view =>
-        ok (readback.TermStep.Pending,
-          {
-            self
-              with
-              phase := (readback.TermPhase.Memo view 0#usize), stack := v
-          }, nodes)
-      | readback.Frame.Apply view =>
-        let (o1, v1) ← readback.take_last core.marker.CopyUsize self.values
-        match o1 with
-        | none =>
-          ok (readback.TermStep.Malformed,
-            { self with stack := v, values := v1 }, nodes)
-        | some x =>
-          let (o2, v2) ← readback.take_last core.marker.CopyUsize v1
-          match o2 with
-          | none =>
-            ok (readback.TermStep.Malformed,
-              { self with stack := v, values := v2 }, nodes)
-          | some f1 =>
-            ok (readback.TermStep.Pending,
-              {
-                self
-                  with
-                  phase :=
-                    (readback.TermPhase.Append
-                      view
-                      (rwlog_term.view.Node.App
-                      f1
-                      x)),
-                  stack := v,
-                  values := v2
-              }, nodes)
-  | readback.TermPhase.Memo view «at» =>
-    let s := alloc.vec.Vec.deref self.memo
-    let o ←
-      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-        (rwlog_term.view.View × Std.Usize)) s «at»
-    match o with
-    | none =>
-      ok (readback.TermStep.Pending,
-        { self with phase := (readback.TermPhase.Inspect view view) }, nodes)
-    | some p =>
-      let (key, value) := p
-      if key.term = view.term
-      then
-        if key.offset = view.offset
-        then
-          let v ← alloc.vec.Vec.push self.values value
-          ok (readback.TermStep.Pending,
-            { self with phase := readback.TermPhase.Stack, values := v },
-            nodes)
-        else
-          let i ← «at» + 1#usize
-          ok (readback.TermStep.Pending,
-            { self with phase := (readback.TermPhase.Memo view i) }, nodes)
-      else
-        let i ← «at» + 1#usize
-        ok (readback.TermStep.Pending,
-          { self with phase := (readback.TermPhase.Memo view i) }, nodes)
-  | readback.TermPhase.Inspect original view =>
-    let s := alloc.vec.Vec.deref nodes
-    let o ← readback.Scope.inspect scope source s view
-    match o with
-    | none => ok (readback.TermStep.Malformed, self, nodes)
-    | some h =>
-      match h with
-      | rwlog_term.view.Hop.Ready h1 =>
-        match h1 with
-        | rwlog_term.view.Head.Var slot =>
-          ok (readback.TermStep.Pending,
-            {
-              self
-                with
-                phase := (readback.TermPhase.Variable original slot 0#usize)
-            }, nodes)
-        | rwlog_term.view.Head.Sym symbol =>
-          ok (readback.TermStep.Pending,
-            {
-              self
-                with
-                phase :=
-                  (readback.TermPhase.Append
-                    original
-                    (rwlog_term.view.Node.Sym
-                    symbol))
-            }, nodes)
-        | rwlog_term.view.Head.App left right =>
-          let v ←
-            alloc.vec.Vec.push self.stack (readback.Frame.Apply original)
-          let v1 ← alloc.vec.Vec.push v (readback.Frame.Visit right)
-          let v2 ← alloc.vec.Vec.push v1 (readback.Frame.Visit left)
-          ok (readback.TermStep.Pending,
-            { self with phase := readback.TermPhase.Stack, stack := v2 },
-            nodes)
-      | rwlog_term.view.Hop.Link next =>
-        ok (readback.TermStep.Pending,
-          { self with phase := (readback.TermPhase.Inspect original next) },
-          nodes)
-  | readback.TermPhase.Variable view original «at» =>
-    let s := alloc.vec.Vec.deref self.names
-    let o ←
-      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize) s
-        «at»
-    match o with
-    | none =>
-      let v ← alloc.vec.Vec.push self.names original
-      ok (readback.TermStep.Pending,
-        {
-          self
-            with
-            phase :=
-              (readback.TermPhase.Append
-                view
-                (rwlog_term.view.Node.Var
-                «at»)),
-            names := v
-        }, nodes)
-    | some slot =>
-      if slot = original
-      then
-        ok (readback.TermStep.Pending,
-          {
-            self
-              with
-              phase :=
-                (readback.TermPhase.Append
-                  view
-                  (rwlog_term.view.Node.Var
-                  «at»))
-          }, nodes)
-      else
-        let i ← «at» + 1#usize
-        ok (readback.TermStep.Pending,
-          { self with phase := (readback.TermPhase.Variable view original i) },
-          nodes)
-  | readback.TermPhase.Append view node =>
-    let result := alloc.vec.Vec.len nodes
-    let nodes1 ← alloc.vec.Vec.push nodes node
-    let self1 ← readback.Reifier.record self view result
-    ok (readback.TermStep.Pending, self1, nodes1)
-
-/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Readback}::step]:
-    Source: 'certificate/src/readback.rs', lines 270:4-339:5 -/
-def readback.Readback.step
-  (self : readback.Readback) (input : machine.Input)
-  (nodes : alloc.vec.Vec rwlog_term.view.Node)
-  (guards : alloc.vec.Vec Std.Usize) :
-  Result (readback.ReadStep × readback.Readback × (alloc.vec.Vec
-    rwlog_term.view.Node) × (alloc.vec.Vec Std.Usize))
-  := do
-  match self.append_guard with
-  | none =>
-    match self.root with
-    | readback.Root.Left =>
-      if self.running
-      then
-        let s := alloc.vec.Vec.deref input.terms
-        let (ts, r, nodes1) ←
-          readback.Reifier.step self.reifier self.scope s nodes
-        match ts with
-        | readback.TermStep.Pending =>
-          ok (readback.ReadStep.Pending, { self with reifier := r }, nodes1,
-            guards)
-        | readback.TermStep.Ready term =>
-          ok (readback.ReadStep.Pending,
-            {
-              self
-                with
-                reifier := r,
-                root := readback.Root.Right,
-                running := false,
-                row := { self.row with left := term }
-            }, nodes1, guards)
-        | readback.TermStep.Malformed =>
-          ok (readback.ReadStep.Malformed, { self with reifier := r }, nodes1,
-            guards)
-      else
-        let s := alloc.vec.Vec.deref guards
-        let o ← readback.Readback.root_view self input s
-        match o with
-        | none => ok (readback.ReadStep.Malformed, self, nodes, guards)
-        | some view =>
-          let v ←
-            alloc.vec.Vec.push self.reifier.stack (readback.Frame.Visit view)
-          ok (readback.ReadStep.Pending,
-            {
-              self
-                with
-                reifier := { self.reifier with stack := v }, running := true
-            }, nodes, guards)
-    | readback.Root.Right =>
-      if self.running
-      then
-        let s := alloc.vec.Vec.deref input.terms
-        let (ts, r, nodes1) ←
-          readback.Reifier.step self.reifier self.scope s nodes
-        match ts with
-        | readback.TermStep.Pending =>
-          ok (readback.ReadStep.Pending, { self with reifier := r }, nodes1,
-            guards)
-        | readback.TermStep.Ready term =>
-          let i := alloc.vec.Vec.len r.names
-          ok (readback.ReadStep.Pending,
-            {
-              self
-                with
-                reifier := r,
-                root := (readback.Root.First self.first.first),
-                running := false,
-                row := { self.row with right := term, visible_width := i }
-            }, nodes1, guards)
-        | readback.TermStep.Malformed =>
-          ok (readback.ReadStep.Malformed, { self with reifier := r }, nodes1,
-            guards)
-      else
-        let s := alloc.vec.Vec.deref guards
-        let o ← readback.Readback.root_view self input s
-        match o with
-        | none => ok (readback.ReadStep.Malformed, self, nodes, guards)
-        | some view =>
-          let v ←
-            alloc.vec.Vec.push self.reifier.stack (readback.Frame.Visit view)
-          ok (readback.ReadStep.Pending,
-            {
-              self
-                with
-                reifier := { self.reifier with stack := v }, running := true
-            }, nodes, guards)
-    | readback.Root.First «at» =>
-      if «at» = self.first.end
-      then
-        ok (readback.ReadStep.Pending,
-          { self with root := (readback.Root.Second self.second.first) },
-          nodes, guards)
-      else
-        if self.running
-        then
-          let s := alloc.vec.Vec.deref input.terms
-          let (ts, r, nodes1) ←
-            readback.Reifier.step self.reifier self.scope s nodes
-          match ts with
-          | readback.TermStep.Pending =>
-            ok (readback.ReadStep.Pending, { self with reifier := r }, nodes1,
-              guards)
-          | readback.TermStep.Ready term =>
-            let i ← «at» + 1#usize
-            ok (readback.ReadStep.Pending,
-              {
-                self
-                  with
-                  reifier := r,
-                  root := (readback.Root.First i),
-                  running := false,
-                  append_guard := (some (term, self.row.first_guard))
-              }, nodes1, guards)
-          | readback.TermStep.Malformed =>
-            ok (readback.ReadStep.Malformed, { self with reifier := r },
-              nodes1, guards)
-        else
-          let s := alloc.vec.Vec.deref guards
-          let o ← readback.Readback.root_view self input s
-          match o with
-          | none => ok (readback.ReadStep.Malformed, self, nodes, guards)
-          | some view =>
-            let v ←
-              alloc.vec.Vec.push self.reifier.stack (readback.Frame.Visit view)
-            ok (readback.ReadStep.Pending,
-              {
-                self
-                  with
-                  reifier := { self.reifier with stack := v }, running := true
-              }, nodes, guards)
-    | readback.Root.Second «at» =>
-      if «at» = self.second.end
-      then
-        ok (readback.ReadStep.Pending,
-          { self with root := readback.Root.Done }, nodes, guards)
-      else
-        if self.running
-        then
-          let s := alloc.vec.Vec.deref input.terms
-          let (ts, r, nodes1) ←
-            readback.Reifier.step self.reifier self.scope s nodes
-          match ts with
-          | readback.TermStep.Pending =>
-            ok (readback.ReadStep.Pending, { self with reifier := r }, nodes1,
-              guards)
-          | readback.TermStep.Ready term =>
-            let i ← «at» + 1#usize
-            ok (readback.ReadStep.Pending,
-              {
-                self
-                  with
-                  reifier := r,
-                  root := (readback.Root.Second i),
-                  running := false,
-                  append_guard := (some (term, self.row.first_guard))
-              }, nodes1, guards)
-          | readback.TermStep.Malformed =>
-            ok (readback.ReadStep.Malformed, { self with reifier := r },
-              nodes1, guards)
-        else
-          let s := alloc.vec.Vec.deref guards
-          let o ← readback.Readback.root_view self input s
-          match o with
-          | none => ok (readback.ReadStep.Malformed, self, nodes, guards)
-          | some view =>
-            let v ←
-              alloc.vec.Vec.push self.reifier.stack (readback.Frame.Visit view)
-            ok (readback.ReadStep.Pending,
-              {
-                self
-                  with
-                  reifier := { self.reifier with stack := v }, running := true
-              }, nodes, guards)
-    | readback.Root.Done =>
-      let i := alloc.vec.Vec.len self.reifier.names
-      let i1 := alloc.vec.Vec.len guards
-      ok (readback.ReadStep.Ready
-        { self.row with width := i, end_guard := i1 },
-        { self with row := { self.row with width := i, end_guard := i1 } },
-        nodes, guards)
-  | some p =>
-    let (term, scan) := p
-    let i := alloc.vec.Vec.len guards
-    if scan = i
-    then
-      let guards1 ← alloc.vec.Vec.push guards term
-      ok (readback.ReadStep.Pending, { self with append_guard := none }, nodes,
-        guards1)
-    else
-      let i1 ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-          guards scan
-      if i1 = term
-      then
-        ok (readback.ReadStep.Pending, { self with append_guard := none },
-          nodes, guards)
-      else
-        let i2 ← scan + 1#usize
-        ok (readback.ReadStep.Pending,
-          { self with append_guard := (some (term, i2)) }, nodes, guards)
-
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::append_row]:
-    Source: 'certificate/src/machine.rs', lines 447:4-472:5 -/
+    Source: 'certificate/src/machine.rs', lines 468:4-493:5 -/
 def machine.Reference.append_row
   (self : machine.Reference) (how : machine.ReadFor) (row : machine.Row) :
   Result (machine.Step × machine.Reference)
@@ -11610,7 +12083,7 @@ def machine.Reference.append_row
     machine.Reference.commit { self with rows := v } pair (some product)
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::read_step]:
-    Source: 'certificate/src/machine.rs', lines 474:4-483:5 -/
+    Source: 'certificate/src/machine.rs', lines 495:4-504:5 -/
 def machine.Reference.read_step
   (self : machine.Reference) (reader : readback.Readback)
   (how : machine.ReadFor) :
@@ -11634,7 +12107,7 @@ def machine.Reference.read_step
     ok (machine.Step.Malformed, { self with nodes := v, guards := v1 })
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::match_step]:
-    Source: 'certificate/src/machine.rs', lines 407:4-445:5 -/
+    Source: 'certificate/src/machine.rs', lines 444:4-466:5 -/
 def machine.Reference.match_step
   (self : machine.Reference) (job : rwlog_term.direct.Unifier)
   (input : machine.MatchInput) :
@@ -11644,55 +12117,19 @@ def machine.Reference.match_step
   let (s1, job1) ← rwlog_term.direct.Unifier.step job s
   match s1 with
   | rwlog_term.direct.Status.Solved =>
-    match input.pair.operation with
-    | machine.Binary.Union => ok (machine.Step.Malformed, self)
-    | machine.Binary.Compose =>
-      let «end» ← machine.port input.second.right input.first.width
-      let v ← rwlog_term.direct.Unifier.into_bindings job1
-      let v1 ← machine.port input.first.left 0#usize
-      let i := alloc.vec.Vec.len self.guards
-      let r ←
-        readback.Readback.new (readback.Scope.Solved v) v1 «end»
-          {
-            first := input.first.first_guard,
-            «end» := input.first.end_guard,
-            offset := 0#usize
-          }
-          {
-            first := input.second.first_guard,
-            «end» := input.second.end_guard,
-            offset := input.first.width
-          } i
+    let v ← rwlog_term.direct.Unifier.into_bindings job1
+    let i := alloc.vec.Vec.len self.guards
+    let o ←
+      machine.fused_readback input.pair.operation input.first input.second v i
+    match o with
+    | none => ok (machine.Step.Malformed, self)
+    | some reader =>
       ok (machine.Step.Pending,
         {
           self
             with
             phase :=
-              (machine.Phase.Reading r (machine.ReadFor.Fuse input.pair))
-        })
-    | machine.Binary.Meet =>
-      let «end» ← machine.port input.first.right 0#usize
-      let v ← rwlog_term.direct.Unifier.into_bindings job1
-      let v1 ← machine.port input.first.left 0#usize
-      let i := alloc.vec.Vec.len self.guards
-      let r ←
-        readback.Readback.new (readback.Scope.Solved v) v1 «end»
-          {
-            first := input.first.first_guard,
-            «end» := input.first.end_guard,
-            offset := 0#usize
-          }
-          {
-            first := input.second.first_guard,
-            «end» := input.second.end_guard,
-            offset := input.first.width
-          } i
-      ok (machine.Step.Pending,
-        {
-          self
-            with
-            phase :=
-              (machine.Phase.Reading r (machine.ReadFor.Fuse input.pair))
+              (machine.Phase.Reading reader (machine.ReadFor.Fuse input.pair))
         })
   | rwlog_term.direct.Status.NoSolution =>
     machine.Reference.commit self input.pair none
@@ -11702,7 +12139,7 @@ def machine.Reference.match_step
   | rwlog_term.direct.Status.Malformed => ok (machine.Step.Malformed, self)
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::step]:
-    Source: 'certificate/src/machine.rs', lines 537:4-554:5
+    Source: 'certificate/src/machine.rs', lines 558:4-575:5
     Visibility: public -/
 def machine.Reference.step
   (self : machine.Reference) : Result (machine.Step × machine.Reference) := do
@@ -11842,7 +12279,7 @@ def gate.Query.answer
   else ok none
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::nodes]:
-    Source: 'certificate/src/machine.rs', lines 168:4-170:5
+    Source: 'certificate/src/machine.rs', lines 215:4-217:5
     Visibility: public -/
 def machine.Reference.impl.nodes
   (self : machine.Reference) : Result (Slice rwlog_term.view.Node) := do
@@ -11856,7 +12293,7 @@ def gate.Query.nodes
   machine.Reference.impl.nodes self.reference
 
 /-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::guards]:
-    Source: 'certificate/src/machine.rs', lines 171:4-173:5
+    Source: 'certificate/src/machine.rs', lines 218:4-220:5
     Visibility: public -/
 def machine.Reference.impl.guards
   (self : machine.Reference) : Result (Slice Std.Usize) := do
@@ -12054,7 +12491,7 @@ def publication.Ledger.record_family
   publication.Ledger.append self (publication.Slot.Family id) 1#u128
 
 /-- [rwlog_certificate::query::check_rows]: loop body 0:
-    Source: 'certificate/src/query.rs', lines 42:4-53:1 -/
+    Source: 'certificate/src/query.rs', lines 44:4-55:1 -/
 @[rust_loop_body]
 def query.check_rows_loop.body
   (i : machine.Input) (a : ground.Automaton) (snapshot : table.TableClaim)
@@ -12084,7 +12521,7 @@ def query.check_rows_loop.body
   else ok (done progress)
 
 /-- [rwlog_certificate::query::check_rows]: loop 0:
-    Source: 'certificate/src/query.rs', lines 42:4-53:1 -/
+    Source: 'certificate/src/query.rs', lines 44:4-55:1 -/
 @[rust_loop]
 def query.check_rows_loop
   (i : machine.Input) (a : ground.Automaton) (snapshot : table.TableClaim)
@@ -12097,7 +12534,7 @@ def query.check_rows_loop
     (progress, slots)
 
 /-- [rwlog_certificate::query::check_rows]:
-    Source: 'certificate/src/query.rs', lines 36:0-53:1 -/
+    Source: 'certificate/src/query.rs', lines 38:0-55:1 -/
 @[reducible]
 def query.check_rows
   (scope : ground.Scope) (snapshot : table.TableClaim)
@@ -12107,13 +12544,13 @@ def query.check_rows
   query.check_rows_loop scope.input scope.automaton snapshot progress slots
 
 /-- [rwlog_certificate::query::without_facts]:
-    Source: 'certificate/src/query.rs', lines 55:0-58:1 -/
+    Source: 'certificate/src/query.rs', lines 57:0-60:1 -/
 def query.without_facts
   (snapshot : table.TableClaim) : Result table.TableClaim := do
   ok { snapshot with facts := (alloc.vec.Vec.new table.Fact) }
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::new]:
-    Source: 'certificate/src/query.rs', lines 78:4-88:5
+    Source: 'certificate/src/query.rs', lines 80:4-90:5
     Visibility: public -/
 def query.Query.new (source : gate.AdmittedSource) : Result query.Query := do
   let l ← publication.Ledger.new
@@ -12129,14 +12566,14 @@ def query.Query.new (source : gate.AdmittedSource) : Result query.Query := do
     }
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::scope]:
-    Source: 'certificate/src/query.rs', lines 90:4-95:5
+    Source: 'certificate/src/query.rs', lines 92:4-97:5
     Visibility: public -/
 def query.Query.scope (self : query.Query) : Result ground.Scope := do
   let i ← gate.Query.input self.protected
   ok { input := i, automaton := self.automaton }
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::stage]:
-    Source: 'certificate/src/query.rs', lines 97:4-109:5 -/
+    Source: 'certificate/src/query.rs', lines 99:4-111:5 -/
 def query.Query.stage
   (self : query.Query) (work : Std.Usize) (proposal : Option query.Offer) :
   Result query.Query
@@ -12180,7 +12617,7 @@ def query.Query.stage
   else ok self
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::publish_partial]:
-    Source: 'certificate/src/query.rs', lines 142:4-174:5 -/
+    Source: 'certificate/src/query.rs', lines 152:4-182:5 -/
 def query.Query.publish_partial
   (self : query.Query) (snapshot : table.TableClaim) : Result query.Query := do
   let input ← gate.Query.input self.protected
@@ -12216,14 +12653,13 @@ def query.Query.publish_partial
           if b1
           then
             let tc ← query.without_facts snapshot
-            let v ←
-              alloc.vec.Vec.push self.partial ({ entries, table := (some tc) }
-                : family.FamilyClaim)
+            let fc ← family.FamilyClaim.new entries (some tc)
+            let v ← alloc.vec.Vec.push self.partial fc
             ok { self with «partial» := v, ledger := l }
           else ok { self with ledger := l }
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::check_offer]:
-    Source: 'certificate/src/query.rs', lines 111:4-140:5 -/
+    Source: 'certificate/src/query.rs', lines 113:4-150:5 -/
 def query.Query.check_offer
   (self : query.Query) (slots : Std.Usize) : Result query.Query := do
   if slots = 0#usize
@@ -12251,18 +12687,46 @@ def query.Query.check_offer
         | family.CheckState.Entries _ =>
           ok { self with admission := (some (query.Admission.Exact claim cs)) }
         | family.CheckState.Accepted =>
-          match claim.table with
-          | none => ok { self with family := (some claim), admission := o1 }
-          | some snapshot =>
-            let tc ← query.without_facts snapshot
-            ok
-              {
-                self
-                  with
-                  family := (some { claim with table := (some tc) }),
-                  admission := o1
-              }
+          let o2 ←
+            match claim.table with
+            | none => ok none
+            | some snapshot =>
+              do
+              let tc ← query.without_facts snapshot
+              ok (some tc)
+          let sc ← family_spans.SpanCompiler.new
+          ok
+            {
+              self
+                with
+                admission :=
+                  (some
+                    (query.Admission.Compile
+                    { claim with table := o2 }
+                    sc))
+            }
         | family.CheckState.Rejected => ok { self with admission := o1 }
+      | query.Admission.Compile claim compiler =>
+        let i ← gate.Query.input self.protected
+        let s := alloc.vec.Vec.deref claim.entries
+        let (b, compiler1) ←
+          family_spans.SpanCompiler.advance compiler i s slots
+        if b
+        then
+          ok
+            {
+              self
+                with
+                family := (some { claim with arena := (some compiler1.arena) }),
+                admission := o1
+            }
+        else
+          ok
+            {
+              self
+                with
+                admission := (some (query.Admission.Compile claim compiler1))
+            }
       | query.Admission.Partial snapshot progress =>
         let s ← query.Query.scope { self with admission := o1 }
         let cs ← query.check_rows s snapshot progress slots
@@ -12336,7 +12800,7 @@ def query.Query.check_offer
         | table.CheckState.Rejected => ok { self with admission := o1 }
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::service]:
-    Source: 'certificate/src/query.rs', lines 217:4-247:5 -/
+    Source: 'certificate/src/query.rs', lines 225:4-255:5 -/
 def query.Query.service
   (self : query.Query) (work : Std.Usize) (graph_available : Bool) :
   Result (gate.Advance × query.Query)
@@ -12401,7 +12865,7 @@ def query.Query.service
        }, self)
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::record_public]:
-    Source: 'certificate/src/query.rs', lines 205:4-215:5 -/
+    Source: 'certificate/src/query.rs', lines 213:4-223:5 -/
 def query.Query.record_public
   (self : query.Query) (active : Bool) (report : gate.Advance) :
   Result query.Query
@@ -12422,7 +12886,7 @@ def query.Query.record_public
   else ok self
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::advance]:
-    Source: 'certificate/src/query.rs', lines 176:4-203:5
+    Source: 'certificate/src/query.rs', lines 184:4-211:5
     Visibility: public -/
 def query.Query.advance
   (self : query.Query) (work : Std.Usize) (graph_available : Bool)
@@ -12488,7 +12952,7 @@ def query.Query.advance
        }, self4)
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::status]:
-    Source: 'certificate/src/query.rs', lines 249:4-255:5
+    Source: 'certificate/src/query.rs', lines 257:4-263:5
     Visibility: public -/
 def query.Query.status (self : query.Query) : Result gate.Status := do
   let b := core.option.Option.is_some self.exact
@@ -12497,13 +12961,13 @@ def query.Query.status (self : query.Query) : Result gate.Status := do
   else gate.Query.impl.status self.protected
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::published_len]:
-    Source: 'certificate/src/query.rs', lines 257:4-259:5
+    Source: 'certificate/src/query.rs', lines 265:4-267:5
     Visibility: public -/
 def query.Query.published_len (self : query.Query) : Result Std.U128 := do
   publication.Ledger.len self.ledger
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::read_answer]:
-    Source: 'certificate/src/query.rs', lines 261:4-270:5
+    Source: 'certificate/src/query.rs', lines 269:4-278:5
     Visibility: public -/
 def query.Query.read_answer
   (self : query.Query) (index : Std.U128) :
@@ -12522,7 +12986,7 @@ def query.Query.read_answer
     | publication.Slot.Family id => ok (some (query.ExactAnswer.Family id))
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::family_at]:
-    Source: 'certificate/src/query.rs', lines 272:4-288:5 -/
+    Source: 'certificate/src/query.rs', lines 280:4-296:5 -/
 def query.Query.family_at
   (self : query.Query) (id : family.FamilyId) :
   Result (Option (family.FamilyClaim × family.FamilyId))
@@ -12554,7 +13018,7 @@ def query.Query.family_at
                       ok (some (claim, i2))
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::family_node]:
-    Source: 'certificate/src/query.rs', lines 290:4-298:5
+    Source: 'certificate/src/query.rs', lines 298:4-306:5
     Visibility: public -/
 def query.Query.family_node
   (self : query.Query) (id : family.FamilyId) :
@@ -12574,7 +13038,7 @@ def query.Query.family_node
     | some entry => ok (some entry.node)
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::ground_pair]:
-    Source: 'certificate/src/query.rs', lines 300:4-305:5
+    Source: 'certificate/src/query.rs', lines 308:4-313:5
     Visibility: public -/
 def query.Query.ground_pair
   (self : query.Query) (id : family.FamilyId) (index : Std.Usize) :
@@ -12588,7 +13052,7 @@ def query.Query.ground_pair
     family.ground_pair claim «local» index
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::materialize]:
-    Source: 'certificate/src/query.rs', lines 307:4-318:5
+    Source: 'certificate/src/query.rs', lines 315:4-326:5
     Visibility: public -/
 def query.Query.materialize
   (self : query.Query) (id : family.FamilyId) (work : Std.Usize) :
@@ -12610,10 +13074,10 @@ def query.Query.materialize
       | none => ok none
       | some entry =>
         let i ← gate.Query.input self.protected
-        family_view.read i claim entry.node
+        family_view.read i claim «local» entry.node
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::contains]:
-    Source: 'certificate/src/query.rs', lines 320:4-331:5
+    Source: 'certificate/src/query.rs', lines 328:4-339:5
     Visibility: public -/
 def query.Query.contains
   (self : query.Query) (id : family.FamilyId)
@@ -12631,7 +13095,7 @@ def query.Query.contains
     family_membership.contains s claim nodes «local» i i1 fuel
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::cardinality]:
-    Source: 'certificate/src/query.rs', lines 333:4-338:5
+    Source: 'certificate/src/query.rs', lines 341:4-346:5
     Visibility: public -/
 def query.Query.cardinality
   (self : query.Query) (id : family.FamilyId) :
@@ -12645,7 +13109,7 @@ def query.Query.cardinality
     family_cardinality.FamilyCount.new claim «local»
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::source_node]:
-    Source: 'certificate/src/query.rs', lines 340:4-342:5
+    Source: 'certificate/src/query.rs', lines 348:4-350:5
     Visibility: public -/
 def query.Query.source_node
   (self : query.Query) (id : Std.Usize) :
@@ -12656,7 +13120,7 @@ def query.Query.source_node
   source_index.node_at s id
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::nodes]:
-    Source: 'certificate/src/query.rs', lines 344:4-346:5
+    Source: 'certificate/src/query.rs', lines 352:4-354:5
     Visibility: public -/
 def query.Query.nodes
   (self : query.Query) : Result (Slice rwlog_term.view.Node) := do

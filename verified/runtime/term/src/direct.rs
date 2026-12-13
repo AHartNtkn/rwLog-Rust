@@ -172,6 +172,11 @@ pub struct Unifier {
 }
 
 impl Unifier {
+    pub fn has_room(&self) -> bool {
+        self.state.pending.len().checked_add(2).is_some()
+            && self.state.occurs.len().checked_add(2).is_some()
+    }
+
     pub fn new(width: usize, equations: Vec<Equation>) -> Self {
         Self {
             width,

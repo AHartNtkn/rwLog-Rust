@@ -1,5 +1,6 @@
-//! Indexed term views and finite-term unification over an immutable arena.
+//! Indexed term views and finite-term unification over a shared arena.
 
+pub mod arena;
 pub mod direct;
 mod view;
 

@@ -144,10 +144,7 @@ impl Optimizer {
         if root.0 + 1 != self.entries.len() {
             return None;
         }
-        Some(FamilyClaim {
-            entries: std::mem::take(&mut self.entries),
-            table,
-        })
+        Some(FamilyClaim::new(std::mem::take(&mut self.entries), table))
     }
 
     fn tick(&mut self, scope: Scope<'_>) -> Option<Option<TableClaim>> {

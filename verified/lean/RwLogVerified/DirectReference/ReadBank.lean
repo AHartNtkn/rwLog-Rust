@@ -86,6 +86,110 @@ theorem solved_trace_ranked {nodes : Slice Node} {spell : Nat → Sym} (distinct
     cases impossible
   · exact ranked
 
+/-- The same unifier either allocates dense slots or keeps a ranked model of
+the original scoped equations. -/
+inductive MatchReadyAt (nodes : Slice Node) (names : Nat → Sym) (width : Usize)
+    (equations : List Equation) : direct.Unifier → Prop where
+  | boot {state} : BootAt equations width state → MatchReadyAt nodes names width equations state
+  | ready {state} : SolutionsAt nodes names width equations state →
+      (∃ θ rank, RankedMatch nodes names state.state θ rank) →
+      MatchReadyAt nodes names width equations state
+
+theorem checked_add_has_room (count extra : Usize) :
+    core.option.Option.is_some (Usize.checked_add count extra) = true ↔
+      count.val + extra.val ≤ Usize.max := by
+  have exactSum := Usize.checked_add_bv_spec count extra
+  cases added : Usize.checked_add count extra with
+  | none =>
+    rw [added] at exactSum
+    change false = true ↔ _
+    exact ⟨by simp, fun bounded => (Nat.not_le_of_gt exactSum bounded).elim⟩
+  | some sum =>
+    rw [added] at exactSum
+    change true = true ↔ _
+    exact ⟨fun _ => exactSum.1, fun _ => rfl⟩
+
+/-- A successful capacity probe bounds exactly the two stacks used by
+the next unifier step. -/
+theorem match_has_room {state : direct.Unifier} (enough : state.has_room = .ok true) :
+    Room state.state := by
+  have pending := checked_add_has_room state.state.pending.len 2#usize
+  have occurs := checked_add_has_room state.state.occurs.len 2#usize
+  simp only [direct.Unifier.has_room, lift, bind_ok] at enough
+  split at enough
+  · rename_i allocated
+    exact ⟨by simpa using pending.mp allocated,
+      by simpa using occurs.mp (Result.ok_injective enough)⟩
+  · cases Result.ok_injective enough
+
+private theorem ranked_unifier_step {nodes : Slice Node} {names : Nat → Sym}
+    {width : Usize} {equations : List Equation} {before after : direct.Unifier}
+    {status : direct.Status}
+    (distinct : Function.Injective names) (solutions : SolutionsAt nodes names width equations before)
+    (ranked : ∃ θ rank, RankedMatch nodes names before.state θ rank)
+    (room : Room before.state) (taken : before.step nodes = .ok (status, after)) :
+    DecisionAt nodes names width equations after status ∧
+      (status = .Pending → MatchReadyAt nodes names width equations after) ∧
+      (status = .Solved → after.state.bindings.val.length = width.val ∧
+        ∃ θ rank, RankedMatch nodes names after.state θ rank) := by
+  obtain ⟨widthAt, loaded, _, equivalent⟩ := solutions
+  have loadedEq : before.state.bindings.len = before.width :=
+    UScalar.eq_of_val_eq (loaded.trans (congrArg UScalar.val widthAt).symm)
+  have kernelCall := taken
+  simp only [direct.Unifier.step, loadedEq, lt_irrefl, ite_false] at kernelCall
+  obtain ⟨kernel, called, _⟩ := SourceCertificate.returnedBind kernelCall
+  have physical : before = (⟨width, before.state⟩ : direct.Unifier) := by
+    cases before
+    simp_all
+  have returned := unifier_step_of_kernel loaded called
+  rw [← physical] at returned
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective (taken.symm.trans returned))
+  obtain ⟨θ, rank, old⟩ := ranked
+  have checked := step_spec nodes names distinct before.state θ old.correct room.1 room.2
+  rw [called] at checked
+  have mathematical := (WP.spec_ok _).mp checked
+  have next : SolutionsAt nodes names width equations ⟨width, kernel⟩ :=
+    ⟨rfl, mathematical.width.trans loaded, mathematical.well,
+      fun σ => (equivalent σ).trans (mathematical.exactSolutions σ)⟩
+  have nextRank := ranked_native_match_step distinct old room ⟨called, mathematical⟩
+  refine ⟨decision_of_state nodes names width equations _ next, ?_, ?_⟩
+  · intro pending
+    rcases nextRank with stopped | ready
+    · simp [stopped, StatusOf] at pending
+    · exact .ready next ready
+  · intro solved
+    rcases nextRank with stopped | ready
+    · simp [stopped, StatusOf] at solved
+    · exact ⟨next.2.1, ready⟩
+
+/-- Retain the exact decision and the expansion rank across one extracted
+unifier step. Only a successful solve can hand the bank to readback. -/
+theorem match_ready_step {nodes : Slice Node} {names : Nat → Sym}
+    {width : Usize} {equations : List Equation} {before after : direct.Unifier}
+    {status : direct.Status}
+    (distinct : Function.Injective names) (typed : InitialEquations nodes names width equations)
+    (ready : MatchReadyAt nodes names width equations before)
+    (room : Room before.state) (taken : before.step nodes = .ok (status, after)) :
+    DecisionAt nodes names width equations after status ∧
+      (status = .Pending → MatchReadyAt nodes names width equations after) ∧
+      (status = .Solved → after.state.bindings.val.length = width.val ∧
+        ∃ θ rank, RankedMatch nodes names after.state θ rank) := by
+  cases ready with
+  | boot initial =>
+    by_cases short : before.state.bindings.val.length < width.val
+    · have allocated := allocate_spec nodes before equations width initial short
+      rw [taken, WP.spec_ok] at allocated
+      obtain ⟨rfl, started, _⟩ := allocated
+      exact ⟨trivial, fun _ => .boot started, by simp⟩
+    · have loaded := Nat.le_antisymm initial.2.1 (Nat.le_of_not_gt short)
+      have solutions := allocated_at nodes names width equations typed before initial loaded
+      obtain ⟨θ, well⟩ := solutions.2.2.1
+      have blank := initial.2.2.1
+      have fixed : θ = Term.var := model_unique well.model (Model.empty nodes names _ _ blank)
+      obtain ⟨rank, ranked⟩ := initial_rank (fixed ▸ well) blank
+      exact ranked_unifier_step distinct solutions ⟨Term.var, rank, ranked⟩ room taken
+  | ready solutions ranked => exact ranked_unifier_step distinct solutions ranked room taken
+
 end RwLogVerified.Runtime.Term
 
 namespace RwLogVerified.DirectReference

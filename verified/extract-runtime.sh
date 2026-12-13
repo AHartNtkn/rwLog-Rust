@@ -62,6 +62,7 @@ extract() {
 
 # Extract the shared source and term datatypes once with their consumers.
 extract certificate rwlog_certificate RwlogCertificate \
+  --include rwlog_term::arena \
   --include rwlog_term::view \
   --include rwlog_term::direct \
   --include rwlog_graph::source \

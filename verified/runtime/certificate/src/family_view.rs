@@ -1,17 +1,21 @@
 //! Borrowed materialization of checked family descriptors.
 
-use crate::family::{FamilyClaim, FamilyNode};
+use crate::family::{FamilyClaim, FamilyId, FamilyNode};
+use crate::family_spans::SpanArena;
 use crate::machine::Input;
 use crate::source::Instruction;
 use crate::table::{self, Pair, Row};
+use rwlog_term::Node;
 
-/// A symbolic span expressed in checked source DAG handles.
+/// A symbolic span expressed in handles into a borrowed term arena.
 /// The same variable slot in either endpoint or a guard denotes the same variable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SymbolicSpan<'a> {
     pub left: usize,
     pub right: usize,
     pub guards: &'a [usize],
+    /// Generated descriptors. If absent, terms resolve through the source node view.
+    pub nodes: Option<&'a [Node]>,
 }
 
 /// A finite table in its checked order.
@@ -48,6 +52,7 @@ pub enum FamilyView<'a> {
 pub(crate) fn read<'a>(
     input: &'a Input,
     claim: &'a FamilyClaim,
+    id: FamilyId,
     node: FamilyNode,
 ) -> Option<FamilyView<'a>> {
     let view = match node {
@@ -67,6 +72,7 @@ pub(crate) fn read<'a>(
                 left,
                 right,
                 guards,
+                nodes: None,
             })
         }
         FamilyNode::Table(demand) => {
@@ -78,7 +84,30 @@ pub(crate) fn read<'a>(
             };
             FamilyView::Table(GroundRows { rows })
         }
-        other => FamilyView::Circuit(other),
+        FamilyNode::Pair { .. } => FamilyView::Circuit(node),
+        other => {
+            if let Some(arena) = &claim.arena {
+                if let Some(view) = read_arena(arena, id) {
+                    return Some(view);
+                }
+            }
+            FamilyView::Circuit(other)
+        }
     };
     Some(view)
+}
+
+fn read_arena(arena: &SpanArena, id: FamilyId) -> Option<FamilyView<'_>> {
+    let Some(row) = arena.row(id) else {
+        return None;
+    };
+    let Some(guards) = arena.guards.get(row.first_guard..row.end_guard) else {
+        return None;
+    };
+    Some(FamilyView::Span(SymbolicSpan {
+        left: row.left,
+        right: row.right,
+        guards,
+        nodes: Some(&arena.nodes),
+    }))
 }

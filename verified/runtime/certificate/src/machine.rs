@@ -74,7 +74,7 @@ struct Visit {
 }
 
 #[derive(Clone, Copy)]
-enum Binary {
+pub(super) enum Binary {
     Union,
     Compose,
     Meet,
@@ -136,6 +136,53 @@ pub struct Reference {
 
 fn port(term: usize, offset: usize) -> View {
     View { term, offset }
+}
+
+pub(super) fn begin_fusion(operation: Binary, first: Row, second: Row) -> Option<Unifier> {
+    let offset = first.width;
+    let Some(width) = offset.checked_add(second.width) else {
+        return None;
+    };
+    let mut equations = Vec::new();
+    match operation {
+        Binary::Compose => equations.push((port(first.right, 0), port(second.left, offset))),
+        Binary::Meet => {
+            equations.push((port(first.left, 0), port(second.left, offset)));
+            equations.push((port(first.right, 0), port(second.right, offset)));
+        }
+        Binary::Union => return None,
+    }
+    Some(Unifier::new(width, equations))
+}
+
+pub(super) fn fused_readback(
+    operation: Binary,
+    first: Row,
+    second: Row,
+    bindings: Vec<Option<View>>,
+    output_guard_offset: usize,
+) -> Option<Readback> {
+    let end = match operation {
+        Binary::Compose => port(second.right, first.width),
+        Binary::Meet => port(first.right, 0),
+        Binary::Union => return None,
+    };
+    Some(Readback::new(
+        Scope::Solved(bindings),
+        port(first.left, 0),
+        end,
+        GuardRange {
+            first: first.first_guard,
+            end: first.end_guard,
+            offset: 0,
+        },
+        GuardRange {
+            first: second.first_guard,
+            end: second.end_guard,
+            offset: first.width,
+        },
+        output_guard_offset,
+    ))
 }
 
 impl Reference {
@@ -380,21 +427,11 @@ impl Reference {
         let (Some(first), Some(second)) = (self.row(a), self.row(b)) else {
             return Step::Malformed;
         };
-        let offset = first.width;
-        let Some(width) = offset.checked_add(second.width) else {
+        let Some(job) = begin_fusion(pair.operation, first, second) else {
             return Step::Malformed;
         };
-        let mut equations = Vec::new();
-        match pair.operation {
-            Binary::Compose => equations.push((port(first.right, 0), port(second.left, offset))),
-            Binary::Meet => {
-                equations.push((port(first.left, 0), port(second.left, offset)));
-                equations.push((port(first.right, 0), port(second.right, offset)));
-            }
-            Binary::Union => return Step::Malformed,
-        }
         self.phase = Phase::Matching(
-            Unifier::new(width, equations),
+            job,
             MatchInput {
                 first,
                 second,
@@ -413,32 +450,16 @@ impl Reference {
             Status::NoSolution => self.commit(input.pair, None),
             Status::Malformed => Step::Malformed,
             Status::Solved => {
-                let first = input.first;
-                let second = input.second;
-                let end = match input.pair.operation {
-                    Binary::Compose => port(second.right, first.width),
-                    Binary::Meet => port(first.right, 0),
-                    Binary::Union => return Step::Malformed,
+                let Some(reader) = fused_readback(
+                    input.pair.operation,
+                    input.first,
+                    input.second,
+                    job.into_bindings(),
+                    self.guards.len(),
+                ) else {
+                    return Step::Malformed;
                 };
-                self.phase = Phase::Reading(
-                    Readback::new(
-                        Scope::Solved(job.into_bindings()),
-                        port(first.left, 0),
-                        end,
-                        GuardRange {
-                            first: first.first_guard,
-                            end: first.end_guard,
-                            offset: 0,
-                        },
-                        GuardRange {
-                            first: second.first_guard,
-                            end: second.end_guard,
-                            offset: first.width,
-                        },
-                        self.guards.len(),
-                    ),
-                    ReadFor::Fuse(input.pair),
-                );
+                self.phase = Phase::Reading(reader, ReadFor::Fuse(input.pair));
                 Step::Pending
             }
         }

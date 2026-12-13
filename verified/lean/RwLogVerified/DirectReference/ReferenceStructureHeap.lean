@@ -220,16 +220,9 @@ theorem match_heap_same {before after : machine.Reference} {event : machine.Step
     exact commit_heap_same processed
   | Pending | Malformed => cases Result.ok_injective processed; exact ⟨rfl, rfl, rfl, rfl⟩
   | Solved =>
-    cases operation : input.pair.operation
-    all_goals simp only [operation] at processed
-    case Union => cases Result.ok_injective processed; exact ⟨rfl, rfl, rfl, rfl⟩
-    all_goals
-      obtain ⟨_, _, next⟩ := SourceCertificate.returnedBind processed
-      obtain ⟨_, _, saved⟩ := SourceCertificate.returnedBind next
-      obtain ⟨_, _, left⟩ := SourceCertificate.returnedBind saved
-      obtain ⟨_, _, final⟩ := SourceCertificate.returnedBind left
-      cases Result.ok_injective final
-      exact ⟨rfl, rfl, rfl, rfl⟩
+    obtain ⟨_, _, bound⟩ := SourceCertificate.returnedBind processed
+    obtain ⟨reader, _, final⟩ := SourceCertificate.returnedBind bound
+    cases reader <;> cases Result.ok_injective final <;> exact ⟨rfl, rfl, rfl, rfl⟩
 
 theorem emit_heap_same {before after : machine.Reference} {event : machine.Step} {products : machine.Range} {closed : Bool}
     (executed : before.emit products closed = .ok (event, after)) : ReferenceHeapSame before after := by

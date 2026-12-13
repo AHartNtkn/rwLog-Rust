@@ -9,6 +9,7 @@ import RwLogVerified.FamilyCount
 import RwLogVerified.FamilyMembership
 import RwLogVerified.FamilyRankRead
 import RwLogVerified.FamilyViews
+import RwLogVerified.FamilySpans
 import RwLogVerified.RecurrenceMembership
 import RwLogVerified.DirectReference.CrossRun
 import RwLogVerified.DirectReference.CrossWork
@@ -230,3 +231,6 @@ import RwLogVerified.SourceCertificate
 
 /-- info: 'RwLogVerified.DirectReference.reference_coverage_through' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.reference_coverage_through
+
+/-- info: 'RwLogVerified.FamilySpans.checked_compiled_span' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilySpans.checked_compiled_span
