@@ -193,6 +193,28 @@ theorem row_at {snapshot : table.TableClaim} {demand index : Usize}
 def RowProof (facts : List table.Fact) (demand : table.DemandKey) (row : table.Row) : Prop :=
   ∃ fact, facts[row.fact.val]? = some fact ∧ fact.demand = demand ∧ fact.pair = row.pair
 
+def sequenceStart (demand : table.DemandKey) (instruction : Usize) (reverse : Bool) : table.DemandKey :=
+  if reverse then ⟨instruction, none, demand.right⟩ else ⟨instruction, demand.left, none⟩
+
+def sequenceFollow (demand : table.DemandKey) (instruction : Usize) (first : Pair)
+    (reverse : Bool) : table.DemandKey :=
+  if reverse then ⟨instruction, demand.left, some first.1⟩ else ⟨instruction, some first.2, demand.right⟩
+
+def sequencePair (first second : Pair) (reverse : Bool) : Pair :=
+  if reverse then (second.1, first.2) else (first.1, second.2)
+
+theorem sequence_start_eval (demand : table.DemandKey) (instruction : Usize) (reverse : Bool) :
+    table.DemandKey.sequence_start demand instruction reverse = .ok (sequenceStart demand instruction reverse) := by
+  cases reverse <;> rfl
+
+theorem sequence_follow_eval (demand : table.DemandKey) (instruction : Usize) (first : Pair) (reverse : Bool) :
+    table.DemandKey.sequence_follow demand instruction first reverse = .ok (sequenceFollow demand instruction first reverse) := by
+  cases reverse <;> rfl
+
+theorem sequence_pair_eval (first second : Pair) (reverse : Bool) :
+    table.sequence_pair first second reverse = .ok (sequencePair first second reverse) := by
+  cases reverse <;> rfl
+
 def Coverage (scope : ground.Scope) (snapshot : table.TableClaim)
     (demand : table.DemandKey) (output : Slice table.Row) : source.Instruction → Prop
   | .Zero => True
@@ -211,9 +233,11 @@ def Coverage (scope : ground.Scope) (snapshot : table.TableClaim)
   | .And left right => ∃ a b, selected snapshot ⟨left, demand.left, demand.right⟩ = some a ∧
       selected snapshot ⟨right, demand.left, demand.right⟩ = some b ∧
       ∀ pair, Has a.val pair → Has b.val pair → Has output.val pair
-  | .Seq left right => ∃ a, selected snapshot ⟨left, demand.left, none⟩ = some a ∧
-      ∀ x, Has a.val x → ∃ b, selected snapshot ⟨right, some x.2, demand.right⟩ = some b ∧
-        ∀ y, Has b.val y → Has output.val (x.1, y.2)
+  | .Seq left right => ∃ (reverse : Bool) (a : Slice table.Row),
+      selected snapshot (sequenceStart demand (if reverse then right else left) reverse) = some a ∧
+      ∀ x, Has a.val x → ∃ b,
+        selected snapshot (sequenceFollow demand (if reverse then left else right) x reverse) = some b ∧
+        ∀ y, Has b.val y → Has output.val (sequencePair x y reverse)
 
 structure DerivationsAt (scope : ground.Scope) (snapshot : table.TableClaim) : Prop where
   facts : ∀ i fact, snapshot.facts.val[i.val]? = some fact →

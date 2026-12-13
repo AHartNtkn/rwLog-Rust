@@ -3,7 +3,8 @@
 use rwlog_certificate::ground::{Scope, Seed};
 use rwlog_certificate::source::Instruction;
 use rwlog_certificate::table::{
-    restricted_seed, DemandKey, DemandRows, Fact, Pair, Reason, Row, TableClaim,
+    restricted_seed, sequence_pair, sequence_reverse, DemandKey, DemandRows, Fact, Pair, Reason,
+    Row, TableClaim,
 };
 use std::collections::{btree_map::Entry, BTreeMap, VecDeque};
 use std::ops::Bound::{Excluded, Unbounded};
@@ -33,11 +34,13 @@ enum Route {
         opposite: DemandKey,
         from_right: bool,
     },
-    SequenceLeft {
-        right: usize,
+    SequenceOuter {
+        inner: usize,
+        reverse: bool,
     },
-    SequenceRight {
-        left_fact: usize,
+    SequenceInner {
+        outer_fact: usize,
+        reverse: bool,
     },
 }
 
@@ -319,12 +322,18 @@ impl Saturation {
                 );
             }
             Instruction::Seq { left, right } => {
+                let reverse = sequence_reverse(scope, key, left, right);
+                let (outer, inner) = if reverse {
+                    (right, left)
+                } else {
+                    (left, right)
+                };
                 self.subscribe(
                     request,
-                    key.sequence_left(left),
+                    key.sequence_start(outer, reverse),
                     Consumer {
                         demand: key,
-                        route: Route::SequenceLeft { right },
+                        route: Route::SequenceOuter { inner, reverse },
                     },
                 );
             }
@@ -393,21 +402,32 @@ impl Saturation {
                 }
                 Some(())
             }
-            Route::SequenceLeft { right } => {
-                let source = demand.sequence_right(right, fact.pair.1);
+            Route::SequenceOuter { inner, reverse } => {
+                let source = demand.sequence_follow(inner, fact.pair, reverse);
                 self.subscribe(
                     request,
                     source,
                     Consumer {
                         demand,
-                        route: Route::SequenceRight { left_fact: id },
+                        route: Route::SequenceInner {
+                            outer_fact: id,
+                            reverse,
+                        },
                     },
                 );
                 Some(())
             }
-            Route::SequenceRight { left_fact } => {
-                let pair = (self.facts.get(left_fact)?.pair.0, fact.pair.1);
-                self.insert(request, demand, pair, Reason::Both(left_fact, id))
+            Route::SequenceInner {
+                outer_fact,
+                reverse,
+            } => {
+                let pair = sequence_pair(self.facts.get(outer_fact)?.pair, fact.pair, reverse);
+                let (left, right) = if reverse {
+                    (id, outer_fact)
+                } else {
+                    (outer_fact, id)
+                };
+                self.insert(request, demand, pair, Reason::Both(left, right))
             }
         }
     }

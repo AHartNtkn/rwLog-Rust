@@ -181,21 +181,29 @@ fn restricted_sequence_skips_an_infinite_unrelated_branch() {
         defs: vec![("chain".into(), chain), ("p".into(), p)],
         sorts: vec![],
     };
-    let root = Expr::Seq(Box::new(pair("a")), Box::new(call("p")));
-    let mut query = start(source, root, Default::default()).expect("source should be well formed");
-    let finished = (0..2_000)
-        .map(|_| query.advance(1))
-        .find(|report| report.status != EngineStatus::Pending)
-        .expect("the native producer should finish the restricted sequence");
-    assert_eq!(finished.status, EngineStatus::Complete);
-    let answers = query.answers();
-    let family = (0..answers.len())
-        .find_map(|index| match answers.get(index) {
-            Some(Answer::Family(id)) => Some(id),
-            _ => None,
-        })
-        .expect("the optimizer should publish its certified restricted table");
-    assert!(matches!(answers.node(family), Some(FamilyNode::Table(_))));
+    let roots = [
+        Expr::Seq(Box::new(pair("a")), Box::new(call("p"))),
+        Expr::Seq(
+            Box::new(Expr::Conv(Box::new(call("p")))),
+            Box::new(pair("a")),
+        ),
+    ];
+    for root in roots {
+        let mut query =
+            start(source.clone(), root, Default::default()).expect("well-formed source");
+        let finished = (0..2_000)
+            .map(|_| query.advance(1))
+            .find(|report| report.status != EngineStatus::Pending)
+            .expect("the native producer should finish the restricted sequence");
+        assert_eq!(finished.status, EngineStatus::Complete);
+        let answers = query.answers();
+        assert!(finished.emitted.into_iter().any(|index| {
+            let Some(Answer::Family(id)) = answers.get(index) else {
+                return false;
+            };
+            matches!(answers.node(id), Some(FamilyNode::Table(_)))
+        }));
+    }
 }
 
 #[test]

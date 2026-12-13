@@ -550,7 +550,7 @@ structure family.ClaimEntry where
   empty : Bool
 
 /-- [rwlog_certificate::table::Row]
-    Source: 'certificate/src/table.rs', lines 77:0-80:1
+    Source: 'certificate/src/table.rs', lines 115:0-118:1
     Visibility: public -/
 structure table.Row where
   pair : (Std.Usize × Std.Usize)
@@ -565,14 +565,14 @@ structure table.DemandKey where
   right : Option Std.Usize
 
 /-- [rwlog_certificate::table::DemandRows]
-    Source: 'certificate/src/table.rs', lines 82:0-85:1
+    Source: 'certificate/src/table.rs', lines 120:0-123:1
     Visibility: public -/
 structure table.DemandRows where
   demand : table.DemandKey
   rows : alloc.vec.Vec table.Row
 
 /-- [rwlog_certificate::table::Reason]
-    Source: 'certificate/src/table.rs', lines 63:0-67:1
+    Source: 'certificate/src/table.rs', lines 101:0-105:1
     Visibility: public -/
 @[discriminant isize]
 inductive table.Reason where
@@ -581,7 +581,7 @@ inductive table.Reason where
 | Both : Std.Usize → Std.Usize → table.Reason
 
 /-- [rwlog_certificate::table::Fact]
-    Source: 'certificate/src/table.rs', lines 70:0-74:1
+    Source: 'certificate/src/table.rs', lines 108:0-112:1
     Visibility: public -/
 structure table.Fact where
   demand : table.DemandKey
@@ -589,7 +589,7 @@ structure table.Fact where
   reason : table.Reason
 
 /-- [rwlog_certificate::table::TableClaim]
-    Source: 'certificate/src/table.rs', lines 87:0-91:1
+    Source: 'certificate/src/table.rs', lines 125:0-129:1
     Visibility: public -/
 structure table.TableClaim where
   facts : alloc.vec.Vec table.Fact
@@ -664,7 +664,7 @@ inductive ground.Seed where
 | Pair : Std.Usize → Std.Usize → ground.Seed
 
 /-- [rwlog_certificate::table::CheckState]
-    Source: 'certificate/src/table.rs', lines 94:0-122:1 -/
+    Source: 'certificate/src/table.rs', lines 132:0-161:1 -/
 @[discriminant isize]
 inductive table.CheckState where
 | Initial : table.CheckState
@@ -689,6 +689,7 @@ inductive table.CheckState where
   Std.Usize →
   Std.Usize →
   Std.Usize →
+  Bool →
   Std.Usize →
   Option (Std.Usize × Std.Usize) →
   table.CheckState

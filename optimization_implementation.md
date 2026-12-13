@@ -53,8 +53,8 @@ remaining backend capabilities are tracked below.
   preview.
 - [x] Store and export only reached finite-table demands. Validate their
   order and resolve closure dependencies by binary search in the checker.
-- [x] Carry ground endpoint restrictions on table demands. Open a sequence's
-  right operand only for middle keys observed on its left.
+- [x] Carry ground endpoint restrictions on table demands. Start a sequence
+  from either side and open the other operand for observed middle keys.
 - [x] Share one public advance budget across the native optimizer and the
   protected reference, with a retained reservation across calls.
 - [x] Check family emptiness summaries during circuit validation so
@@ -195,8 +195,9 @@ keys, the native table scheduler processes new facts against consumer indexes
 and shares rows across demanded components. Both native tables and certificate
 entries scale with the number of reached demands. The native producer exports
 entries ordered by instruction and both endpoint restrictions. The gate
-checks that order and requires each sequence's right demand only when its
-left table contains the corresponding middle key. A public-path
+checks that order and the closure of each observed middle-key demand.
+The scheduler can start a sequence from the right when that endpoint is
+bound or a finite seed is available there. A public-path
 Rust regression checks that padding the program with 1,024 unused definitions
 leaves the optimizer's charged graph work unchanged. The gate allocates slots
 from one budget and retains the next reserved turn across calls. The native

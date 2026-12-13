@@ -236,16 +236,16 @@ private theorem fact_ground {scope : ground.Scope} {snapshot : table.TableClaim}
                   · simp at rightOk
                 · simp at rightOk
               · simp at rightOk
-            | Seq _ rightPc =>
-              rcases first with ⟨_, ⟨a, middle⟩, _⟩
+            | Seq leftPc rightPc =>
+              rcases first with ⟨firstKey, ⟨a, middle⟩, _⟩
               rcases second with ⟨secondKey, ⟨other, c⟩, _⟩
-              simp only [table.DemandKey.sequence_left, table.DemandKey.sequence_right, bind_ok,
-                key_equal_eval, decide_eq_true_eq] at rightOk
+              change (if firstKey.instruction = leftPc then
+                if secondKey.instruction = rightPc then
+                  if middle = other then table.equal (a, c) fact.pair else ok false
+                else ok false
+              else ok false) = ok true at rightOk
               split at rightOk
-              · change (if secondKey = ⟨rightPc, some middle, fact.demand.right⟩ then
-                    if middle = other then table.equal (a, c) fact.pair else ok false
-                  else ok false) = ok true at rightOk
-                split at rightOk
+              · split at rightOk
                 · by_cases middleAt : middle = other
                   · have pair : (a, c) = fact.pair := by simpa [middleAt, equal_eval] using rightOk
                     rw [← pair]
@@ -389,21 +389,15 @@ private theorem fact_sound {raw : RawProgram} {query : RawExpr} {tape : source.S
                 · simp at rightOk
               · simp at rightOk
             · simp at rightOk
-          | @seq _ leftPc rightPc _ _ record _ _ left right =>
+          | @seq _ _ _ _ _ record _ _ left right =>
             have shape := Option.some.inj (atInstruction.symm.trans record)
-            rcases first with ⟨firstKey, ⟨a, middle⟩, _⟩
-            rcases second with ⟨secondKey, ⟨same, c⟩, _⟩
-            simp only [shape, table.DemandKey.sequence_left, table.DemandKey.sequence_right, bind_ok,
-              key_equal_eval, decide_eq_true_eq] at rightOk
+            rcases first with ⟨_, ⟨a, middle⟩, _⟩
+            rcases second with ⟨_, ⟨same, c⟩, _⟩
+            simp only [shape] at rightOk
             split at rightOk
-            · rename_i firstAt
-              change (if secondKey = ⟨rightPc, some middle, fact.demand.right⟩ then
-                    if middle = same then table.equal (a, c) fact.pair else ok false
-                  else ok false) = ok true at rightOk
+            · rename_i atLeft
               split at rightOk
-              · rename_i secondAt
-                have atLeft : firstKey.instruction = leftPc := congrArg table.DemandKey.instruction firstAt
-                have atRight : secondKey.instruction = rightPc := congrArg table.DemandKey.instruction secondAt
+              · rename_i atRight
                 have l := fromEarlier checkedLeft (atLeft.symm ▸ left)
                 have r := fromEarlier checkedRight (atRight.symm ▸ right)
                 by_cases middleAt : middle = same
@@ -517,20 +511,36 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
     exact intersected groundAt.key_injective covered
       ⟨left rfl aAt ⟨member.1, matched⟩, right rfl bAt ⟨member.2, matched⟩⟩
   | seq instruction _ _ _ _ left right =>
-    obtain ⟨a, aAt, covered⟩ :=
+    obtain ⟨reverse, a, aAt, covered⟩ :=
       verified.closure _ _ _ selectedHere (address.symm ▸ (groundAt.expressions ▸ instruction))
     rintro point ⟨⟨middle, first, second⟩, matched⟩
-    obtain ⟨p, found, pAt⟩ := left rfl aAt ⟨first, matched.1, by simp⟩
-    obtain ⟨b, bAt, joined⟩ := covered p found
-    have atMiddle : key p.2.val = middle := congrArg Prod.snd pAt
-    have matchedMiddle (expected : Usize) (bound : some p.2 = some expected) :
-        middle = key expected.val := by
-      obtain rfl : p.2 = expected := Option.some.inj bound
-      exact atMiddle.symm
-    obtain ⟨q, retained, qAt⟩ := right rfl bAt ⟨second, matchedMiddle, matched.2⟩
-    have firstAt := congrArg (fun p : GTerm × GTerm => p.1) pAt
-    have secondAt := congrArg (fun p : GTerm × GTerm => p.2) qAt
-    exact ⟨(p.1, q.2), joined q retained, Prod.ext firstAt secondAt⟩
+    cases reverse with
+    | false =>
+      simp [TableScan.sequenceStart] at aAt
+      obtain ⟨p, found, pAt⟩ := left rfl aAt ⟨first, matched.1, by simp⟩
+      obtain ⟨b, bAt, joined⟩ := covered p found
+      simp [TableScan.sequenceFollow] at bAt
+      have matchedMiddle (expected : Usize) (bound : some p.2 = some expected) :
+          middle = key expected.val := by
+        obtain rfl : p.2 = expected := Option.some.inj bound
+        exact (congrArg Prod.snd pAt).symm
+      obtain ⟨q, retained, qAt⟩ := right rfl bAt ⟨second, matchedMiddle, matched.2⟩
+      have firstAt := congrArg Prod.fst pAt
+      have secondAt := congrArg Prod.snd qAt
+      exact ⟨(p.1, q.2), joined q retained, Prod.ext firstAt secondAt⟩
+    | true =>
+      simp [TableScan.sequenceStart] at aAt
+      obtain ⟨p, found, pAt⟩ := right rfl aAt ⟨second, by simp, matched.2⟩
+      obtain ⟨b, bAt, joined⟩ := covered p found
+      simp [TableScan.sequenceFollow] at bAt
+      have matchedMiddle (expected : Usize) (bound : some p.1 = some expected) :
+          middle = key expected.val := by
+        obtain rfl : p.1 = expected := Option.some.inj bound
+        exact (congrArg Prod.fst pAt).symm
+      obtain ⟨q, retained, qAt⟩ := left rfl bAt ⟨first, matched.1, matchedMiddle⟩
+      have firstAt := congrArg Prod.fst qAt
+      have secondAt := congrArg Prod.snd pAt
+      exact ⟨(q.1, p.2), joined q retained, Prod.ext firstAt secondAt⟩
   | conv instruction _ _ body =>
     obtain ⟨rows, found, covered⟩ :=
       verified.closure _ _ _ selectedHere (address.symm ▸ (groundAt.expressions ▸ instruction))
