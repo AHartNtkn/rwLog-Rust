@@ -5861,7 +5861,7 @@ def family.ground_pair
     | family.FamilyNode.Join _ _ _ => ok none
 
 /-- [rwlog_certificate::family_cardinality::{rwlog_certificate::family_cardinality::Cardinality}::is_empty]:
-    Source: 'certificate/src/family_cardinality.rs', lines 15:4-21:5
+    Source: 'certificate/src/family_cardinality.rs', lines 16:4-22:5
     Visibility: public -/
 def family_cardinality.Cardinality.is_empty
   (self : family_cardinality.Cardinality) : Result (Option Bool) := do
@@ -5871,7 +5871,7 @@ def family_cardinality.Cardinality.is_empty
   | family_cardinality.Cardinality.Unknown => ok none
 
 /-- [rwlog_certificate::family_cardinality::different]:
-    Source: 'certificate/src/family_cardinality.rs', lines 24:0-29:1 -/
+    Source: 'certificate/src/family_cardinality.rs', lines 25:0-30:1 -/
 def family_cardinality.different
   (left : Option Std.Usize) (right : Option Std.Usize) : Result Bool := do
   match left with
@@ -5881,7 +5881,7 @@ def family_cardinality.different
               | some b => ok (a != b)
 
 /-- [rwlog_certificate::family_cardinality::fixed]:
-    Source: 'certificate/src/family_cardinality.rs', lines 31:0-36:1 -/
+    Source: 'certificate/src/family_cardinality.rs', lines 32:0-37:1 -/
 def family_cardinality.fixed
   (column : Option Std.Usize) (key : Std.Usize) : Result Bool := do
   match column with
@@ -5889,7 +5889,7 @@ def family_cardinality.fixed
   | some value => ok (value = key)
 
 /-- [rwlog_certificate::family_cardinality::union]:
-    Source: 'certificate/src/family_cardinality.rs', lines 38:0-49:1 -/
+    Source: 'certificate/src/family_cardinality.rs', lines 39:0-50:1 -/
 def family_cardinality.union
   (left : family_cardinality.Cardinality)
   (right : family_cardinality.Cardinality) (disjoint : Bool) :
@@ -5932,7 +5932,7 @@ def family_cardinality.union
       ok family_cardinality.Cardinality.Unknown
 
 /-- [rwlog_certificate::family_cardinality::product]:
-    Source: 'certificate/src/family_cardinality.rs', lines 51:0-62:1 -/
+    Source: 'certificate/src/family_cardinality.rs', lines 52:0-63:1 -/
 def family_cardinality.product
   (left : family_cardinality.Cardinality)
   (right : family_cardinality.Cardinality) :
@@ -5978,7 +5978,7 @@ def family_cardinality.product
       ok family_cardinality.Cardinality.Unknown
 
 /-- [rwlog_certificate::family_cardinality::disjoint]:
-    Source: 'certificate/src/family_cardinality.rs', lines 64:0-66:1 -/
+    Source: 'certificate/src/family_cardinality.rs', lines 65:0-67:1 -/
 def family_cardinality.disjoint
   (left : family.ClaimEntry) (right : family.ClaimEntry) : Result Bool := do
   let b ← family_cardinality.different left.keys.left right.keys.left
@@ -5987,7 +5987,7 @@ def family_cardinality.disjoint
   else family_cardinality.different left.keys.right right.keys.right
 
 /-- [rwlog_certificate::family_cardinality::operand]:
-    Source: 'certificate/src/family_cardinality.rs', lines 68:0-80:1 -/
+    Source: 'certificate/src/family_cardinality.rs', lines 69:0-81:1 -/
 def family_cardinality.operand
   (claim : family.FamilyClaim) (sizes : Slice family_cardinality.Cardinality)
   (child : family.FamilyId) :
@@ -6008,7 +6008,7 @@ def family_cardinality.operand
     | some size => ok (some (entry, size))
 
 /-- [rwlog_certificate::family_cardinality::size_at]:
-    Source: 'certificate/src/family_cardinality.rs', lines 82:0-155:1 -/
+    Source: 'certificate/src/family_cardinality.rs', lines 83:0-156:1 -/
 def family_cardinality.size_at
   (claim : family.FamilyClaim) (sizes : Slice family_cardinality.Cardinality)
   (node : family.FamilyNode) :
@@ -6155,7 +6155,7 @@ def family_cardinality.size_at
                 else ok family_cardinality.Cardinality.Unknown
 
 /-- [rwlog_certificate::family_cardinality::{rwlog_certificate::family_cardinality::FamilyCount<'a>}::new]:
-    Source: 'certificate/src/family_cardinality.rs', lines 165:4-174:5 -/
+    Source: 'certificate/src/family_cardinality.rs', lines 166:4-175:5 -/
 def family_cardinality.FamilyCount.new
   (claim : family.FamilyClaim) (root : family.FamilyId) :
   Result (Option family_cardinality.FamilyCount)
@@ -6171,8 +6171,210 @@ def family_cardinality.FamilyCount.new
         sizes := (alloc.vec.Vec.new family_cardinality.Cardinality)
       })
 
+/-- [rwlog_certificate::family_rank::finite_size]:
+    Source: 'certificate/src/family_rank.rs', lines 43:0-48:1 -/
+def family_rank.finite_size
+  (sizes : Slice family_cardinality.Cardinality) (id : family.FamilyId) :
+  Result (Option Std.U128)
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      family_cardinality.Cardinality) sizes id
+  match o with
+  | none => ok none
+  | some c =>
+    match c with
+    | family_cardinality.Cardinality.Finite size => ok (some size)
+    | family_cardinality.Cardinality.Infinite => ok none
+    | family_cardinality.Cardinality.Unknown => ok none
+
+/-- [rwlog_certificate::family_rank::{rwlog_certificate::family_rank::Axis}::select]:
+    Source: 'certificate/src/family_rank.rs', lines 29:4-34:5 -/
+def family_rank.Axis.select
+  (self : family_rank.Axis) (pair : (Std.Usize × Std.Usize)) :
+  Result Std.Usize
+  := do
+  match self with
+  | family_rank.Axis.Left => let (i, _) := pair
+                             ok i
+  | family_rank.Axis.Right => let (_, i) := pair
+                              ok i
+
+/-- [rwlog_certificate::family_rank::{rwlog_certificate::family_rank::Axis}::swap]:
+    Source: 'certificate/src/family_rank.rs', lines 22:4-27:5 -/
+def family_rank.Axis.swap
+  (self : family_rank.Axis) : Result family_rank.Axis := do
+  match self with
+  | family_rank.Axis.Left => ok family_rank.Axis.Right
+  | family_rank.Axis.Right => ok family_rank.Axis.Left
+
+/-- [rwlog_certificate::family_rank::coordinate]: loop body 0:
+    Source: 'certificate/src/family_rank.rs', lines 58:4-116:1 -/
+@[rust_loop_body]
+def family_rank.coordinate_loop.body
+  (claim : family.FamilyClaim) (sizes : Slice family_cardinality.Cardinality)
+  (id : family.FamilyId) (index : Std.U128) (axis : family_rank.Axis)
+  (work : Std.Usize) :
+  Result (ControlFlow (family.FamilyId × Std.U128 × family_rank.Axis ×
+    Std.Usize) (family_rank.Coordinate × Std.Usize))
+  := do
+  if work > 0#usize
+  then
+    let work1 ← work - 1#usize
+    let s := alloc.vec.Vec.deref claim.entries
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+        family.ClaimEntry) s id
+    match o with
+    | none => ok (done (family_rank.Coordinate.Unsupported, work1))
+    | some entry =>
+      match entry.node with
+      | family.FamilyNode.Empty =>
+        ok (done (family_rank.Coordinate.Unsupported, work1))
+      | family.FamilyNode.Pair _ _ =>
+        let i ← lift (UScalar.cast .U128 core.num.Usize.MAX)
+        if index > i
+        then ok (done (family_rank.Coordinate.Unsupported, work1))
+        else
+          let i1 ← lift (UScalar.cast .Usize index)
+          let o1 ← family.ground_pair claim id i1
+          match o1 with
+          | none => ok (done (family_rank.Coordinate.Unsupported, work1))
+          | some pair =>
+            let i2 ← family_rank.Axis.select axis pair
+            ok (done (family_rank.Coordinate.Term i2, work1))
+      | family.FamilyNode.Span _ =>
+        ok (done (family_rank.Coordinate.Unsupported, work1))
+      | family.FamilyNode.Recurrence _ _ =>
+        ok (done (family_rank.Coordinate.Unsupported, work1))
+      | family.FamilyNode.Table _ =>
+        let i ← lift (UScalar.cast .U128 core.num.Usize.MAX)
+        if index > i
+        then ok (done (family_rank.Coordinate.Unsupported, work1))
+        else
+          let i1 ← lift (UScalar.cast .Usize index)
+          let o1 ← family.ground_pair claim id i1
+          match o1 with
+          | none => ok (done (family_rank.Coordinate.Unsupported, work1))
+          | some pair =>
+            let i2 ← family_rank.Axis.select axis pair
+            ok (done (family_rank.Coordinate.Term i2, work1))
+      | family.FamilyNode.Union left right =>
+        if left = right
+        then ok (cont (left, index, axis, work1))
+        else
+          let o1 ← family_rank.finite_size sizes left
+          match o1 with
+          | none => ok (done (family_rank.Coordinate.Unsupported, work1))
+          | some left_size =>
+            if index < left_size
+            then ok (cont (left, index, axis, work1))
+            else
+              let index1 ← index - left_size
+              ok (cont (right, index1, axis, work1))
+      | family.FamilyNode.Meet left right =>
+        if left = right
+        then ok (cont (left, index, axis, work1))
+        else ok (done (family_rank.Coordinate.Unsupported, work1))
+      | family.FamilyNode.Converse child =>
+        let axis1 ← family_rank.Axis.swap axis
+        ok (cont (child, index, axis1, work1))
+      | family.FamilyNode.Alias child => ok (cont (child, index, axis, work1))
+      | family.FamilyNode.Join left right _ =>
+        let o1 ← family_rank.finite_size sizes right
+        match o1 with
+        | none => ok (done (family_rank.Coordinate.Unsupported, work1))
+        | some right_size =>
+          if right_size = 0#u128
+          then ok (done (family_rank.Coordinate.Unsupported, work1))
+          else
+            match axis with
+            | family_rank.Axis.Left =>
+              let index1 ← index / right_size
+              ok (cont (left, index1, family_rank.Axis.Left, work1))
+            | family_rank.Axis.Right =>
+              let index1 ← index % right_size
+              ok (cont (right, index1, family_rank.Axis.Right, work1))
+  else ok (done (family_rank.Coordinate.Pending, work))
+
+/-- [rwlog_certificate::family_rank::coordinate]: loop 0:
+    Source: 'certificate/src/family_rank.rs', lines 58:4-116:1 -/
+@[rust_loop]
+def family_rank.coordinate_loop
+  (claim : family.FamilyClaim) (sizes : Slice family_cardinality.Cardinality)
+  (id : family.FamilyId) (index : Std.U128) (axis : family_rank.Axis)
+  (work : Std.Usize) :
+  Result (family_rank.Coordinate × Std.Usize)
+  := do
+  loop
+    (fun (id1, index1, axis1, work1) => family_rank.coordinate_loop.body claim
+      sizes id1 index1 axis1 work1)
+    (id, index, axis, work)
+
+/-- [rwlog_certificate::family_rank::coordinate]:
+    Source: 'certificate/src/family_rank.rs', lines 50:0-116:1 -/
+@[reducible]
+def family_rank.coordinate
+  (claim : family.FamilyClaim) (sizes : Slice family_cardinality.Cardinality)
+  (id : family.FamilyId) (index : Std.U128) (axis : family_rank.Axis)
+  (work : Std.Usize) :
+  Result (family_rank.Coordinate × Std.Usize)
+  := do
+  family_rank.coordinate_loop claim sizes id index axis work
+
+/-- [rwlog_certificate::family_rank::pair_at]:
+    Source: 'certificate/src/family_rank.rs', lines 118:0-144:1 -/
+def family_rank.pair_at
+  (claim : family.FamilyClaim) (sizes : Slice family_cardinality.Cardinality)
+  (root : family.FamilyId) (index : Std.U128) (work : Std.Usize) :
+  Result family_rank.RankRead
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      family_cardinality.Cardinality) sizes root
+  match o with
+  | none => ok family_rank.RankRead.Pending
+  | some c =>
+    match c with
+    | family_cardinality.Cardinality.Finite size =>
+      if index >= size
+      then ok family_rank.RankRead.End
+      else
+        let (left, work1) ←
+          family_rank.coordinate claim sizes root index family_rank.Axis.Left
+            work
+        match left with
+        | family_rank.Coordinate.Term term =>
+          let (right, _) ←
+            family_rank.coordinate claim sizes root index
+              family_rank.Axis.Right work1
+          match right with
+          | family_rank.Coordinate.Term term1 =>
+            ok (family_rank.RankRead.Pair (term, term1))
+          | family_rank.Coordinate.Pending => ok family_rank.RankRead.Pending
+          | family_rank.Coordinate.Unsupported =>
+            ok family_rank.RankRead.Unsupported
+        | family_rank.Coordinate.Pending => ok family_rank.RankRead.Pending
+        | family_rank.Coordinate.Unsupported =>
+          ok family_rank.RankRead.Unsupported
+    | family_cardinality.Cardinality.Infinite =>
+      ok family_rank.RankRead.Unsupported
+    | family_cardinality.Cardinality.Unknown =>
+      ok family_rank.RankRead.Unsupported
+
+/-- [rwlog_certificate::family_cardinality::{rwlog_certificate::family_cardinality::FamilyCount<'a>}::pair_at]:
+    Source: 'certificate/src/family_cardinality.rs', lines 179:4-181:5
+    Visibility: public -/
+def family_cardinality.FamilyCount.pair_at
+  (self : family_cardinality.FamilyCount) (index : Std.U128) (work : Std.Usize)
+  :
+  Result family_rank.RankRead
+  := do
+  let s := alloc.vec.Vec.deref self.sizes
+  family_rank.pair_at self.claim s self.root index work
+
 /-- [rwlog_certificate::family_cardinality::{rwlog_certificate::family_cardinality::FamilyCount<'a>}::advance]: loop body 0:
-    Source: 'certificate/src/family_cardinality.rs', lines 179:8-184:9
+    Source: 'certificate/src/family_cardinality.rs', lines 186:8-191:9
     Visibility: public -/
 @[rust_loop_body]
 def family_cardinality.FamilyCount.advance_loop.body
@@ -6200,7 +6402,7 @@ def family_cardinality.FamilyCount.advance_loop.body
   else ok (done (fc, fi, v))
 
 /-- [rwlog_certificate::family_cardinality::{rwlog_certificate::family_cardinality::FamilyCount<'a>}::advance]: loop 0:
-    Source: 'certificate/src/family_cardinality.rs', lines 179:8-184:9
+    Source: 'certificate/src/family_cardinality.rs', lines 186:8-191:9
     Visibility: public -/
 @[rust_loop]
 def family_cardinality.FamilyCount.advance_loop
@@ -6215,7 +6417,7 @@ def family_cardinality.FamilyCount.advance_loop
     (fi, v, work)
 
 /-- [rwlog_certificate::family_cardinality::{rwlog_certificate::family_cardinality::FamilyCount<'a>}::advance]:
-    Source: 'certificate/src/family_cardinality.rs', lines 178:4-189:5
+    Source: 'certificate/src/family_cardinality.rs', lines 185:4-196:5
     Visibility: public -/
 def family_cardinality.FamilyCount.advance
   (self : family_cardinality.FamilyCount) (work : Std.Usize) :

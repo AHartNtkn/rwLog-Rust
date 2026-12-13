@@ -705,7 +705,7 @@ inductive family.CheckState where
 | Rejected : family.CheckState
 
 /-- [rwlog_certificate::family_cardinality::Cardinality]
-    Source: 'certificate/src/family_cardinality.rs', lines 7:0-11:1
+    Source: 'certificate/src/family_cardinality.rs', lines 8:0-12:1
     Visibility: public -/
 @[discriminant isize]
 inductive family_cardinality.Cardinality where
@@ -714,12 +714,37 @@ inductive family_cardinality.Cardinality where
 | Unknown : family_cardinality.Cardinality
 
 /-- [rwlog_certificate::family_cardinality::FamilyCount]
-    Source: 'certificate/src/family_cardinality.rs', lines 158:0-162:1
+    Source: 'certificate/src/family_cardinality.rs', lines 159:0-163:1
     Visibility: public -/
 structure family_cardinality.FamilyCount where
   claim : family.FamilyClaim
   root : family.FamilyId
   sizes : alloc.vec.Vec family_cardinality.Cardinality
+
+/-- [rwlog_certificate::family_rank::Coordinate]
+    Source: 'certificate/src/family_rank.rs', lines 37:0-41:1 -/
+@[discriminant isize]
+inductive family_rank.Coordinate where
+| Term : Std.Usize → family_rank.Coordinate
+| Pending : family_rank.Coordinate
+| Unsupported : family_rank.Coordinate
+
+/-- [rwlog_certificate::family_rank::Axis]
+    Source: 'certificate/src/family_rank.rs', lines 16:0-19:1 -/
+@[discriminant isize]
+inductive family_rank.Axis where
+| Left : family_rank.Axis
+| Right : family_rank.Axis
+
+/-- [rwlog_certificate::family_rank::RankRead]
+    Source: 'certificate/src/family_rank.rs', lines 8:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive family_rank.RankRead where
+| Pair : (Std.Usize × Std.Usize) → family_rank.RankRead
+| End : family_rank.RankRead
+| Pending : family_rank.RankRead
+| Unsupported : family_rank.RankRead
 
 /-- [rwlog_certificate::family_membership::Port]
     Source: 'certificate/src/family_membership.rs', lines 15:0-18:1 -/

@@ -7,6 +7,7 @@ mod validation;
 
 pub use rwlog_certificate::family::{FamilyId, FamilyNode};
 pub use rwlog_certificate::family_cardinality::{Cardinality, FamilyCount};
+pub use rwlog_certificate::family_rank::RankRead;
 pub use rwlog_certificate::family_view::{FamilyView, GroundRows, SymbolicSpan};
 pub use rwlog_certificate::query::ExactAnswer as Answer;
 pub use rwlog_graph::{

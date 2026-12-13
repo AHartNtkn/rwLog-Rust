@@ -64,11 +64,11 @@ private theorem different_of_ok {left right : Option Usize}
     ∃ a b, left = some a ∧ right = some b ∧ a ≠ b := by
   cases left <;> cases right <;> simp_all [family_cardinality.different]
 
-private theorem fixed_of_ok {column : Option Usize} {key : Usize}
+theorem fixed_of_ok {column : Option Usize} {key : Usize}
     (ran : family_cardinality.fixed column key = .ok true) : column = some key := by
   cases column <;> simp_all [family_cardinality.fixed]
 
-private theorem separate {key : Nat → GTerm} {left right : family.ClaimEntry} {L R : PRel}
+theorem separate {key : Nat → GTerm} {left right : family.ClaimEntry} {L R : PRel}
     (distinct : Function.Injective key) (leftAt : Keyed key left.keys L)
     (rightAt : Keyed key right.keys R)
     (ran : family_cardinality.disjoint left right = .ok true) : Disjoint L R := by
@@ -236,7 +236,7 @@ private theorem product_exact {L R relation : PRel} {left right result : Cardina
       · exact unknown_result ran
     | Infinite | Unknown => exact unknown_result ran
 
-private theorem operand_of_ok {claim : family.FamilyClaim} {sizes : Slice Cardinality}
+theorem operand_of_ok {claim : family.FamilyClaim} {sizes : Slice Cardinality}
     {child : Usize} {operand : family.ClaimEntry × Cardinality}
     (ran : family_cardinality.operand claim sizes child = .ok (some operand)) :
     claim.entries.val[child.val]? = some operand.1 ∧ sizes.val[child.val]? = some operand.2 := by

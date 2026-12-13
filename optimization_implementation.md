@@ -73,8 +73,11 @@ remaining backend capabilities are tracked below.
   restrictions justify sums or products, and report unknown otherwise.
 - [x] Materialize a checked family descriptor without copying its source
   terms, span guards, or table rows. Read finite table pairs by index.
+- [x] Enumerate distinct pairs by rank across composite families with
+  certified finite counts. Reuse count offsets and fixed-middle products.
 - [ ] Extend exact family operations to additional symbolic formats and
-  support restriction, projection and ground enumeration of composite families.
+  support restriction, projection and ground enumeration when a finite
+  count is unavailable.
 
 ## Executable verification boundary
 
@@ -131,6 +134,9 @@ ground pairs denoted by each circuit and bounds work by the requested budget.
 `FamilyViews.public_span` ties borrowed span endpoints and ordered guards
 to the typed source. `FamilyViews.rows_enumerate` relates indexed table reads
 to the table's exact relation.
+`FamilyRankMeaning.cached_enumerates` proves that finite ranks enumerate
+the family's distinct pairs. `FamilyRankRead.pair_at_exact` relates the
+two native endpoint traversals to those ranks.
 
 `lean/RwLog/Trusted/` defines the source denotation.
 `lean/RwLog/Optimized/Epoch{Reference,Trace,Laws,Symbolic}.lean` contains the
@@ -169,6 +175,10 @@ overlapping finite operands can remain unknown.
 descriptor. Span endpoints and guards are source DAG handles, and table
 views read the existing sorted rows. Compound nodes retain links to their
 operands in the same family.
+Once the count is finite, `FamilyCount::pair_at` reads a rank under a work
+budget. It uses child counts to select union branches and to split ranks
+across fixed-middle products. Converse exchanges endpoint reads. A
+successful read returns ground source handles without allocating rows.
 `AnswerFamily::ground_pair` returns source handles for singletons and tables.
 `AnswerFamily::source_node` reads their nodes from the checked source DAG.
 When a conjunction or composition has a checked empty operand, the circuit

@@ -7,6 +7,7 @@ import AxiomAudit
 import RwLogVerified.FamilyContract
 import RwLogVerified.FamilyCount
 import RwLogVerified.FamilyMembership
+import RwLogVerified.FamilyRankRead
 import RwLogVerified.FamilyViews
 import RwLogVerified.RecurrenceMembership
 import RwLogVerified.DirectReference.CrossRun
@@ -169,6 +170,18 @@ import RwLogVerified.SourceCertificate
 
 /-- info: 'RwLogVerified.FamilyViews.rows_enumerate' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyViews.rows_enumerate
+
+/-- info: 'RwLogVerified.FamilyRankMeaning.cached_enumerates' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyRankMeaning.cached_enumerates
+
+/-- info: 'RwLogVerified.FamilyRankRead.pair_at_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyRankRead.pair_at_exact
+
+/-- info: 'RwLogVerified.FamilyRankRead.finite_pair_at' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyRankRead.finite_pair_at
+
+/-- info: 'RwLogVerified.FamilyRankRead.finite_pair_runs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyRankRead.finite_pair_runs
 
 /-- info: 'RwLogVerified.PartialAdmission.check_rows_preserves' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PartialAdmission.check_rows_preserves

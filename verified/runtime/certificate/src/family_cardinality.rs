@@ -1,6 +1,7 @@
 //! Budgeted cardinality observations on the checked family circuit.
 
 use crate::family::{ClaimEntry, FamilyClaim, FamilyId, FamilyNode};
+use crate::family_rank::{self, RankRead};
 use crate::table;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -171,6 +172,12 @@ impl<'a> FamilyCount<'a> {
             root,
             sizes: Vec::new(),
         })
+    }
+
+    /// Read a zero-based rank from a completed finite count. Each visited
+    /// circuit entry costs one credit, shared by the two endpoint lookups.
+    pub fn pair_at(&self, index: u128, work: usize) -> RankRead {
+        family_rank::pair_at(self.claim, &self.sizes, self.root, index, work)
     }
 
     /// Process at most one circuit entry per credit. `None` means more service

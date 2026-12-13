@@ -4,6 +4,7 @@ pub mod answer;
 pub mod family;
 pub mod family_cardinality;
 mod family_membership;
+pub mod family_rank;
 pub mod family_view;
 pub mod gate;
 pub mod ground;
