@@ -430,7 +430,7 @@ fn bound_guard(
                 GuardPort::Pattern(argument),
                 fuel,
             ) else {
-                return None;
+                return ground::uniform_member(automaton, column, fuel);
             };
             ground::column_member(automaton, column, state)
         }

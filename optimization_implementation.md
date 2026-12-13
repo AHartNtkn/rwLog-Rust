@@ -78,7 +78,9 @@ remaining backend capabilities are tracked below.
 - [x] Decide disequality on compound terms after matching symbolic endpoints.
   Compare borrowed DAG views through the same slot bindings and fuel budget.
   Reject self-disequality even when its variable is absent from both endpoints.
-- [ ] Solve residual constraints on variables left free by both endpoints.
+- [x] Decide residual unary guards whose checked sort column is constant.
+  Charge each column entry read against the membership budget.
+- [ ] Solve joint residual constraints on variables left free by both endpoints.
 - [x] Resume cardinality and emptiness observations across budgets on
   published family circuits. Count distinct pairs when checked column
   restrictions justify sums or products, and report unknown otherwise.

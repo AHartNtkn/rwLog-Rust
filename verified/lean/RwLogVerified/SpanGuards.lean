@@ -601,6 +601,124 @@ private theorem state_exact {pattern tape scope nodes spell key S σ env stateAt
     (cursor := (bindings, port, fuel, ⟨Vec.new (Option StateTask), 0#usize⟩, none))
     known model realizes ⟨bound, [], value, ⟨rfl, [], rfl⟩, .nil value, typed⟩ ran
 
+private def UniformPrefix (bits : Vec Bool) (answer : Bool) (index : Usize) : Prop :=
+  ∀ i < index.val, bits.val[i]? = some answer
+
+private theorem uniform_scan {bits : Vec Bool} {answer uniform yes : Bool}
+    {fuel index remaining last : Usize}
+    (tested : uniform = true → UniformPrefix bits answer index)
+    (ran : ground.uniform_member_loop fuel bits answer index uniform = .ok (remaining, last, yes)) :
+    remaining.val ≤ fuel.val ∧ (yes = true → UniformPrefix bits answer last) := by
+  generalize rank : fuel.val = credits
+  induction credits using Nat.strong_induction_on generalizing fuel index uniform with
+  | h credits ih =>
+    rw [← rank]
+    unfold ground.uniform_member_loop at ran
+    rw [loop.eq_1] at ran
+    obtain ⟨tick, executed, trailing⟩ := returnedBind ran
+    change ground.uniform_member_loop.body bits answer fuel index uniform = .ok tick at executed
+    unfold ground.uniform_member_loop.body at executed
+    have stop (finished : (ok (done (fuel, index, uniform)) :
+        Result (ControlFlow (Usize × Usize × Bool) (Usize × Usize × Bool))) = .ok tick) :
+        remaining.val ≤ fuel.val ∧ (yes = true → UniformPrefix bits answer last) := by
+      obtain rfl := (Result.ok_injective finished).symm
+      obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective trailing)
+      exact ⟨le_rfl, tested⟩
+    dsimp only at executed
+    split at executed
+    · rename_i before
+      split at executed
+      · rename_i spare
+        split at executed
+        · rename_i agreed
+          obtain ⟨smaller, spent, working⟩ := returnedBind executed
+          obtain ⟨bit, read, checked⟩ := returnedBind working
+          obtain ⟨next, advanced, finished⟩ := returnedBind checked
+          obtain rfl := (Result.ok_injective finished).symm
+          have available : index.val < bits.val.length := before
+          have exposed := Vec.index_usize_spec bits index available
+          rw [Vec.index_slice_index] at read
+          rw [read, WP.spec_ok] at exposed
+          have found : bits.val[index.val]? = some bit := by
+            rw [List.getElem?_eq_getElem available, exposed]
+          have reduced := UScalar.sub_equiv fuel 1#usize
+          rw [spent, Result.match.ok] at reduced
+          have decreases : smaller.val < fuel.val := by scalar_tac
+          have increased := UScalar.add_equiv index 1#usize
+          rw [advanced] at increased
+          have nextAt : next.val = index.val + 1 := increased.2.1
+          have prefixAt : decide (bit = answer) = true → UniformPrefix bits answer next := by
+            intro agrees i within
+            by_cases newest : i = index.val
+            · subst i
+              rw [found, of_decide_eq_true agrees]
+            · exact tested agreed i (by omega)
+          obtain ⟨left, all⟩ := ih smaller.val (rank ▸ decreases) prefixAt trailing rfl
+          exact ⟨left.trans decreases.le, all⟩
+        · exact stop executed
+      · exact stop executed
+    · exact stop executed
+
+private theorem uniform_exact {automaton : ground.Automaton} {column fuel remaining : Usize}
+    {result : Option Bool}
+    (ran : ground.uniform_member automaton column fuel = .ok (result, remaining)) :
+    remaining.val ≤ fuel.val ∧ ∀ answer, result = some answer → ∀ {state observed},
+      ground.column_member automaton column state = .ok (some observed) → observed = answer := by
+  simp only [ground.uniform_member, TableScan.read_vec, bind_ok] at ran
+  cases stored : automaton.members.val[column.val]? with
+  | none =>
+    simp only [stored] at ran
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective ran)
+    simp
+  | some bits =>
+    simp only [stored] at ran
+    by_cases empty : fuel = 0#usize
+    · simp only [empty, ite_true] at ran
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective ran)
+      simp
+    · simp only [empty, ite_false] at ran
+      obtain ⟨smaller, spent, scan⟩ := returnedBind ran
+      have reduced := UScalar.sub_equiv fuel 1#usize
+      rw [spent, Result.match.ok] at reduced
+      have less : smaller.val ≤ fuel.val := by scalar_tac
+      cases first : bits.val[(0#usize : Usize).val]? with
+      | none =>
+        simp only [first] at scan
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective scan)
+        exact ⟨less, by simp⟩
+      | some answer =>
+        simp only [first] at scan
+        obtain ⟨⟨balance, last, uniform⟩, visited, finish⟩ := returnedBind scan
+        have initial : true = true → UniformPrefix bits answer 1#usize := by
+          intro _ i inside
+          have zero : i = 0 := by scalar_tac
+          exact zero.symm ▸ first
+        obtain ⟨left, same⟩ := uniform_scan initial visited
+        by_cases finished : last = bits.len
+        · cases uniform with
+          | false =>
+            simp [finished] at finish
+            obtain ⟨rfl, rfl⟩ := finish
+            exact ⟨left.trans less, by simp⟩
+          | true =>
+            simp [finished] at finish
+            obtain ⟨rfl, rfl⟩ := finish
+            refine ⟨left.trans less, ?_⟩
+            rintro result sameAnswer state observed read
+            obtain rfl := Option.some.inj sameAnswer
+            simp only [ground.column_member, TableScan.read_vec, bind_ok, stored] at read
+            cases bitAt : bits.val[state.val]? with
+            | none => simp [bitAt] at read
+            | some bit =>
+              have inside := (List.getElem?_eq_some_iff.mp bitAt).choose
+              rw [finished] at same
+              have canonical := same rfl state.val inside
+              simp [canonical] at read
+              exact read.symm
+        · simp [finished] at finish
+          obtain ⟨rfl, rfl⟩ := finish
+          exact ⟨left.trans less, by simp⟩
+
 private theorem guard_exact {pattern tape scope nodes spell key S σ env}
     {stateAt : Usize → GTerm → Prop} {position : Usize} {pat : Pat}
     {bindings after : Vec Binding} {fuel remaining : Usize} {out : Option Bool}
@@ -650,8 +768,14 @@ private theorem guard_exact {pattern tape scope nodes spell key S σ env}
           obtain ⟨used, atNext, exactState⟩ := state_exact known model realizes bound (.pattern rhs) computed
           cases state with
           | none =>
-            obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective final)
-            exact ⟨used, atNext, by simp⟩
+            obtain ⟨⟨candidate, left⟩, tested, written⟩ := returnedBind final
+            obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective written)
+            obtain ⟨afterUniform, all⟩ := uniform_exact tested
+            refine ⟨afterUniform.trans used, atNext, ?_⟩
+            intro answer exactAnswer
+            obtain ⟨state, member, exactState, bitAt⟩ := model.column_total spelling selectedAt (Term.bind σ _)
+            have agrees := all answer exactAnswer bitAt
+            simpa [mapped, Term.bind, Sorts.interp, Sorts.Holds, agrees] using membership exactState bitAt
           | some actual =>
             obtain ⟨answer, read, finished⟩ := returnedBind final
             obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective finished)

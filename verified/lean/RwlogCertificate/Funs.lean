@@ -4572,7 +4572,7 @@ def recurrence.check
           | source.Instruction.Call _ => ok false
 
 /-- [rwlog_certificate::ground::guards_hold]:
-    Source: 'certificate/src/ground.rs', lines 279:0-297:1 -/
+    Source: 'certificate/src/ground.rs', lines 309:0-327:1 -/
 def ground.guards_hold
   (scope : ground.Scope) (window : source.Window) : Result (Option Bool) := do
   if window.first > window.end
@@ -4602,7 +4602,7 @@ def ground.guards_hold
             else ok (some true)
 
 /-- [rwlog_certificate::ground::seed]:
-    Source: 'certificate/src/ground.rs', lines 299:0-319:1
+    Source: 'certificate/src/ground.rs', lines 329:0-349:1
     Visibility: public -/
 def ground.seed
   (scope : ground.Scope) (demand : Std.Usize) : Result ground.Seed := do
@@ -7677,6 +7677,78 @@ def span_match.bound_equal
       } (left, right)
   span_match.bound_equal_loop stack input nodes pattern bindings fuel
 
+/-- [rwlog_certificate::ground::uniform_member]: loop body 0:
+    Source: 'certificate/src/ground.rs', lines 278:4-282:5 -/
+@[rust_loop_body]
+def ground.uniform_member_loop.body
+  (members : alloc.vec.Vec Bool) (answer : Bool) (fuel : Std.Usize)
+  (index : Std.Usize) (uniform : Bool) :
+  Result (ControlFlow (Std.Usize × Std.Usize × Bool) (Std.Usize × Std.Usize
+    × Bool))
+  := do
+  let i := alloc.vec.Vec.len members
+  if index < i
+  then
+    if fuel > 0#usize
+    then
+      if uniform
+      then
+        let fuel1 ← fuel - 1#usize
+        let b ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool)
+            members index
+        let index1 ← index + 1#usize
+        ok (cont (fuel1, index1, b = answer))
+      else ok (done (fuel, index, uniform))
+    else ok (done (fuel, index, uniform))
+  else ok (done (fuel, index, uniform))
+
+/-- [rwlog_certificate::ground::uniform_member]: loop 0:
+    Source: 'certificate/src/ground.rs', lines 278:4-282:5 -/
+@[rust_loop]
+def ground.uniform_member_loop
+  (fuel : Std.Usize) (members : alloc.vec.Vec Bool) (answer : Bool)
+  (index : Std.Usize) (uniform : Bool) :
+  Result (Std.Usize × Std.Usize × Bool)
+  := do
+  loop
+    (fun (fuel1, index1, uniform1) => ground.uniform_member_loop.body members
+      answer fuel1 index1 uniform1)
+    (fuel, index, uniform)
+
+/-- [rwlog_certificate::ground::uniform_member]:
+    Source: 'certificate/src/ground.rs', lines 261:0-288:1 -/
+def ground.uniform_member
+  (automaton : ground.Automaton) (column : Std.Usize) (fuel : Std.Usize) :
+  Result ((Option Bool) × Std.Usize)
+  := do
+  let s := alloc.vec.Vec.deref automaton.members
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
+      Bool)) s column
+  match o with
+  | none => ok (none, fuel)
+  | some members =>
+    if fuel = 0#usize
+    then ok (none, fuel)
+    else
+      let fuel1 ← fuel - 1#usize
+      let s1 := alloc.vec.Vec.deref members
+      let o1 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool) s1
+          0#usize
+      match o1 with
+      | none => ok (none, fuel1)
+      | some answer =>
+        let (fuel2, index, uniform) ←
+          ground.uniform_member_loop fuel1 members answer 1#usize true
+        let i := alloc.vec.Vec.len members
+        if index = i
+        then if uniform
+             then ok (o1, fuel2)
+             else ok (none, fuel2)
+        else ok (none, fuel2)
+
 /-- [rwlog_certificate::ground::column_member]:
     Source: 'certificate/src/ground.rs', lines 250:0-258:1 -/
 def ground.column_member
@@ -7754,7 +7826,10 @@ def span_match.bound_guard
                 span_match.bound_state input automaton nodes pattern bindings
                   (span_match.GuardPort.Pattern argument) fuel
               match o3 with
-              | none => ok (none, bindings1, fuel1)
+              | none =>
+                let (o4, fuel2) ←
+                  ground.uniform_member automaton column fuel1
+                ok (o4, bindings1, fuel2)
               | some state =>
                 let o4 ← ground.column_member automaton column state
                 ok (o4, bindings1, fuel1)
@@ -9514,7 +9589,7 @@ def ground.guard
     | _ => ok none
 
 /-- [rwlog_certificate::ground::guard_prefix]: loop body 0:
-    Source: 'certificate/src/ground.rs', lines 266:4-275:5 -/
+    Source: 'certificate/src/ground.rs', lines 296:4-305:5 -/
 @[rust_loop_body]
 def ground.guard_prefix_loop.body
   (i : machine.Input) (a : ground.Automaton)
@@ -9546,7 +9621,7 @@ def ground.guard_prefix_loop.body
   else ok (done «prefix»)
 
 /-- [rwlog_certificate::ground::guard_prefix]: loop 0:
-    Source: 'certificate/src/ground.rs', lines 266:4-275:5 -/
+    Source: 'certificate/src/ground.rs', lines 296:4-305:5 -/
 @[rust_loop]
 def ground.guard_prefix_loop
   (i : machine.Input) (a : ground.Automaton)
@@ -9561,7 +9636,7 @@ def ground.guard_prefix_loop
     («prefix», last_false, last_unresolved, index)
 
 /-- [rwlog_certificate::ground::guard_prefix]:
-    Source: 'certificate/src/ground.rs', lines 261:0-277:1 -/
+    Source: 'certificate/src/ground.rs', lines 291:0-307:1 -/
 @[reducible]
 def ground.guard_prefix
   (scope : ground.Scope) :

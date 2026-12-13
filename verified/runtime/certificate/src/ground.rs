@@ -257,6 +257,36 @@ pub(crate) fn column_member(automaton: &Automaton, column: usize, state: usize) 
     }
 }
 
+/// Decide a guard independent of its argument when every state agrees.
+pub(crate) fn uniform_member(
+    automaton: &Automaton,
+    column: usize,
+    fuel: &mut usize,
+) -> Option<bool> {
+    let Some(members) = automaton.members.get(column) else {
+        return None;
+    };
+    if *fuel == 0 {
+        return None;
+    }
+    *fuel -= 1;
+    let Some(&answer) = members.get(0) else {
+        return None;
+    };
+    let mut index = 1;
+    let mut uniform = true;
+    while index < members.len() && *fuel > 0 && uniform {
+        *fuel -= 1;
+        uniform = members[index] == answer;
+        index += 1;
+    }
+    if index == members.len() && uniform {
+        Some(answer)
+    } else {
+        None
+    }
+}
+
 /// Retain one-based positions so zero denotes no such guard in the prefix.
 fn guard_prefix(scope: Scope<'_>) -> Vec<(usize, usize)> {
     let mut prefix = Vec::new();
