@@ -177,17 +177,27 @@ theorem gate_complete {raw : RawProgram} {query : RawExpr} {tape : source.Source
   obtain ⟨after, credits, run, cover⟩ := gate_covers_derivable checked room formed derivation
   exact ⟨after, credits, run, cover inSpan⟩
 
+private theorem reference_termination_plan {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
+    {spell : Nat → Sym} {started : gate.Query}
+    (checked : CheckedGate raw query tape spell started) (room : RoomAlong started.reference)
+    (halts : EpochTrace.runtime.Terminates (sourceProgram raw) (sourceRel query)) :
+    ∃ target steps rows, ReferenceRun started.reference steps rows .Complete target := by
+  obtain ⟨fuel, final⟩ := EpochTrace.terminates_iff_finalRound.mp halts
+  obtain ⟨target, steps, rows, status, last, plan, observed⟩ :=
+    checked.plan fuel (fun ran ready _ => room ran ready)
+  rcases observed.exit with ⟨closed, _⟩ | ⟨_, reached, _, impossible⟩
+  · exact ⟨target, steps, rows, closed ▸ plan⟩
+  · rw [reached, checked.depth, Nat.zero_add, final] at impossible
+    cases impossible
+
 theorem gate_preserves_termination {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
     {spell : Nat → Sym} {started : gate.Query}
     (checked : CheckedGate raw query tape spell started) (room : GateRoom started)
     (halts : EpochTrace.runtime.Terminates (sourceProgram raw) (sourceRel query)) :
     ∃ after credits, PublicRun started credits after ∧ after.status = .Complete := by
-  obtain ⟨fuel, final⟩ := EpochTrace.terminates_iff_finalRound.mp halts
-  obtain ⟨after, credits, last, _, run, _, _, _, closed | ⟨_, rfl, impossible⟩⟩ :=
-    realize_plan checked fuel (fun ran ready _ => room.native ran ready) (by intro _ _ _ _ ran _ _; exact room.publication ran)
-  · exact ⟨after, credits, run, closed.1⟩
-  · rw [final] at impossible
-    cases impossible
+  obtain ⟨_, steps, _, plan⟩ := reference_termination_plan checked room.native halts
+  obtain ⟨after, executed, _, done, _⟩ := plan.realize_public checked.pending (room.publication plan)
+  exact ⟨after, steps, executed, done⟩
 
 
 private theorem ObservedPrefix.enough {raw : RawProgram} {query : RawExpr} {spell : Nat → Sym}
@@ -197,6 +207,19 @@ private theorem ObservedPrefix.enough {raw : RawProgram} {query : RawExpr} {spel
   rcases observed.exit with ⟨status, _⟩ | ⟨_, _, used, _⟩
   · exact .inr status
   · exact .inl (by omega)
+
+private theorem published_pairs_mono {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
+    {spell : Nat → Sym} {started earlier later : gate.Query} {short long : Nat}
+    (checked : CheckedGate raw query tape spell started) (room : RoomAlong started.reference)
+    (first : PublicRun started short earlier) (second : PublicRun started long later)
+    (ordered : short ≤ long) {M : Interp} : publishedPairs spell earlier M ⊆ publishedPairs spell later M := by
+  obtain ⟨_, _, _, _, _, plan, observed⟩ := checked.plan long (fun ran ready _ => room ran ready)
+  obtain ⟨kept, same | extended⟩ := first.compare_observations second checked.pending plan observed.enough ordered
+  · apply publishedPairs_kept kept
+    rw [same.2.2]
+    exact .refl _
+  · obtain ⟨_, _, _, suffix, _⟩ := extended
+    exact publishedPairs_kept kept suffix.heap_extends.2
 
 theorem gate_honest_completion {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
     {spell : Nat → Sym} {started after : gate.Query} {credits : Nat}
@@ -267,22 +290,39 @@ theorem gate_direct_equivalence {raw : RawProgram} {query : RawExpr} {tape : sou
     exact gate_complete checked room formed member
 
 
-/-- The denotational contract for the extracted Rust gate. Progress uses
-available native capacity and finite protected service. -/
+/-- The denotational contract for the extracted Rust gate. Each progress
+threshold applies to every successful trace from `started`. -/
 structure PublicContract (P : Program) (q : Rel) {State : Type}
     (run : State → Nat → State → Prop) (pairs : State → PRel) (finished : State → Prop)
     (started : State) : Prop where
+  wellFormed : P.WellFormed q
   sound : ∀ {after credits}, run started credits after → pairs after ⊆ P.pairs q
-  complete : ∀ point ∈ P.pairs q, ∃ after credits, run started credits after ∧ point ∈ pairs after
-  symbolic : ∀ n, ∃ after credits, run started credits after ∧
+  symbolic : ∀ n, ∃ required : Nat, ∀ {after credits}, run started credits after → required ≤ credits →
     EpochTrace.runtime.emittedPairs P q n ⊆ pairs after
-  derivations : ∀ span, Derives P q span → ∃ after credits, run started credits after ∧
-    span.denAt P.sorts.interp ⊆ pairs after
   completeReport : ∀ {after credits}, run started credits after → finished after → pairs after = P.pairs q
   preservesTermination : Epoch1.Reference.Terminates (Epoch1.ofProgram P) (Epoch1.ofRel q) →
-    ∃ after credits, run started credits after ∧ finished after
+    ∃ required : Nat, ∀ {after credits}, run started credits after → required ≤ credits → finished after
   equivalent : {point | ∃ after credits, run started credits after ∧ point ∈ pairs after} =
     EpochTrace.runtime.allEmittedPairs P q
+
+/-- Every sufficiently charged successful trace covers the entire derived span. -/
+theorem PublicContract.derivations {P : Program} {q : Rel} {State : Type}
+    {run : State → Nat → State → Prop} {pairs : State → PRel} {finished : State → Prop} {started : State}
+    (contract : PublicContract P q run pairs finished started) (span : Span) (derived : Derives P q span) :
+    ∃ required : Nat, ∀ {after credits}, run started credits after → required ≤ credits →
+      span.denAt P.sorts.interp ⊆ pairs after := by
+  obtain ⟨n, covered⟩ := EpochTrace.coversDerivable P q contract.wellFormed span derived
+  obtain ⟨required, observed⟩ := contract.symbolic n
+  exact ⟨required, fun actual enough => covered.trans (observed actual enough)⟩
+
+/-- Every source pair appears on every sufficiently charged successful trace. -/
+theorem PublicContract.complete {P : Program} {q : Rel} {State : Type}
+    {run : State → Nat → State → Prop} {pairs : State → PRel} {finished : State → Prop} {started : State}
+    (contract : PublicContract P q run pairs finished started) (point : GTerm × GTerm) (member : point ∈ P.pairs q) :
+    ∃ required : Nat, ∀ {after credits}, run started credits after → required ≤ credits → point ∈ pairs after := by
+  obtain ⟨span, derived, included⟩ := mem_pairs_iff_derives.mp member
+  obtain ⟨required, covered⟩ := contract.derivations span derived
+  exact ⟨required, fun actual enough => covered actual enough included⟩
 
 /-- The actual accepted source on the extracted startup and subsequent
 actual Rust advance calls satisfy the pinned reference contract, at the
@@ -308,11 +348,18 @@ theorem checked_public_contract {Reader : Type} {view : source.NameBytes Reader}
   obtain ⟨valid, sourceRun⟩ :=
     Gate.startup_checked_well_formed bytesAt structureRun pendingRun finished
   obtain ⟨spell, checked⟩ := checked_gate_start bytesAt sourceRun
-  refine ⟨spell, checked, fun room => ⟨gate_sound checked room valid,
-    fun _ member => gate_complete checked room valid member, reference_coverage checked room,
-    fun _ derivation => gate_covers_derivable checked room valid derivation,
-    gate_honest_completion checked room.native valid,
-    fun pinned => gate_preserves_termination checked room ((EpochTrace.terminates_iff_reference _ _).mp pinned),
-    gate_direct_equivalence checked room valid⟩⟩
+  refine ⟨spell, checked, fun room => ⟨valid, gate_sound checked room valid, ?_,
+    gate_honest_completion checked room.native valid, ?_, gate_direct_equivalence checked room valid⟩⟩
+  · intro n
+    obtain ⟨_, required, witness, covered⟩ := reference_coverage checked room n
+    exact ⟨required, fun actual enough => covered.trans (published_pairs_mono checked room.native witness actual enough)⟩
+  · intro pinned
+    obtain ⟨_, steps, _, plan⟩ := reference_termination_plan checked room.native
+      ((EpochTrace.terminates_iff_reference _ _).mp pinned)
+    refine ⟨steps, ?_⟩
+    intro after credits actual enough
+    obtain ⟨_, _, _, complete | pending⟩ := actual.compare checked.pending plan (.inr rfl)
+    · exact complete.2.2.1
+    · exact (Nat.not_lt_of_ge enough pending.1).elim
 
 end RwLogVerified.DirectReference

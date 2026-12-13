@@ -98,40 +98,38 @@ private theorem compose_contract (tape : source.SourceTape) (P : Program) (root 
       apply Set.Subset.antisymm (sound actual)
       simp only [observedPairs, exposed, stored, equal]
       exact Set.subset_union_right
-  have lift_trace {target credits} (ran : Gate.PublicRun started.protected credits target) :
-      ∃ after spent, Run started spent after ∧
-        publishedPairs spell target P.sorts.interp ⊆ observedPairs tape spell decode P.sorts.interp after ∧
-        (target.status = .Complete → after.status = .ok .Complete) := by
-    obtain ⟨total, after, trace, protectedAt, exactAt, _, _⟩ :=
-      follow_protected noFamily unpublished noAdmission emptyPartial emptyProtected emptyLedger ran
-    refine ⟨after, total, trace, ?_, ?_⟩
-    · exact fun _ member => Or.inl (Or.inl (protectedAt.symm ▸ member))
-    · intro done
-      rw [protected_status exactAt, protectedAt, done]
-  have complete (point) (member : point ∈ P.pairs root) :
-      ∃ after spent, Run started spent after ∧ point ∈ observedPairs tape spell decode P.sorts.interp after := by
-    obtain ⟨target, _, ran, seen⟩ := old.complete point member
-    obtain ⟨after, spent, trace, retained, _⟩ := lift_trace ran
-    exact ⟨after, spent, trace, retained seen⟩
-  refine ⟨sound, complete, ?_, ?_, honest, ?_, ?_⟩
+  refine ⟨formed, sound, ?_, honest, ?_, ?_⟩
   · intro n
-    obtain ⟨target, _, ran, covered⟩ := old.symbolic n
-    obtain ⟨after, spent, trace, retained, _⟩ := lift_trace ran
-    exact ⟨after, spent, trace, covered.trans retained⟩
-  · intro span derived
-    obtain ⟨target, _, ran, covered⟩ := old.derivations span derived
-    obtain ⟨after, spent, trace, retained, _⟩ := lift_trace ran
-    exact ⟨after, spent, trace, covered.trans retained⟩
-  · intro terminates
-    obtain ⟨target, _, ran, complete⟩ := old.preservesTermination terminates
-    obtain ⟨after, spent, trace, _, finishes⟩ := lift_trace ran
-    exact ⟨after, spent, trace, finishes complete⟩
-  · rw [EpochTrace.allEmittedPairs_eq_pairs formed]
+    obtain ⟨required, covered⟩ := old.symbolic n
+    refine ⟨2 * required, ?_⟩
+    intro after credits actual enough
+    cases exposed : after.exact with
+    | none =>
+      obtain ⟨_, trace, within⟩ := actual.protected_after noFamily unpublished noAdmission emptyPartial exposed enough
+      exact fun _ member => Or.inl (Or.inl (covered trace within member))
+    | some exact =>
+      rw [honest actual (settled_status exposed)]
+      exact EpochTrace.runtime.emittedPairs_subset EpochTrace.sound formed n
+  · intro pinned
+    obtain ⟨required, finishes⟩ := old.preservesTermination pinned
+    refine ⟨2 * required, ?_⟩
+    intro after credits actual enough
+    cases exposed : after.exact with
+    | none =>
+      obtain ⟨_, trace, within⟩ := actual.protected_after noFamily unpublished noAdmission emptyPartial exposed enough
+      rw [protected_status exposed, finishes trace within]
+    | some exact => exact settled_status exposed
+  · rw [← old.equivalent]
     ext point
     constructor
-    · rintro ⟨_, _, trace, reported⟩
-      exact sound trace reported
-    · exact complete point
+    · rintro ⟨after, credits, actual, member⟩
+      have includes := sound actual member
+      rw [old.equivalent, EpochTrace.allEmittedPairs_eq_pairs formed]
+      exact includes
+    · rintro ⟨target, credits, ran, member⟩
+      obtain ⟨spent, after, actual, protectedAt, _, _, _⟩ :=
+        follow_protected noFamily unpublished noAdmission emptyPartial emptyProtected emptyLedger ran
+      exact ⟨after, spent, actual, Or.inl (Or.inl (protectedAt.symm ▸ member))⟩
 
 /-- The actual gate validates source and optimization claims before exposing
 answers. Every successful public advance satisfies the source contract. -/

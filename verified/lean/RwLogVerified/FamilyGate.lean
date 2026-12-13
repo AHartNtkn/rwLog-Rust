@@ -458,6 +458,19 @@ theorem protected_status {state : query.Query}
     (nothing : state.exact = none) : state.status = .ok state.protected.status := by
   simp [query.Query.status, nothing, core.option.Option.is_some, gate.Query.impl.status]
 
+/-- Before an exact publication, twice a reference credit bound suffices
+for any scheduler trace, including traces that spend slots checking offers. -/
+theorem Run.protected_after {started after : query.Query} {credits steps : Nat}
+    (run : Run started credits after) (noFamily : started.family = none)
+    (unpublished : started.exact = none) (noAdmission : started.admission = none)
+    (emptyPartial : started.partial.val = []) (nothing : after.exact = none)
+    (enough : 2 * steps ≤ credits) :
+    ∃ calls, Gate.PublicRun started.protected calls after.protected ∧ steps ≤ calls := by
+  obtain ⟨_, _, ⟨calls, trace, charged⟩, _⟩ := run.protected_service noFamily unpublished noAdmission emptyPartial
+  have debt := Gate.reservationDebt_le_one after.protected.reservation
+  simp [familyCharge, nothing] at charged
+  exact ⟨calls, trace, by omega⟩
+
 /-- Even with arbitrary optimizer offers, a successful public run cannot
 stay pending after twice the slots needed by the protected reference. -/
 theorem Run.complete_after_reference {started after : query.Query} {credits steps : Nat}
@@ -471,11 +484,7 @@ theorem Run.complete_after_reference {started after : query.Query} {credits step
   cases familyAt : after.exact with
   | some exact => exact settled_status familyAt
   | none =>
-    obtain ⟨_, _, ⟨calls, trace, charged⟩, _⟩ := run.protected_service noFamily unpublished noAdmission emptyPartial
-    have fits : steps ≤ calls := by
-      have debt := Gate.reservationDebt_le_one after.protected.reservation
-      simp [familyCharge, familyAt] at charged
-      omega
+    obtain ⟨calls, trace, fits⟩ := run.protected_after noFamily unpublished noAdmission emptyPartial familyAt enough
     obtain ⟨_, _, _, completed | remaining⟩ := trace.compare pending planned (.inr rfl)
     · rw [protected_status familyAt, completed.2.2.1]
     · omega

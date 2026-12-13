@@ -19,9 +19,9 @@ remaining backend capabilities are tracked below.
 - [x] Require successful structural and sort checks to release a query.
   Check the native sort witness against the declarations taken from the
   accepted source tape. Inventory the remaining native startup adapters.
-- [x] Prove the extracted gate trace, including finite coverage, honest
-  completion and preservation of pinned reference termination. The theorem
-  covers arbitrary successful budgets on the live protected-only path.
+- [x] Prove finite and symbolic coverage, honest completion, and preservation
+  of pinned reference termination on the live query path under arbitrary
+  optimizer offers. Coverage holds after twice the protected credit threshold.
 - [x] Check a shared family circuit against source subdemands and gate its
   early completion. A refused circuit leaves every advance credit available
   to the protected cursor.
