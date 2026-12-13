@@ -122,8 +122,10 @@ impl Optimizer {
                 }
                 continue;
             }
-            if self.tick(scope).is_none() {
-                return Poll::Ready(None);
+            match self.tick(scope) {
+                Some(Some(preview)) => return Poll::Ready(Some(Offer::Partial(preview))),
+                Some(None) => (),
+                None => return Poll::Ready(None),
             }
             if self.pending.is_empty() && self.awaiting_table.is_none() {
                 if let Some(saturation) = self.saturation.take() {
@@ -148,11 +150,15 @@ impl Optimizer {
         })
     }
 
-    fn tick(&mut self, scope: Scope<'_>) -> Option<()> {
+    fn tick(&mut self, scope: Scope<'_>) -> Option<Option<TableClaim>> {
         let input = scope.input;
         if let Some((instruction, fallback)) = self.awaiting_table.take() {
             match self.saturation.as_mut()?.tick(scope) {
                 Some(Progress::Pending) => self.awaiting_table = Some((instruction, fallback)),
+                Some(Progress::Preview(snapshot)) => {
+                    self.awaiting_table = Some((instruction, fallback));
+                    return Some(Some(snapshot));
+                }
                 Some(Progress::Closed) => {
                     self.add_family(input, instruction, FamilyNode::Table(instruction), None)?;
                 }
@@ -161,8 +167,13 @@ impl Optimizer {
                 }
                 None => self.fallback(scope, instruction, fallback, None),
             }
-            return Some(());
+            return Some(None);
         }
+        self.compile(scope).map(|()| None)
+    }
+
+    fn compile(&mut self, scope: Scope<'_>) -> Option<()> {
+        let input = scope.input;
         let work = self.pending.pop()?;
         let from_table = matches!(work, Work::Circuit(_));
         let (instruction, node) = match work {

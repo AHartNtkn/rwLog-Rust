@@ -46,6 +46,9 @@ remaining backend capabilities are tracked below.
 - [x] Publish accepted derivations from a partial table while the protected
   cursor and symbolic compiler continue. Preserve earlier public slots when
   an exact family later settles the query.
+- [x] Publish fresh root rows in multiple certified previews while one table
+  is still saturating. Resume the same queue and fact indices after each
+  preview.
 - [x] Store and export only reached finite-table demands. Validate their
   order and resolve closure dependencies by binary search in the checker.
 - [x] Carry ground endpoint restrictions on table demands. Open a sequence's
@@ -186,8 +189,12 @@ those reservations to resume admission of a pending offer. A table-check step
 handles one fact, row, or closure obligation and can pause inside a matching
 join bucket. A step can include binary probes. A span guard window takes one
 indexed lookup regardless of its length.
-When a table cannot close, its checked root rows can publish as a partial
-family. Partial approval stops at the checked row checkpoint and establishes
+While a root table is still saturating, the producer pauses to export a
+preview with fresh rows and their supporting fact prefix. It offers the first
+preview at 128 facts and requires at least twice the prior fact frontier for
+another. Export copies one fact or visits one row per credit. When the
+table cannot close, the final partial contains the fresh rows since the last
+preview. Partial approval stops at the checked row checkpoint and establishes
 source soundness from the facts already retained in the certificate. The
 public ledger records protected ranges and each family in service order.
 Public answer positions use `u128`. Reference rows and family IDs retain

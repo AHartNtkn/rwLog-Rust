@@ -6,6 +6,10 @@ use rwlog_certificate::table::{
     restricted_seed, DemandKey, DemandRows, Fact, Pair, Reason, Row, TableClaim,
 };
 use std::collections::{btree_map::Entry, BTreeMap, VecDeque};
+use std::ops::Bound::{Excluded, Unbounded};
+
+// Small queries normally reach exact closure before a preview pays for itself.
+const FIRST_PREVIEW_FACTS: usize = 128;
 
 #[derive(Default)]
 struct Demand {
@@ -55,6 +59,8 @@ enum Work {
 struct Request {
     first_fact: usize,
     partial_root: Option<DemandKey>,
+    offered_facts: usize,
+    preview: Option<Preview>,
     blocked: bool,
     opened: BTreeMap<DemandKey, Demand>,
     work: VecDeque<Work>,
@@ -74,6 +80,7 @@ impl Request {
 
 pub(crate) enum Progress {
     Pending,
+    Preview(TableClaim),
     Closed,
     Blocked(Option<TableExport>),
 }
@@ -110,6 +117,8 @@ impl Saturation {
         let mut request = Request {
             first_fact: self.facts.len(),
             partial_root: publish_partial.then_some(key),
+            offered_facts: 0,
+            preview: None,
             blocked: false,
             opened: BTreeMap::new(),
             work: VecDeque::new(),
@@ -121,14 +130,30 @@ impl Saturation {
         Some(())
     }
 
-    /// Service one activation, delivery, or seal. A blocked leaf leaves the
-    /// positive work queue live and prevents the request from closing.
+    /// Service one activation, delivery, snapshot step, or seal. A blocked
+    /// leaf leaves the positive work queue live and prevents exact closure.
     pub(crate) fn tick(&mut self, scope: Scope<'_>) -> Option<Progress> {
         let mut request = self.current.take()?;
+        if let Some(preview) = &mut request.preview {
+            let rows = &request.opened.get(&preview.root)?.facts;
+            let progress = match preview.tick(&self.facts, rows) {
+                Some(snapshot) => {
+                    request.offered_facts = preview.fact_end;
+                    request.preview = None;
+                    Progress::Preview(snapshot)
+                }
+                None => Progress::Pending,
+            };
+            self.current = Some(request);
+            return Some(progress);
+        }
         if let Some(work) = request.work.pop_front() {
             if self.service(&mut request, scope, work).is_none() {
                 self.facts.truncate(request.first_fact);
                 return None;
+            }
+            if !request.work.is_empty() {
+                request.preview = self.begin_preview(&request);
             }
         } else if request.blocked {
             let partial = self.partial(&mut request);
@@ -146,19 +171,49 @@ impl Saturation {
         Some(Progress::Pending)
     }
 
-    fn partial(&mut self, request: &mut Request) -> Option<TableExport> {
+    fn begin_preview(&self, request: &Request) -> Option<Preview> {
         let root = request.partial_root?;
-        let rows = request.opened.remove(&root)?.facts;
-        if rows.is_empty() {
+        let fact_end = self.facts.len();
+        // Doubling pays for copying and checking all supporting facts again.
+        if fact_end < FIRST_PREVIEW_FACTS.max(request.offered_facts.saturating_mul(2)) {
             return None;
         }
-        // The initial request owns all fact IDs. Keep the root's rows and
-        // their derivation arena, including facts from other demands.
+        let table = request.opened.get(&root)?;
+        if *table.order.last()? < request.offered_facts {
+            return None;
+        }
+        let first_new = table
+            .order
+            .partition_point(|&fact| fact < request.offered_facts);
+        let new_rows = table.order.len() - first_new;
+        Some(Preview {
+            root,
+            first_new_fact: request.offered_facts,
+            fact_end,
+            last_pair: None,
+            facts: Vec::with_capacity(fact_end),
+            rows: Vec::with_capacity(new_rows),
+        })
+    }
+
+    fn partial(&mut self, request: &mut Request) -> Option<TableExport> {
+        let root = request.partial_root?;
+        let table = request.opened.remove(&root)?;
+        if !table
+            .order
+            .last()
+            .is_some_and(|&fact| fact >= request.offered_facts)
+        {
+            return None;
+        }
+        // The initial request owns all fact IDs. Keep the derivation arena
+        // and stream only root rows added after the last preview.
         Some(TableExport {
             demands: BTreeMap::new().into_iter(),
             facts: std::mem::take(&mut self.facts),
-            current: Some((root, rows.into_iter(), Vec::new())),
+            current: Some((root, table.facts.into_iter(), Vec::new())),
             finished: Vec::new(),
+            first_new_fact: request.offered_facts,
         })
     }
 
@@ -363,6 +418,46 @@ impl Saturation {
             facts: self.facts,
             current: None,
             finished: Vec::new(),
+            first_new_fact: 0,
+        }
+    }
+}
+
+/// The producer is paused while these cursors read its immutable prefix.
+struct Preview {
+    root: DemandKey,
+    first_new_fact: usize,
+    fact_end: usize,
+    last_pair: Option<Pair>,
+    facts: Vec<Fact>,
+    rows: Vec<Row>,
+}
+
+impl Preview {
+    fn tick(&mut self, facts: &[Fact], rows: &BTreeMap<Pair, usize>) -> Option<TableClaim> {
+        if self.facts.len() < self.fact_end {
+            self.facts.push(facts[self.facts.len()]);
+            return None;
+        }
+        let next = match self.last_pair {
+            Some(pair) => rows.range((Excluded(pair), Unbounded)).next(),
+            None => rows.first_key_value(),
+        };
+        match next {
+            Some((&pair, &fact)) => {
+                self.last_pair = Some(pair);
+                if fact >= self.first_new_fact {
+                    self.rows.push(Row { pair, fact });
+                }
+                None
+            }
+            None => Some(TableClaim {
+                facts: std::mem::take(&mut self.facts),
+                demands: vec![DemandRows {
+                    demand: self.root,
+                    rows: std::mem::take(&mut self.rows),
+                }],
+            }),
         }
     }
 }
@@ -374,13 +469,16 @@ pub(crate) struct TableExport {
     facts: Vec<Fact>,
     current: Option<(DemandKey, OrderedRows, Vec<Row>)>,
     finished: Vec<DemandRows>,
+    first_new_fact: usize,
 }
 
 impl TableExport {
     pub(crate) fn tick(&mut self) -> Option<TableClaim> {
         if let Some((demand, source, rows)) = &mut self.current {
             if let Some((pair, fact)) = source.next() {
-                rows.push(Row { pair, fact });
+                if fact >= self.first_new_fact {
+                    rows.push(Row { pair, fact });
+                }
             } else {
                 self.finished.push(DemandRows {
                     demand: *demand,

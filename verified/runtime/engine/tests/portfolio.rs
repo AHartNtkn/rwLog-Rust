@@ -265,3 +265,75 @@ fn blocked_table_offers_its_rows_before_exact_symbolic_fallback() {
         "the blocked producer did not resume symbolic optimization"
     );
 }
+
+#[test]
+fn finite_recursive_table_streams_disjoint_previews_before_closure() {
+    const EDGES: usize = 20;
+    let names: Vec<_> = (0..=EDGES).map(|i| format!("v{i}")).collect();
+    let edges = names.windows(2).map(|edge| {
+        Expr::Span(Span {
+            l: symbol(&edge[0]),
+            r: symbol(&edge[1]),
+            c: vec![],
+        })
+    });
+    let edges = edges
+        .reduce(|left, right| Expr::Or(Box::new(left), Box::new(right)))
+        .expect("nonempty edge set");
+    let reach = Expr::Or(
+        Box::new(call("edge")),
+        Box::new(Expr::Seq(Box::new(call("reach")), Box::new(call("edge")))),
+    );
+    let source = SourceProgram {
+        defs: vec![("edge".into(), edges), ("reach".into(), reach)],
+        sorts: vec![],
+    };
+    let mut query = start(source, call("reach"), Default::default()).expect("valid finite closure");
+    let mut earlier = Vec::new();
+    let mut previews = BTreeSet::new();
+    let mut exact = None;
+    for _ in 0..100_000 {
+        let advance = query.advance(1);
+        let answers = query.answers();
+        for index in advance.emitted {
+            let Some(Answer::Family(id)) = answers.get(index) else {
+                continue;
+            };
+            assert!(matches!(answers.node(id), Some(FamilyNode::Table(_))));
+            let vertex = |term| {
+                let Some(Node::Sym(id)) = answers.source_node(term) else {
+                    panic!("expected a chain vertex");
+                };
+                let name = query.symbol(id).expect("a checked source symbol");
+                name.strip_prefix('v').unwrap().parse::<usize>().unwrap()
+            };
+            let pairs: BTreeSet<_> = (0..)
+                .map_while(|offset| answers.ground_pair(id, offset))
+                .map(|(left, right)| (vertex(left), vertex(right)))
+                .collect();
+            if advance.status == EngineStatus::Complete {
+                assert!(previews.is_subset(&pairs));
+                for &(index, id) in &earlier {
+                    assert_eq!(answers.get(index), Some(Answer::Family(id)));
+                }
+                assert!(exact.replace(pairs).is_none());
+            } else {
+                assert_eq!(advance.status, EngineStatus::Pending);
+                assert!(!pairs.is_empty());
+                assert!(previews.is_disjoint(&pairs));
+                previews.extend(pairs);
+                earlier.push((index, id));
+            }
+        }
+        match advance.status {
+            EngineStatus::Pending => (),
+            EngineStatus::Complete => break,
+            EngineStatus::Failed(error) => panic!("finite closure failed: {error:?}"),
+        }
+    }
+    assert!(earlier.len() >= 2, "expected several partial table offers");
+    let expected = (0..EDGES)
+        .flat_map(|i| ((i + 1)..=EDGES).map(move |j| (i, j)))
+        .collect();
+    assert_eq!(exact, Some(expected));
+}
