@@ -5,6 +5,11 @@ import RwLogVerified.IdentityFamily
 import RwLogVerified.FamilyScope
 import RwLogVerified.FamilyGuards
 import RwLogVerified.FamilyCandidate
+import RwLogVerified.RelationalGrant
+import RwLogVerified.FamilyTick
+import RwLogVerified.FamilyGuardStep
+import RwLogVerified.FamilyReadback
+import RwLogVerified.FamilyProjection
 import RwLogVerified.RegionSolve
 import RwLogVerified.RegionArena
 import RwLogVerified.DirectReference.CrossPair
@@ -240,6 +245,48 @@ import RwLogVerified.RelationalConverse
 
 /-- info: 'RwLogVerified.FamilyCandidate.selected_terminates' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyCandidate.selected_terminates
+
+/-- info: 'RwLogVerified.FamilyCandidate.Decides.projection' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyCandidate.Decides.projection
+
+/-- info: 'RwLogVerified.FamilyCandidate.Decides.occurs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyCandidate.Decides.occurs
+
+/-- info: 'RwLogVerified.FamilyReadback.project_columns' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyReadback.project_columns
+
+/-- info: 'RwLogVerified.FamilyReadback.completed_finish' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyReadback.completed_finish
+
+/-- info: 'RwLogVerified.FamilyReadback.solved_step' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyReadback.solved_step
+
+/-- info: 'RwLogVerified.FamilyGuardStep.step_guard' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGuardStep.step_guard
+
+/-- info: 'RwLogVerified.FamilyTick.Active.dispatch' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyTick.Active.dispatch
+
+/-- info: 'RwLogVerified.FamilyTick.Active.matching' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyTick.Active.matching
+
+/-- info: 'RwLogVerified.FamilyTick.Active.reject' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyTick.Active.reject
+
+/-- info: 'RwLogVerified.FamilyTick.Active.store' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyTick.Active.store
+
+/-- info: 'RwLogVerified.RelationalAdvance.Run.realize' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalAdvance.Run.realize
+
+/-- info: 'RwLogVerified.CombinedService.advance_prefix' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CombinedService.advance_prefix
+
+/-- info: 'RwLogVerified.CombinedService.advance_occurs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CombinedService.advance_occurs
+
+/-- info: 'RwLogVerified.CombinedService.advance_store' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CombinedService.advance_store
 
 /-- info: 'RwLogVerified.FamilyGuards.decide_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGuards.decide_sound
