@@ -328,6 +328,15 @@ fn projected_demand_certifies_a_nested_constructor_clash() {
 
 #[test]
 fn projected_demand_certifies_disjoint_endpoint_sorts() {
+    assert_projected_demand_certifies_disjoint_sorts(false);
+}
+
+#[test]
+fn projected_demand_certifies_disjoint_nested_sorts() {
+    assert_projected_demand_certifies_disjoint_sorts(true);
+}
+
+fn assert_projected_demand_certifies_disjoint_sorts(nested: bool) {
     let span = |l, r, c| Expr::Span(Span { l, r, c });
     let app = |name, arg| SourceTerm::App(Box::new(symbol(name)), Box::new(arg));
     let seq = |left, right| Expr::Seq(Box::new(left), Box::new(right));
@@ -337,12 +346,17 @@ fn projected_demand_certifies_disjoint_endpoint_sorts() {
     let fixed = app("f", symbol("a"));
     let grow = union(
         span(symbol("b"), symbol("b"), vec![]),
-        seq(call("grow"), span(x.clone(), app("s", x), vec![])),
+        seq(call("grow"), span(x.clone(), app("s", x.clone()), vec![])),
     );
+    let bad_requirement = if nested {
+        app("BadAtom", x.clone())
+    } else {
+        app("Bad", term.clone())
+    };
     let bad = span(
         term.clone(),
         symbol("b"),
-        vec![app("BadAtom", symbol("b")), app("Bad", term.clone())],
+        vec![app("BadAtom", symbol("b")), bad_requirement],
     );
     let p = union(
         call("p"),
@@ -361,11 +375,16 @@ fn projected_demand_certifies_disjoint_endpoint_sorts() {
             ("Bad".into(), sort("f", vec![Some("BadAtom".into())])),
         ],
     };
+    let good_requirement = if nested {
+        app("GoodAtom", x)
+    } else {
+        app("Good", term.clone())
+    };
     let root = seq(
         span(
             symbol("a"),
-            term.clone(),
-            vec![app("GoodAtom", symbol("a")), app("Good", term)],
+            term,
+            vec![app("GoodAtom", symbol("a")), good_requirement],
         ),
         call("p"),
     );

@@ -176,8 +176,8 @@ private def RefutingSeed (scope : ground.Scope) (snapshot : table.TableClaim)
 
 private def ScanAt (scope : ground.Scope) (snapshot : table.TableClaim) : table.Scan → Prop
   | .Closure position => Prefix scope snapshot position
-  | .RefuteSeed demand _ _ pair => Prefix scope snapshot demand ∧
-      RefutingSeed scope snapshot demand (fun key => TableScan.SeedRefutationAt scope.input snapshot.arena key pair)
+  | .RefuteSeed demand clash _ pair => Prefix scope snapshot demand ∧
+      RefutingSeed scope snapshot demand (fun key => TableScan.SeedRefutationAt scope.input snapshot key clash pair)
   | .RefuteSort demand probe => Prefix scope snapshot demand ∧
       RefutingSeed scope snapshot demand (fun key => TableScan.SortRefutationAt scope snapshot.arena key probe)
   | .Copy demand source row next converse => Prefix scope snapshot demand ∧
@@ -247,9 +247,8 @@ private theorem begin_seed_refutation {scope : ground.Scope} {snapshot : table.T
     (called : table.begin_seed_refutation scope snapshot demand = .ok after) :
     ScanAt scope snapshot after := by
   rcases TableScan.seed_refutation_opened stored called with
-    rfl | ⟨clash, position, pair, rfl, tracked⟩ | ⟨probe, rfl, tracked⟩
+    rfl | ⟨clash, position, pair, rfl, tracked⟩
   · trivial
-  · exact ⟨prior, entry, left, right, window, stored, declared, tracked⟩
   · exact ⟨prior, entry, left, right, window, stored, declared, tracked⟩
 
 private theorem check_sort_refutation {scope : ground.Scope} {snapshot : table.TableClaim}
@@ -270,9 +269,10 @@ private theorem check_seed_refutation {scope : ground.Scope} {snapshot : table.T
     (called : table.check_seed_refutation scope snapshot demand clash position pair = .ok after) :
     ScanAt scope snapshot after := by
   obtain ⟨done, entry, left, right, window, stored, declared, tracked⟩ := prior
-  rcases TableScan.seed_refutation_step stored tracked called with
-    rfl | ⟨next, nextPair, rfl, traced⟩ | ⟨next, rfl, moved, refuted⟩
+  rcases TableScan.seed_refutation_step (entry := entry) tracked called with
+    rfl | ⟨next, nextPair, rfl, traced⟩ | ⟨probe, rfl, traced⟩ | ⟨next, rfl, moved, refuted⟩
   · trivial
+  · exact ⟨done, entry, left, right, window, stored, declared, traced⟩
   · exact ⟨done, entry, left, right, window, stored, declared, traced⟩
   · exact extend_prefix done stored ⟨.Span left right window, declared, .inr (.inl refuted)⟩ moved
 

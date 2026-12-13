@@ -558,7 +558,7 @@ inductive table.RowValue where
 | Span : Std.Usize → Bool → table.RowValue
 
 /-- [rwlog_certificate::table::Product]
-    Source: 'certificate/src/table.rs', lines 567:0-572:1
+    Source: 'certificate/src/table.rs', lines 614:0-619:1
     Visibility: public -/
 structure table.Product where
   compose : Bool
@@ -574,12 +574,16 @@ structure source.Window where
   «end» : Std.Usize
 
 /-- [rwlog_certificate::table::SeedConflict]
-    Source: 'certificate/src/table.rs', lines 289:0-295:1
+    Source: 'certificate/src/table.rs', lines 289:0-296:1
     Visibility: public -/
 @[discriminant isize]
 inductive table.SeedConflict where
 | Constructor : source.Window → table.SeedConflict
-| «Sort» : Std.Usize → Option Std.Usize → table.SeedConflict
+| «Sort» :
+  source.Window →
+  Std.Usize →
+  Option Std.Usize →
+  table.SeedConflict
 
 /-- [rwlog_certificate::table::Endpoint]
     Source: 'certificate/src/table.rs', lines 14:0-18:1
@@ -736,7 +740,7 @@ inductive ground.Seed where
 | Pair : Std.Usize → Std.Usize → ground.Seed
 
 /-- [rwlog_certificate::table::ProductCursor]
-    Source: 'certificate/src/table.rs', lines 691:0-708:1 -/
+    Source: 'certificate/src/table.rs', lines 738:0-755:1 -/
 @[discriminant isize]
 inductive table.ProductCursor where
 | Meet :
@@ -757,7 +761,7 @@ inductive table.ProductCursor where
   table.ProductCursor
 
 /-- [rwlog_certificate::table::PatternPort]
-    Source: 'certificate/src/table.rs', lines 462:0-465:1
+    Source: 'certificate/src/table.rs', lines 509:0-512:1
     Visibility: public -/
 @[discriminant isize]
 inductive table.PatternPort where
@@ -765,14 +769,14 @@ inductive table.PatternPort where
 | Arena : Std.Usize → table.PatternPort
 
 /-- [rwlog_certificate::table::PatternPair]
-    Source: 'certificate/src/table.rs', lines 493:0-496:1
+    Source: 'certificate/src/table.rs', lines 540:0-543:1
     Visibility: public -/
 structure table.PatternPair where
   source : Std.Usize
   bound : table.PatternPort
 
 /-- [rwlog_certificate::table::SortProbe]
-    Source: 'certificate/src/table.rs', lines 382:0-385:1
+    Source: 'certificate/src/table.rs', lines 424:0-427:1
     Visibility: public -/
 @[discriminant isize]
 inductive table.SortProbe where
@@ -913,7 +917,7 @@ structure family_spans.SpanWork where
   job : family_spans.Job
 
 /-- [rwlog_certificate::table::Scan]
-    Source: 'certificate/src/table.rs', lines 624:0-688:1 -/
+    Source: 'certificate/src/table.rs', lines 671:0-735:1 -/
 @[discriminant isize]
 inductive table.Scan where
 | Initial : table.Scan
@@ -970,14 +974,14 @@ inductive table.Scan where
 | Rejected : table.Scan
 
 /-- [rwlog_certificate::table::Replay]
-    Source: 'certificate/src/table.rs', lines 575:0-579:1 -/
+    Source: 'certificate/src/table.rs', lines 622:0-626:1 -/
 structure table.Replay where
   nodes : alloc.vec.Vec rwlog_term.view.Node
   guards : alloc.vec.Vec Std.Usize
   rows : alloc.vec.Vec (Option machine.Row)
 
 /-- [rwlog_certificate::table::CheckState]
-    Source: 'certificate/src/table.rs', lines 610:0-613:1 -/
+    Source: 'certificate/src/table.rs', lines 657:0-660:1 -/
 structure table.CheckState where
   scan : table.Scan
   replay : table.Replay
@@ -992,22 +996,8 @@ inductive family.CheckState where
 | Accepted : family.CheckState
 | Rejected : family.CheckState
 
-/-- [rwlog_certificate::table::EndpointGuards]
-    Source: 'certificate/src/table.rs', lines 298:0-301:1
-    Visibility: public -/
-structure table.EndpointGuards where
-  term : Std.Usize
-  window : source.Window
-
-/-- [rwlog_certificate::span_match::PatternArena]
-    Source: 'certificate/src/span_match.rs', lines 118:0-121:1 -/
-@[discriminant isize]
-inductive span_match.PatternArena where
-| Source : Slice (Std.U8 × Std.Usize × Std.Usize) → span_match.PatternArena
-| Generated : Slice rwlog_term.view.Node → span_match.PatternArena
-
 /-- [rwlog_certificate::table::SortProbeStep]
-    Source: 'certificate/src/table.rs', lines 387:0-391:1
+    Source: 'certificate/src/table.rs', lines 429:0-433:1
     Visibility: public -/
 @[discriminant isize]
 inductive table.SortProbeStep where
@@ -1016,13 +1006,27 @@ inductive table.SortProbeStep where
 | Possible : table.SortProbeStep
 
 /-- [rwlog_certificate::table::PatternStep]
-    Source: 'certificate/src/table.rs', lines 498:0-502:1
+    Source: 'certificate/src/table.rs', lines 545:0-549:1
     Visibility: public -/
 @[discriminant isize]
 inductive table.PatternStep where
 | Stop : table.PatternStep
 | Clash : table.PatternStep
 | Branch : table.PatternPair → table.PatternPair → table.PatternStep
+
+/-- [rwlog_certificate::span_match::PatternArena]
+    Source: 'certificate/src/span_match.rs', lines 118:0-121:1 -/
+@[discriminant isize]
+inductive span_match.PatternArena where
+| Source : Slice (Std.U8 × Std.Usize × Std.Usize) → span_match.PatternArena
+| Generated : Slice rwlog_term.view.Node → span_match.PatternArena
+
+/-- [rwlog_certificate::table::EndpointGuards]
+    Source: 'certificate/src/table.rs', lines 307:0-310:1
+    Visibility: public -/
+structure table.EndpointGuards where
+  term : Std.Usize
+  window : source.Window
 
 /-- [rwlog_certificate::readback::ReadStep]
     Source: 'certificate/src/readback.rs', lines 208:0-212:1 -/

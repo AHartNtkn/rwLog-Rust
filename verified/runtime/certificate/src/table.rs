@@ -289,9 +289,18 @@ pub struct SeedClash {
 pub enum SeedConflict {
     Constructor(Window),
     Sort {
+        path: Window,
         source_guard: usize,
         bound_guard: Option<usize>,
     },
+}
+
+impl SeedConflict {
+    fn path(self) -> Window {
+        match self {
+            Self::Constructor(path) | Self::Sort { path, .. } => path,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -332,13 +341,13 @@ impl EndpointGuards {
         })
     }
 
-    fn column(
+    fn requirement(
         self,
         automaton: &ground::Automaton,
         pattern: PatternArena<'_>,
         guards: &[usize],
         offset: usize,
-    ) -> Option<usize> {
+    ) -> Option<(usize, usize)> {
         let Some(index) = self.window.first.checked_add(offset) else {
             return None;
         };
@@ -348,13 +357,46 @@ impl EndpointGuards {
         let Some(&guard) = guards.get(index) else {
             return None;
         };
-        match sort_requirement(automaton, pattern, guard) {
+        sort_requirement(automaton, pattern, guard)
+    }
+
+    fn column(
+        self,
+        automaton: &ground::Automaton,
+        pattern: PatternArena<'_>,
+        guards: &[usize],
+        offset: usize,
+    ) -> Option<usize> {
+        match self.requirement(automaton, pattern, guards, offset) {
             Some((term, column)) if term == self.term => Some(column),
             _ => None,
         }
     }
 
-    pub fn source_column(self, scope: Scope<'_>, offset: usize) -> Option<usize> {
+    pub fn source_requirement(self, scope: Scope<'_>, offset: usize) -> Option<(usize, usize)> {
+        self.requirement(
+            scope.automaton,
+            PatternArena::Source(&scope.input.terms),
+            &scope.input.guards,
+            offset,
+        )
+    }
+
+    pub fn projected_requirement(
+        self,
+        scope: Scope<'_>,
+        arena: &TableArena,
+        offset: usize,
+    ) -> Option<(usize, usize)> {
+        self.requirement(
+            scope.automaton,
+            PatternArena::Generated(&arena.nodes),
+            &arena.guards,
+            offset,
+        )
+    }
+
+    fn source_column(self, scope: Scope<'_>, offset: usize) -> Option<usize> {
         self.column(
             scope.automaton,
             PatternArena::Source(&scope.input.terms),
@@ -363,7 +405,7 @@ impl EndpointGuards {
         )
     }
 
-    pub fn projected_column(
+    fn projected_column(
         self,
         scope: Scope<'_>,
         arena: &TableArena,
@@ -396,25 +438,30 @@ impl SortProbe {
         arena: Option<&TableArena>,
         key: DemandKey,
         right: bool,
+        pair: PatternPair,
         source_guard: usize,
         bound_guard: Option<usize>,
     ) -> Option<Self> {
         let Some(source) = EndpointGuards::source(scope.input, key, right) else {
             return None;
         };
+        let source = EndpointGuards {
+            term: pair.source,
+            ..source
+        };
         let Some(first) = source.source_column(scope, source_guard) else {
             return None;
         };
-        let bound = if right { key.right } else { key.left };
-        match (bound, bound_guard) {
-            (Some(Endpoint::Ground(term)), None) if is_ground(scope.input, term) => {
+        match (pair.bound, bound_guard) {
+            (PatternPort::Source(term), None) if is_ground(scope.input, term) => {
                 Some(Self::Ground(first, term))
             }
-            (Some(Endpoint::Projected(_, _)), Some(offset)) => {
+            (PatternPort::Arena(term), Some(offset)) => {
                 let Some(arena) = arena else { return None };
                 let Some(endpoint) = EndpointGuards::projected(arena, key, right) else {
                     return None;
                 };
+                let endpoint = EndpointGuards { term, ..endpoint };
                 let Some(second) = endpoint.projected_column(scope, arena, offset) else {
                     return None;
                 };
@@ -1112,23 +1159,13 @@ fn begin_seed_refutation(scope: Scope<'_>, snapshot: &TableClaim, demand: usize)
         Some(arena) => Some(arena),
         None => None,
     };
-    match witness.reason {
-        SeedConflict::Constructor(path) => {
-            if path.first > path.end || path.end > snapshot.clash_paths.len() {
-                return Scan::Rejected;
-            }
-            match PatternPair::new(scope.input, arena, key, witness.right) {
-                Some(pair) => Scan::RefuteSeed(demand, clash, path.first, pair),
-                None => Scan::Rejected,
-            }
-        }
-        SeedConflict::Sort {
-            source_guard,
-            bound_guard,
-        } => match SortProbe::new(scope, arena, key, witness.right, source_guard, bound_guard) {
-            Some(probe) => Scan::RefuteSort(demand, probe),
-            None => Scan::Rejected,
-        },
+    let path = witness.reason.path();
+    if path.first > path.end || path.end > snapshot.clash_paths.len() {
+        return Scan::Rejected;
+    }
+    match PatternPair::new(scope.input, arena, key, witness.right) {
+        Some(pair) => Scan::RefuteSeed(demand, clash, path.first, pair),
+        None => Scan::Rejected,
     }
 }
 
@@ -1143,24 +1180,46 @@ fn check_seed_refutation(
     let Some(witness) = snapshot.clashes.get(clash) else {
         return Scan::Rejected;
     };
-    let SeedConflict::Constructor(path) = witness.reason else {
-        return Scan::Rejected;
-    };
     let arena = match &snapshot.arena {
         Some(arena) => Some(arena),
         None => None,
     };
-    let direction = if position < path.end {
-        snapshot.clash_paths.get(position)
-    } else {
-        None
+    let path = witness.reason.path();
+    if position == path.end {
+        return match witness.reason {
+            SeedConflict::Constructor(_) => {
+                if matches!(pair.compare(scope.input, arena), PatternStep::Clash) {
+                    Scan::Closure(demand + 1)
+                } else {
+                    Scan::Rejected
+                }
+            }
+            SeedConflict::Sort {
+                source_guard,
+                bound_guard,
+                ..
+            } => match SortProbe::new(
+                scope,
+                arena,
+                witness.demand,
+                witness.right,
+                pair,
+                source_guard,
+                bound_guard,
+            ) {
+                Some(probe) => Scan::RefuteSort(demand, probe),
+                None => Scan::Rejected,
+            },
+        };
+    }
+    let Some(&right) = snapshot.clash_paths.get(position) else {
+        return Scan::Rejected;
     };
-    match (pair.compare(scope.input, arena), direction) {
-        (PatternStep::Branch(function, argument), Some(&right)) => {
+    match pair.compare(scope.input, arena) {
+        PatternStep::Branch(function, argument) => {
             let child = if right { argument } else { function };
             Scan::RefuteSeed(demand, clash, position + 1, child)
         }
-        (PatternStep::Clash, None) if position == path.end => Scan::Closure(demand + 1),
         _ => Scan::Rejected,
     }
 }

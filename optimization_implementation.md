@@ -56,9 +56,10 @@ remaining backend capabilities are tracked below.
   prune constructor conflicts against the projected span.
 - [x] Prune deeper constructor mismatches under ground and projected
   endpoints. Check a path to an incompatible pair one edge per credit.
-- [x] Prune an endpoint demand when its ground value fails a required
-  sort or its projected sort is disjoint from a required source sort.
-  Check one automaton state per credit for projected endpoints.
+- [x] Prune endpoint demands when a ground subterm fails a required sort
+  or corresponding source and projected subterms have disjoint sorts.
+  Replay the constructor path and scan the checked automaton one edge
+  or state per credit.
 - [ ] Propagate residual constraints through term dependencies and across
   both endpoints of a demand.
 - [x] Replay symbolic meet and sequence derivations for partial tables in
