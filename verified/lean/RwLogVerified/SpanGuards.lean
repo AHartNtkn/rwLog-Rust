@@ -1061,10 +1061,10 @@ private theorem next_scan {α : Type} {valid : Usize → Prop} {meaning : Usize 
   exact ⟨spent, validNext i advanced.2.1,
     fun answer checked => ⟨checked.1.trans spent.le, prior i advanced.2.1 answer.1 checked.2⟩⟩
 
-private theorem window_pattern {pattern tape spell handles window guards} {i id : Usize}
+theorem window_pattern_at {pattern tape spell handles window guards} {i id : Usize}
     (typed : WindowAt pattern tape spell handles window guards)
     (fromStart : window.first.val ≤ i.val) (within : i.val < window.end.val)
-    (read : Slice.index_usize handles i = .ok id) :
+    (read : handles.val[i.val]? = some id) :
     ∃ pat ∈ guards, PatternAt tape spell pattern id pat := by
   let offset := i.val - window.first.val
   have sum : window.first.val + offset = i.val := by omega
@@ -1072,11 +1072,18 @@ private theorem window_pattern {pattern tape spell handles window guards} {i id 
   have inside : offset < guards.length := by omega
   have stored : guards[offset]? = some guards[offset] := List.getElem?_eq_getElem inside
   obtain ⟨handle, found, shape⟩ := typed.read offset guards[offset] stored
-  rw [sum, TableScan.row_read read] at found
+  rw [sum, read] at found
   obtain rfl := (Option.some.inj found).symm
   exact ⟨_, List.mem_of_getElem? stored, shape⟩
 
-private theorem sort_requirement_at {pattern tape scope spell key S stateAt handle pat argument column}
+private theorem window_pattern {pattern tape spell handles window guards} {i id : Usize}
+    (typed : WindowAt pattern tape spell handles window guards)
+    (fromStart : window.first.val ≤ i.val) (within : i.val < window.end.val)
+    (read : Slice.index_usize handles i = .ok id) :
+    ∃ pat ∈ guards, PatternAt tape spell pattern id pat :=
+  window_pattern_at typed fromStart within (TableScan.row_read read)
+
+theorem sort_requirement_at {pattern tape scope spell key S stateAt handle pat argument column}
     (known : GroundCertificate.ScopeAt tape scope spell key S)
     (model : GroundAutomaton.ModelAt tape scope.automaton spell S stateAt)
     (typed : PatternAt tape spell pattern handle pat)
@@ -1107,7 +1114,7 @@ private theorem sort_requirement_at {pattern tape scope spell key S stateAt hand
           obtain ⟨label, spelling⟩ := model.known_symbol knownName
           exact ⟨code, label, _, rhs, spelling, readColumn, by rw [known.spells code label spelling]⟩
 
-private theorem column_limit {automaton : ground.Automaton} {column state limit : Usize} {answer : Bool}
+theorem column_limit {automaton : ground.Automaton} {column state limit : Usize} {answer : Bool}
     (sized : ground.column_size automaton column = .ok (some limit))
     (read : ground.column_member automaton column state = .ok (some answer)) :
     state.val < limit.val := by
@@ -1384,6 +1391,29 @@ theorem window_exact {pattern tape scope nodes spell key S σ env handles}
   obtain ⟨budget, decided⟩ := window_observation known automaton typed bound realizes ran
   exact ⟨budget, decided out rfl⟩
 
+theorem source_window_at {tape scope spell key S}
+    {span : SourceCertificate.RawSpan} {left right : Usize} {window : source.Window}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (typed : SourceCertificate.SpanAt tape span left right window) :
+    WindowAt (.Source scope.input.terms.deref) tape spell scope.input.guards.deref
+      window (SourceCertificate.sourceSpan span).c := by
+  refine ⟨?_, by simpa only [deref_list, ← known.guards] using typed.window.2.1, ?_⟩
+  · have ordered := typed.window.1
+    have count := typed.window.2.2
+    simp only [SourceCertificate.sourceSpan, List.length_map]
+    omega
+  intro i pat read
+  have inside := (List.getElem?_eq_some_iff.mp read).choose
+  have rawInside : i < span.c.val.length := by simpa [SourceCertificate.sourceSpan] using inside
+  let raw := span.c.val[i]
+  have selected : span.c.val[i]? = some raw := List.getElem?_eq_getElem rawInside
+  have meaning : rawPattern raw = pat := by
+    simpa [SourceCertificate.sourceSpan, List.getElem?_map, selected] using read
+  subst pat
+  obtain ⟨id, stored, shape⟩ := typed.terms i raw (Nat.zero_le _) selected
+  exact ⟨id, by simpa only [deref_list, ← known.guards] using stored,
+    .source (by simp only [deref_list, known.terms]) shape⟩
+
 theorem guards_exact {tape scope nodes spell key S σ env}
     {bindings after : Vec Binding} {fuel remaining : Usize} {out : Bool}
     {span : SourceCertificate.RawSpan} {left right : Usize} {window : source.Window}
@@ -1403,24 +1433,6 @@ theorem guards_exact {tape scope nodes spell key S σ env}
     cases Option.some.inj same
     exact ⟨Nat.le_refl _, GroundCertificate.guards_correct known typed cached σ⟩
   | none =>
-    have windowAt : WindowAt (.Source scope.input.terms.deref) tape spell scope.input.guards.deref
-        window (SourceCertificate.sourceSpan span).c := by
-      refine ⟨?_, by simpa only [deref_list, ← known.guards] using typed.window.2.1, ?_⟩
-      · have ordered := typed.window.1
-        have count := typed.window.2.2
-        simp only [SourceCertificate.sourceSpan, List.length_map]
-        omega
-      intro i pat read
-      have inside := (List.getElem?_eq_some_iff.mp read).choose
-      have rawInside : i < span.c.val.length := by simpa [SourceCertificate.sourceSpan] using inside
-      let raw := span.c.val[i]
-      have selected : span.c.val[i]? = some raw := List.getElem?_eq_getElem rawInside
-      have meaning : rawPattern raw = pat := by
-        simpa [SourceCertificate.sourceSpan, List.getElem?_map, selected] using read
-      subst pat
-      obtain ⟨id, stored, shape⟩ := typed.terms i raw (Nat.zero_le _) selected
-      exact ⟨id, by simpa only [deref_list, ← known.guards] using stored,
-        .source (by simp only [deref_list, known.terms]) shape⟩
-    exact window_exact known automaton windowAt bound realizes resumed
+    exact window_exact known automaton (source_window_at known typed) bound realizes resumed
 
 end RwLogVerified.SpanGuards

@@ -502,7 +502,7 @@ fn bound_guards(
     }
 }
 
-fn sort_requirement(
+pub(crate) fn sort_requirement(
     automaton: &Automaton,
     pattern: PatternArena<'_>,
     guard: usize,

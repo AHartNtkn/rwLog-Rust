@@ -236,6 +236,6 @@ theorem checked_family_contract {Reader : Type} {view : source.NameBytes Reader}
     rw [rootAt]
     exact TableCertificate.lower_pairs checked.accepted groundAt checked.bodies.symm verified
   · intro claim approved
-    exact FamilyCertificate.check_exact checked.accepted groundAt checked.bodies.symm checked.root approved
+    exact FamilyCertificate.check_exact checked.accepted groundAt modelAt checked.bodies.symm checked.root approved
 
 end RwLogVerified.FamilyGate

@@ -5,8 +5,9 @@ use rwlog_certificate::ground::{Scope, Seed};
 use rwlog_certificate::machine::{Binary, Input, Row as SpanRow};
 use rwlog_certificate::source::{Instruction, Window, APPLICATION, SYMBOL};
 use rwlog_certificate::table::{
-    restricted_seed, sequence_pair, sequence_reverse, DemandKey, DemandRows, Fact, PatternPair,
-    PatternPort, PatternStep, Product, Reason, Row, RowValue, SeedClash, TableArena, TableClaim,
+    restricted_seed, sequence_pair, sequence_reverse, DemandKey, DemandRows, Endpoint,
+    EndpointGuards, Fact, PatternPair, PatternPort, PatternStep, Product, Reason, Row, RowValue,
+    SeedClash, SeedConflict, SortProbe, SortProbeStep, TableArena, TableClaim,
 };
 use rwlog_term::Node;
 use std::collections::{btree_map::Entry, BTreeMap, HashMap, HashSet, VecDeque};
@@ -41,7 +42,7 @@ struct Demand {
     consumers: Vec<Consumer>,
     all: Buckets,
     spans: Buckets,
-    clash: Option<Box<ClashPath>>,
+    clash: Option<Box<DemandClash>>,
 }
 
 #[derive(Default)]
@@ -131,6 +132,7 @@ enum Route {
 enum Work {
     Open(DemandKey),
     Clash(ClashWork),
+    Guard(Box<GuardWork>),
     MeetBucket {
         fact: usize,
         consumer: Consumer,
@@ -178,9 +180,14 @@ enum ClashStep {
     Absent,
 }
 
-struct ClashPath {
+struct DemandClash {
     right: bool,
-    bits: Vec<bool>,
+    reason: ClashReason,
+}
+
+enum ClashReason {
+    Constructor(Vec<bool>),
+    Sort(GuardCandidate),
 }
 
 struct ClashWork {
@@ -248,6 +255,170 @@ impl ClashWork {
             },
         }
         ClashStep::Pending
+    }
+}
+
+#[derive(Clone, Copy)]
+struct GuardCandidate {
+    source_guard: usize,
+    bound_guard: Option<usize>,
+}
+
+enum GuardStep {
+    Pending,
+    Found(GuardCandidate),
+    Absent,
+}
+
+struct ProjectedGuardScan {
+    endpoint: EndpointGuards,
+    next_guard: usize,
+    columns: HashSet<usize>,
+    candidates: Vec<usize>,
+    next_candidate: usize,
+}
+
+struct GuardCursor {
+    right: bool,
+    source: EndpointGuards,
+    next_source: usize,
+    source_columns: HashSet<usize>,
+    source_guard: Option<usize>,
+    projected: Option<ProjectedGuardScan>,
+    probe: Option<(SortProbe, GuardCandidate)>,
+}
+
+impl GuardCursor {
+    fn new(input: &Input, arena: &TableArena, demand: DemandKey, right: bool) -> Option<Self> {
+        let bound = if right { demand.right } else { demand.left }?;
+        let source = EndpointGuards::source(input, demand, right)?;
+        if source.window.first >= source.window.end {
+            return None;
+        }
+        let projected = match bound {
+            // The ordinary seed already checks guards on a ground source term.
+            Endpoint::Ground(term) if term == source.term => return None,
+            Endpoint::Ground(_) => None,
+            Endpoint::Projected(_, _) => {
+                let endpoint = EndpointGuards::projected(arena, demand, right)?;
+                if endpoint.window.first >= endpoint.window.end {
+                    return None;
+                }
+                Some(ProjectedGuardScan {
+                    endpoint,
+                    next_guard: 0,
+                    columns: HashSet::new(),
+                    candidates: Vec::new(),
+                    next_candidate: 0,
+                })
+            }
+        };
+        Some(Self {
+            right,
+            source,
+            next_source: 0,
+            source_columns: HashSet::new(),
+            source_guard: None,
+            projected,
+            probe: None,
+        })
+    }
+
+    fn step(&mut self, scope: Scope<'_>, arena: &TableArena, demand: DemandKey) -> GuardStep {
+        if let Some((probe, candidate)) = self.probe.take() {
+            return match probe.step(scope) {
+                SortProbeStep::Pending(probe) => {
+                    self.probe = Some((probe, candidate));
+                    GuardStep::Pending
+                }
+                SortProbeStep::Refuted => GuardStep::Found(candidate),
+                SortProbeStep::Possible => GuardStep::Pending,
+            };
+        }
+
+        let Some(source_guard) = self.source_guard else {
+            let offset = self.next_source;
+            if offset >= self.source.window.end - self.source.window.first {
+                return GuardStep::Absent;
+            }
+            self.next_source += 1;
+            if let Some(column) = self.source.source_column(scope, offset) {
+                if self.source_columns.insert(column) {
+                    self.source_guard = Some(offset);
+                }
+            }
+            return GuardStep::Pending;
+        };
+
+        let bound_guard = if let Some(projected) = &mut self.projected {
+            let offset = projected.next_guard;
+            if offset < projected.endpoint.window.end - projected.endpoint.window.first {
+                // Read the projected window once, before probing its first source column.
+                projected.next_guard += 1;
+                if let Some(column) = projected.endpoint.projected_column(scope, arena, offset) {
+                    if projected.columns.insert(column) {
+                        projected.candidates.push(offset);
+                    }
+                }
+                return GuardStep::Pending;
+            }
+            let Some(&candidate) = projected.candidates.get(projected.next_candidate) else {
+                return GuardStep::Absent;
+            };
+            projected.next_candidate += 1;
+            if projected.next_candidate == projected.candidates.len() {
+                projected.next_candidate = 0;
+                self.source_guard = None;
+            }
+            Some(candidate)
+        } else {
+            self.source_guard = None;
+            None
+        };
+
+        let candidate = GuardCandidate {
+            source_guard,
+            bound_guard,
+        };
+        self.probe = SortProbe::new(
+            scope,
+            Some(arena),
+            demand,
+            self.right,
+            source_guard,
+            bound_guard,
+        )
+        .map(|probe| (probe, candidate));
+        GuardStep::Pending
+    }
+}
+
+struct GuardWork {
+    demand: DemandKey,
+    seed: Seed,
+    cursor: GuardCursor,
+}
+
+impl GuardWork {
+    fn new(input: &Input, arena: &TableArena, demand: DemandKey, seed: Seed) -> Option<Self> {
+        let cursor = GuardCursor::new(input, arena, demand, false)
+            .or_else(|| GuardCursor::new(input, arena, demand, true))?;
+        Some(Self {
+            demand,
+            seed,
+            cursor,
+        })
+    }
+
+    fn step(&mut self, scope: Scope<'_>, arena: &TableArena) -> GuardStep {
+        let step = self.cursor.step(scope, arena, self.demand);
+        if matches!(step, GuardStep::Absent) && !self.cursor.right {
+            if let Some(cursor) = GuardCursor::new(scope.input, arena, self.demand, true) {
+                self.cursor = cursor;
+                return GuardStep::Pending;
+            }
+        }
+        step
     }
 }
 
@@ -663,6 +834,21 @@ impl Saturation {
         }
     }
 
+    fn guard_or_seed(
+        &mut self,
+        request: &mut Request,
+        input: &Input,
+        key: DemandKey,
+        seed: Seed,
+    ) -> Option<()> {
+        if let Some(work) = GuardWork::new(input, &self.spans.arena, key, seed) {
+            request.work.push_front(Work::Guard(Box::new(work)));
+            Some(())
+        } else {
+            self.seed(request, input, key, seed)
+        }
+    }
+
     fn open(&mut self, request: &mut Request, scope: Scope<'_>, key: DemandKey) -> Option<()> {
         let copy = |converse| Consumer {
             demand: key,
@@ -679,7 +865,7 @@ impl Saturation {
                 if let Some(work) = ClashWork::new(scope.input, arena, key, seed) {
                     request.work.push_front(Work::Clash(work));
                 } else {
-                    self.seed(request, scope.input, key, seed)?;
+                    self.guard_or_seed(request, scope.input, key, seed)?;
                 }
             }
             Instruction::Call { definition } => {
@@ -748,13 +934,29 @@ impl Saturation {
                     Some(())
                 }
                 ClashStep::Found => {
-                    request.opened.get_mut(&work.demand)?.clash = Some(Box::new(ClashPath {
+                    request.opened.get_mut(&work.demand)?.clash = Some(Box::new(DemandClash {
                         right: work.right,
-                        bits: work.path,
+                        reason: ClashReason::Constructor(work.path),
                     }));
                     Some(())
                 }
-                ClashStep::Absent => self.seed(request, scope.input, work.demand, work.seed),
+                ClashStep::Absent => {
+                    self.guard_or_seed(request, scope.input, work.demand, work.seed)
+                }
+            },
+            Work::Guard(mut work) => match work.step(scope, &self.spans.arena) {
+                GuardStep::Pending => {
+                    request.work.push_front(Work::Guard(work));
+                    Some(())
+                }
+                GuardStep::Found(candidate) => {
+                    request.opened.get_mut(&work.demand)?.clash = Some(Box::new(DemandClash {
+                        right: work.cursor.right,
+                        reason: ClashReason::Sort(candidate),
+                    }));
+                    Some(())
+                }
+                GuardStep::Absent => self.seed(request, scope.input, work.demand, work.seed),
             },
             Work::MeetBucket {
                 fact,
@@ -1292,10 +1494,10 @@ impl TableExport {
                 self.clashes.push(SeedClash {
                     demand: clash.demand,
                     right: clash.right,
-                    path: Window {
+                    reason: SeedConflict::Constructor(Window {
                         first: clash.first,
                         end: self.clash_paths.len(),
-                    },
+                    }),
                 });
                 self.current_clash = None;
             }
@@ -1319,12 +1521,24 @@ impl TableExport {
         match self.demands.next() {
             Some((demand, table)) => {
                 if let Some(clash) = table.clash {
-                    self.current_clash = Some(ClashExport {
-                        demand,
-                        right: clash.right,
-                        first: self.clash_paths.len(),
-                        bits: clash.bits.into_iter(),
-                    });
+                    match clash.reason {
+                        ClashReason::Constructor(bits) => {
+                            self.current_clash = Some(ClashExport {
+                                demand,
+                                right: clash.right,
+                                first: self.clash_paths.len(),
+                                bits: bits.into_iter(),
+                            });
+                        }
+                        ClashReason::Sort(candidate) => self.clashes.push(SeedClash {
+                            demand,
+                            right: clash.right,
+                            reason: SeedConflict::Sort {
+                                source_guard: candidate.source_guard,
+                                bound_guard: candidate.bound_guard,
+                            },
+                        }),
+                    }
                 }
                 self.current = Some((demand, table.facts.into_iter(), Vec::new()));
                 None

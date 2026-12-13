@@ -610,6 +610,7 @@ private theorem entry_exact {scope : ground.Scope} {tape : source.SourceTape}
     {instruction : Usize} {keys : family.ColumnKeys} {emptyFrom : Option Usize} {empty : Bool}
     (sourceAt : SourceAt raw query tape)
     (groundAt : GroundCertificate.ScopeAt tape scope spell decode (sourceProgram raw).sorts)
+    (automaton : GroundAutomaton.AutomatonAt tape scope.automaton spell (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val)
     (entriesAt : claim.entries.deref = entries)
     (tableAt : ∀ snapshot, claim.table = some snapshot → TableScan.Accepted scope snapshot)
@@ -703,7 +704,7 @@ private theorem entry_exact {scope : ground.Scope} {tape : source.SourceTape}
         subst address
         rw [TableScan.rows_eval, bind_ok] at checked
         have present : (TableScan.selected selectedTable (TableScan.unbound instruction)).isSome := by simpa using checked
-        exact TableCertificate.exact_unbound_pairs sourceAt groundAt bodies typed
+        exact TableCertificate.exact_unbound_pairs sourceAt groundAt automaton bodies typed
           (tableAt selectedTable kept) present
       · simp at checked
   | Union left right =>
@@ -1204,13 +1205,16 @@ private theorem accepted_entries {scope : ground.Scope} {tape : source.SourceTap
     {claim : family.FamilyClaim} (tableAt : TableChecked scope claim)
     (tested : EntriesChecked scope claim claim.entries.val.length) (limit : Nat)
     (inside : limit ≤ claim.entries.val.length) :
-    AgreeBefore tape raw spell decode claim.table claim.entries.deref limit ∧
+    (GroundAutomaton.AutomatonAt tape scope.automaton spell (sourceProgram raw).sorts →
+      AgreeBefore tape raw spell decode claim.table claim.entries.deref limit) ∧
       KeyedBefore tape (sourceProgram raw).sorts.interp spell decode claim.table claim.entries.deref limit ∧
       EmptyBefore tape (sourceProgram raw).sorts.interp spell decode claim.table claim.entries.val limit := by
   induction limit with
   | zero =>
-    exact ⟨fun before => (Nat.not_lt_zero _ before).elim, fun before => (Nat.not_lt_zero _ before).elim,
+    refine ⟨?_, fun before => (Nat.not_lt_zero _ before).elim,
       fun before => (Nat.not_lt_zero _ before).elim⟩
+    intro _ earlier _ _ before
+    exact (Nat.not_lt_zero earlier before).elim
   | succ index ih =>
     have here : index < claim.entries.val.length := by omega
     let cursor := Usize.ofNatCore index (here.trans claim.entries.len.hmax)
@@ -1229,12 +1233,12 @@ private theorem accepted_entries {scope : ground.Scope} {tape : source.SourceTap
         subst earlier
         exact .inr ⟨rfl, Option.some.inj (stored.symm.trans read)⟩
     refine ⟨?_, ?_, ?_⟩
-    · intro earlier value expression before stored typed
+    · intro model earlier value expression before stored typed
       rcases last before (by simpa only [Runtime.Term.deref_list] using stored) with earlierAt | ⟨rfl, rfl⟩
-      · exact prior earlierAt stored typed
+      · exact prior model earlierAt stored typed
       · cases value
-        exact entry_exact sourceAt groundAt bodies rfl (fun _ => tableAt)
-          atEntry typed source metadata known knownEmpty prior
+        exact entry_exact sourceAt groundAt model bodies rfl (fun _ => tableAt)
+          atEntry typed source metadata known knownEmpty (prior model)
     · intro earlier value before stored
       rcases last before (by simpa only [Runtime.Term.deref_list] using stored) with earlierAt | ⟨rfl, rfl⟩
       · exact known earlierAt stored
@@ -1303,6 +1307,7 @@ theorem checked_entry_pairs {scope : ground.Scope} {tape : source.SourceTape}
     {raw : RawProgram} {query expr : RawExpr} {spell : Nat → Sym} {decode : Nat → GTerm}
     {claim : family.FamilyClaim} (sourceAt : SourceAt raw query tape)
     (groundAt : GroundCertificate.ScopeAt tape scope spell decode (sourceProgram raw).sorts)
+    (automaton : GroundAutomaton.AutomatonAt tape scope.automaton spell (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val)
     (accepted : CheckedPrefix scope claim .Accepted)
     {id : Usize} {entry : family.ClaimEntry} (stored : claim.entries.val[id.val]? = some entry)
@@ -1312,7 +1317,7 @@ theorem checked_entry_pairs {scope : ground.Scope} {tape : source.SourceTape}
   obtain ⟨tableAt, tested, _⟩ := accepted
   obtain ⟨agreed, _, _⟩ := accepted_entries sourceAt groundAt bodies tableAt tested
     claim.entries.val.length le_rfl
-  have exactAt := agreed (List.getElem?_eq_some_iff.mp stored).choose
+  have exactAt := agreed automaton (List.getElem?_eq_some_iff.mp stored).choose
     (by simpa only [Runtime.Term.deref_list] using stored) typed
   simpa only [Runtime.Term.deref_list] using exactAt
 
@@ -1322,6 +1327,7 @@ theorem check_exact {scope : ground.Scope} {tape : source.SourceTape}
     {raw : RawProgram} {query : RawExpr} {spell : Nat → Sym} {decode : Nat → GTerm} {claim : family.FamilyClaim}
     (sourceAt : SourceAt raw query tape)
     (groundAt : GroundCertificate.ScopeAt tape scope spell decode (sourceProgram raw).sorts)
+    (automaton : GroundAutomaton.AutomatonAt tape scope.automaton spell (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val)
     (root : scope.input.root = tape.root)
     (accepted : CheckedPrefix scope claim .Accepted) :
@@ -1335,7 +1341,7 @@ theorem check_exact {scope : ground.Scope} {tape : source.SourceTape}
   have typed : ExprAt tape entry.instruction query := by
     rw [instruction, root]
     exact sourceAt.queryAt
-  have exactPairs := agreed (by omega : cursor.val < claim.entries.val.length)
+  have exactPairs := agreed automaton (by omega : cursor.val < claim.entries.val.length)
     (by simpa only [Runtime.Term.deref_list] using read) typed
   rw [Runtime.Term.deref_list] at exactPairs
   exact ⟨cursor.val, last, exactPairs, publication_size_checked cached⟩

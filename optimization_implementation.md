@@ -56,7 +56,11 @@ remaining backend capabilities are tracked below.
   prune constructor conflicts against the projected span.
 - [x] Prune deeper constructor mismatches under ground and projected
   endpoints. Check a path to an incompatible pair one edge per credit.
-- [ ] Propagate residual constraints into demand pruning.
+- [x] Prune an endpoint demand when its ground value fails a required
+  sort or its projected sort is disjoint from a required source sort.
+  Check one automaton state per credit for projected endpoints.
+- [ ] Propagate residual constraints through term dependencies and across
+  both endpoints of a demand.
 - [x] Replay symbolic meet and sequence derivations for partial tables in
   the same checker used for finite closure. Share the replay arena across
   facts and use constructor buckets to select symbolic meet candidates.
@@ -265,6 +269,9 @@ The native producer compares each reached pair of DAG nodes at most once per
 probe. Exact offers store the path to a constructor clash in a shared
 buffer. The checker follows the path from the selected demand endpoint
 and releases the witnesses after admission.
+Sort refutations retain guard offsets. The checker resolves their sorts
+on the demanded endpoints and verifies disjointness in the checked tree
+automaton.
 Join direction still favors ground restrictions and known finite seeds.
 The public ledger records protected ranges and each family in service order.
 Public answer positions use `u128`. Reference rows and family IDs retain

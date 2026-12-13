@@ -213,6 +213,8 @@ theorem public_root_start {started after : query.Query} {credits : Nat} {tape : 
     (sourceAt : SourceCertificate.SourceAt program root tape)
     (groundAt : GroundCertificate.ScopeAt tape (FamilyGate.scopeOf started) spell decode
       (DirectReference.sourceProgram program).sorts)
+    (automaton : GroundAutomaton.AutomatonAt tape (FamilyGate.scopeOf started).automaton spell
+      (DirectReference.sourceProgram program).sorts)
     (bodies : tape.bodies.val = (FamilyGate.scopeOf started).input.bodies.val)
     (rootAt : (FamilyGate.scopeOf started).input.root = tape.root)
     (published : after.exact = some exact) (ran : after.cardinality exact.root = .ok (some cursor)) :
@@ -230,7 +232,7 @@ theorem public_root_start {started after : query.Query} {credits : Nat} {tape : 
     omega
   obtain ⟨sameClaim, sameRoot, ready⟩ := public_start_exact trace noFamily unpublished noAdmission emptyPartial
     sourceAt groundAt bodies published stored bound ran
-  obtain ⟨finalId, finalAt, exactPairs, _⟩ := FamilyCertificate.check_exact sourceAt groundAt bodies rootAt verified
+  obtain ⟨finalId, finalAt, exactPairs, _⟩ := FamilyCertificate.check_exact sourceAt groundAt automaton bodies rootAt verified
   have terminal : finalId = exact.root.val := by omega
   rw [sameClaim, sameRoot, ← terminal]
   exact ⟨ready, exactPairs⟩

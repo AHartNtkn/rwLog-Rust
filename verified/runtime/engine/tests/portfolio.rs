@@ -327,6 +327,64 @@ fn projected_demand_certifies_a_nested_constructor_clash() {
 }
 
 #[test]
+fn projected_demand_certifies_disjoint_endpoint_sorts() {
+    let span = |l, r, c| Expr::Span(Span { l, r, c });
+    let app = |name, arg| SourceTerm::App(Box::new(symbol(name)), Box::new(arg));
+    let seq = |left, right| Expr::Seq(Box::new(left), Box::new(right));
+    let union = |left, right| Expr::Or(Box::new(left), Box::new(right));
+    let x = SourceTerm::Var(0);
+    let term = app("f", x.clone());
+    let fixed = app("f", symbol("a"));
+    let grow = union(
+        span(symbol("b"), symbol("b"), vec![]),
+        seq(call("grow"), span(x.clone(), app("s", x), vec![])),
+    );
+    let bad = span(
+        term.clone(),
+        symbol("b"),
+        vec![app("BadAtom", symbol("b")), app("Bad", term.clone())],
+    );
+    let p = union(
+        call("p"),
+        union(span(fixed.clone(), fixed, vec![]), seq(bad, call("grow"))),
+    );
+    let sort = |root: &str, args| SourceSortDef {
+        cases: vec![(root.into(), args)],
+        rest: None,
+    };
+    let source = SourceProgram {
+        defs: vec![("grow".into(), grow), ("p".into(), p)],
+        sorts: vec![
+            ("GoodAtom".into(), sort("a", vec![])),
+            ("BadAtom".into(), sort("b", vec![])),
+            ("Good".into(), sort("f", vec![Some("GoodAtom".into())])),
+            ("Bad".into(), sort("f", vec![Some("BadAtom".into())])),
+        ],
+    };
+    let root = seq(
+        span(
+            symbol("a"),
+            term.clone(),
+            vec![app("GoodAtom", symbol("a")), app("Good", term)],
+        ),
+        call("p"),
+    );
+    let mut query = start(source, root, Default::default()).expect("well-formed source");
+    let finished = (0..4_000)
+        .map(|_| query.advance(1))
+        .find(|advance| advance.status != EngineStatus::Pending)
+        .expect("the disjoint guards must close the projected demand");
+    assert_eq!(finished.status, EngineStatus::Complete);
+    let answers = query.answers();
+    assert!(finished.emitted.into_iter().any(|index| {
+        let Some(Answer::Family(id)) = answers.get(index) else {
+            return false;
+        };
+        matches!(answers.node(id), Some(FamilyNode::Table(_)))
+    }));
+}
+
+#[test]
 fn blocked_table_offers_its_rows_before_exact_symbolic_fallback() {
     let zero = symbol("z");
     let seed = Expr::Span(Span {

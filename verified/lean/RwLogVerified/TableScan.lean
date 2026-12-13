@@ -424,6 +424,167 @@ def SeedRefutation (input : machine.Input) (arena : Option table.TableArena)
   ∃ right root leaf, table.PatternPair.new input arena demand right = .ok (some root) ∧
     PatternPath input arena root leaf ∧ leaf.compare input arena = .ok .Clash
 
+def StateExcluded (automaton : ground.Automaton) (first second state : Usize) : Prop :=
+  ground.column_member automaton first state = .ok (some false) ∨
+  ground.column_member automaton second state = .ok (some false)
+
+def SortConflict (automaton : ground.Automaton) : table.SortProbe → Prop
+  | .Ground column term => ∃ state, ground.source_state automaton term = .ok (some state) ∧
+      ground.column_member automaton column state = .ok (some false)
+  | .Projected first second _ limit => ∀ state : Usize, state.val < limit.val →
+      StateExcluded automaton first second state
+
+inductive SortScanned (automaton : ground.Automaton) : table.SortProbe → table.SortProbe → Prop where
+  | ground (column term : Usize) :
+      SortScanned automaton (.Ground column term) (.Ground column term)
+  | projected {first second cursor limit : Usize}
+      (excluded : ∀ state : Usize, state.val < cursor.val → StateExcluded automaton first second state) :
+      SortScanned automaton (.Projected first second 0#usize limit) (.Projected first second cursor limit)
+
+def SeedSortRefutation (scope : ground.Scope) (arena : Option table.TableArena)
+    (demand : table.DemandKey) : Prop :=
+  ∃ right sourceGuard boundGuard probe,
+    table.SortProbe.new scope arena demand right sourceGuard boundGuard = .ok (some probe) ∧
+    SortConflict scope.automaton probe
+
+def SortRefutationAt (scope : ground.Scope) (arena : Option table.TableArena)
+    (demand : table.DemandKey) (probe : table.SortProbe) : Prop :=
+  ∃ right sourceGuard boundGuard initial,
+    table.SortProbe.new scope arena demand right sourceGuard boundGuard = .ok (some initial) ∧
+    SortScanned scope.automaton initial probe
+
+private theorem sort_probe_started {scope : ground.Scope} {arena : Option table.TableArena}
+    {key : table.DemandKey} {right : Bool} {sourceGuard : Usize} {boundGuard : Option Usize}
+    {probe : table.SortProbe}
+    (ran : table.SortProbe.new scope arena key right sourceGuard boundGuard = .ok (some probe)) :
+    SortScanned scope.automaton probe probe := by
+  unfold table.SortProbe.new at ran
+  obtain ⟨source, _, ran⟩ := returnedBind ran
+  cases source with
+  | none => simp at ran
+  | some source =>
+    obtain ⟨first, _, ran⟩ := returnedBind ran
+    cases first with
+    | none => simp at ran
+    | some first =>
+      obtain ⟨bound, _, ran⟩ := returnedBind ran
+      cases bound with
+      | none => simp at ran
+      | some endpoint =>
+        cases boundGuard with
+        | none =>
+          cases endpoint with
+          | Projected _ _ => simp at ran
+          | Ground term =>
+            obtain ⟨ground, _, ran⟩ := returnedBind ran
+            cases ground with
+            | false => simp at ran
+            | true =>
+              obtain rfl := (Option.some.inj (Result.ok_injective ran)).symm
+              exact .ground first term
+        | some offset =>
+          cases endpoint with
+          | Ground _ => simp at ran
+          | Projected _ _ =>
+            cases arena with
+            | none => simp at ran
+            | some arena =>
+              obtain ⟨endpoint, _, ran⟩ := returnedBind ran
+              cases endpoint with
+              | none => simp at ran
+              | some endpoint =>
+                obtain ⟨second, _, ran⟩ := returnedBind ran
+                cases second with
+                | none => simp at ran
+                | some second =>
+                  obtain ⟨limit, _, ran⟩ := returnedBind ran
+                  cases limit with
+                  | none => simp at ran
+                  | some limit =>
+                    obtain rfl := (Option.some.inj (Result.ok_injective ran)).symm
+                    exact .projected (fun _ below => (Nat.not_lt_zero _ below).elim)
+
+private theorem checked_false {bit : Option Bool}
+    (ran : (match bit with
+      | none => ok false
+      | some accepted => if accepted then ok false else ok true) = .ok true) :
+    bit = some false := by
+  cases bit with
+  | none => simp at ran
+  | some accepted => cases accepted <;> simp_all
+
+private theorem sort_probe_stepped {scope : ground.Scope} {initial probe : table.SortProbe}
+    {result : table.SortProbeStep} (tracked : SortScanned scope.automaton initial probe)
+    (ran : probe.step scope = .ok result) :
+    match result with
+    | .Pending next => SortScanned scope.automaton initial next
+    | .Refuted => SortConflict scope.automaton initial
+    | .Possible => True := by
+  cases tracked with
+  | ground column term =>
+    simp only [table.SortProbe.step] at ran
+    obtain ⟨cached, read, ran⟩ := returnedBind ran
+    cases cached with
+    | none =>
+      obtain rfl := (Result.ok_injective ran).symm
+      trivial
+    | some state =>
+      obtain ⟨bit, checked, ran⟩ := returnedBind ran
+      cases bit with
+      | none =>
+        obtain rfl := (Result.ok_injective ran).symm
+        trivial
+      | some accepted =>
+        cases accepted with
+        | false =>
+          obtain rfl := (Result.ok_injective ran).symm
+          exact ⟨state, read, checked⟩
+        | true =>
+          obtain rfl := (Result.ok_injective ran).symm
+          trivial
+  | @projected first second cursor limit excluded =>
+    simp only [table.SortProbe.step] at ran
+    split at ran
+    · rename_i complete
+      obtain rfl := (Result.ok_injective ran).symm
+      have reached : limit.val ≤ cursor.val := by scalar_tac
+      exact fun state below => excluded state (by omega)
+    · have advance (rejected : StateExcluded scope.automaton first second cursor)
+          (advanced : (do
+            let next ← cursor + 1#usize
+            ok (table.SortProbeStep.Pending (.Projected first second next limit))) = .ok result) :
+          match result with
+          | .Pending next => SortScanned scope.automaton (.Projected first second 0#usize limit) next
+          | .Refuted => SortConflict scope.automaton (.Projected first second 0#usize limit)
+          | .Possible => True := by
+        obtain ⟨next, moved, returned⟩ := returnedBind advanced
+        obtain rfl := (Result.ok_injective returned).symm
+        have add := UScalar.add_equiv cursor 1#usize
+        rw [moved] at add
+        have nextAt : next.val = cursor.val + 1 := add.2.1
+        apply SortScanned.projected
+        intro state before
+        by_cases below : state.val < cursor.val
+        · exact excluded state below
+        · obtain rfl : state = cursor := UScalar.eq_of_val_eq (by omega)
+          exact rejected
+      obtain ⟨firstBit, readFirst, ran⟩ := returnedBind ran
+      obtain ⟨firstBad, firstChecked, ran⟩ := returnedBind ran
+      cases firstBad with
+      | true =>
+        rw [ite_eq_left (show true = true from rfl)] at ran
+        cases result <;> exact advance (.inl (checked_false firstChecked ▸ readFirst)) ran
+      | false =>
+        obtain ⟨secondBit, readSecond, ran⟩ := returnedBind ran
+        obtain ⟨secondBad, secondChecked, ran⟩ := returnedBind ran
+        cases secondBad with
+        | true =>
+          rw [ite_eq_left (show true = true from rfl)] at ran
+          cases result <;> exact advance (.inr (checked_false secondChecked ▸ readSecond)) ran
+        | false =>
+          obtain rfl := (Result.ok_injective ran).symm
+          trivial
+
 private theorem borrowed_arena (snapshot : table.TableClaim) :
     (match snapshot.arena with
       | none => ok none
@@ -434,8 +595,11 @@ theorem seed_refutation_opened {scope : ground.Scope} {snapshot : table.TableCla
     {demand : Usize} {entry : table.DemandRows} {after : table.Scan}
     (stored : snapshot.demands.val[demand.val]? = some entry)
     (ran : table.begin_seed_refutation scope snapshot demand = .ok after) :
-    after = .Rejected ∨ ∃ clash cursor pair, after = .RefuteSeed demand clash cursor pair ∧
-      SeedRefutationAt scope.input snapshot.arena entry.demand pair := by
+    after = .Rejected ∨
+      (∃ clash cursor pair, after = .RefuteSeed demand clash cursor pair ∧
+        SeedRefutationAt scope.input snapshot.arena entry.demand pair) ∨
+      (∃ probe, after = .RefuteSort demand probe ∧
+        SortRefutationAt scope snapshot.arena entry.demand probe) := by
   have indexed :
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice table.DemandRows)
         snapshot.demands demand = .ok entry := by
@@ -458,18 +622,29 @@ theorem seed_refutation_opened {scope : ground.Scope} {snapshot : table.TableCla
       | false => exact .inl (Result.ok_injective ran).symm
       | true =>
         rw [ite_eq_left (show true = true from rfl)] at ran
-        split at ran
-        · exact .inl (Result.ok_injective ran).symm
-        · split at ran
+        obtain ⟨arena, borrowed, ran⟩ := returnedBind ran
+        obtain rfl := Result.ok_injective (borrowed.symm.trans (borrowed_arena snapshot))
+        cases reason : witness.reason with
+        | Constructor path =>
+          simp only [reason] at ran
+          split at ran
           · exact .inl (Result.ok_injective ran).symm
-          · obtain ⟨arena, borrowed, ran⟩ := returnedBind ran
-            obtain rfl := Result.ok_injective (borrowed.symm.trans (borrowed_arena snapshot))
-            obtain ⟨opened, started, ran⟩ := returnedBind ran
-            cases opened with
-            | none => exact .inl (Result.ok_injective ran).symm
-            | some pair =>
-              exact .inr ⟨clash, witness.path.first, pair, (Result.ok_injective ran).symm,
-                witness.right, pair, started, .root⟩
+          · split at ran
+            · exact .inl (Result.ok_injective ran).symm
+            · obtain ⟨opened, started, ran⟩ := returnedBind ran
+              cases opened with
+              | none => exact .inl (Result.ok_injective ran).symm
+              | some pair =>
+                exact .inr (.inl ⟨clash, path.first, pair, (Result.ok_injective ran).symm,
+                  witness.right, pair, started, .root⟩)
+        | «Sort» sourceGuard boundGuard =>
+          simp only [reason] at ran
+          obtain ⟨opened, started, ran⟩ := returnedBind ran
+          cases opened with
+          | none => exact .inl (Result.ok_injective ran).symm
+          | some probe =>
+            exact .inr (.inr ⟨probe, (Result.ok_injective ran).symm,
+              witness.right, sourceGuard, boundGuard, probe, started, sort_probe_started started⟩)
 
 theorem seed_refutation_step {scope : ground.Scope} {snapshot : table.TableClaim}
     {demand clash position : Usize} {entry : table.DemandRows} {pair : table.PatternPair}
@@ -487,39 +662,68 @@ theorem seed_refutation_step {scope : ground.Scope} {snapshot : table.TableClaim
     rw [read] at ran
     exact .inl (Result.ok_injective ran).symm
   | some witness =>
-    rw [read] at ran
-    obtain ⟨arena, borrowed, ran⟩ := returnedBind ran
-    obtain rfl := Result.ok_injective (borrowed.symm.trans (borrowed_arena snapshot))
-    obtain ⟨choice, _, ran⟩ := returnedBind ran
-    obtain ⟨state, compared, ran⟩ := returnedBind ran
-    obtain ⟨right, root, opened, path⟩ := tracked
-    cases state with
-    | Stop => exact .inl (Result.ok_injective ran).symm
-    | Clash =>
-      cases choice with
-      | some _ => exact .inl (Result.ok_injective ran).symm
-      | none =>
-        dsimp only at ran
-        split at ran
-        · obtain ⟨next, advanced, accepted⟩ := returnedBind ran
-          have add := UScalar.add_equiv demand 1#usize
-          rw [advanced] at add
-          exact .inr (.inr ⟨next, (Result.ok_injective accepted).symm, add.2.1,
-            right, root, pair, opened, path, compared⟩)
-        · exact .inl (Result.ok_injective ran).symm
-    | Branch function argument =>
-      cases choice with
-      | none => exact .inl (Result.ok_injective ran).symm
-      | some side =>
-        have child_at : (if side then ok argument else ok function) =
-            .ok (if side then argument else function) := by cases side <;> rfl
-        obtain ⟨child, selected, ran⟩ := returnedBind ran
-        obtain rfl := Result.ok_injective (selected.symm.trans child_at)
-        obtain ⟨cursor, _, ran⟩ := returnedBind ran
-        refine .inr (.inl ⟨cursor, _, (Result.ok_injective ran).symm, right, root, opened, ?_⟩)
-        cases side
-        · exact .function path compared
-        · exact .argument path compared
+    cases reason : witness.reason with
+    | «Sort» _ _ =>
+      simp only [read, reason] at ran
+      exact .inl (Result.ok_injective ran).symm
+    | Constructor path =>
+      simp only [read, reason] at ran
+      obtain ⟨arena, borrowed, ran⟩ := returnedBind ran
+      obtain rfl := Result.ok_injective (borrowed.symm.trans (borrowed_arena snapshot))
+      obtain ⟨choice, _, ran⟩ := returnedBind ran
+      obtain ⟨state, compared, ran⟩ := returnedBind ran
+      obtain ⟨right, root, opened, path⟩ := tracked
+      cases state with
+      | Stop => exact .inl (Result.ok_injective ran).symm
+      | Clash =>
+        cases choice with
+        | some _ => exact .inl (Result.ok_injective ran).symm
+        | none =>
+          dsimp only at ran
+          split at ran
+          · obtain ⟨next, advanced, accepted⟩ := returnedBind ran
+            have add := UScalar.add_equiv demand 1#usize
+            rw [advanced] at add
+            exact .inr (.inr ⟨next, (Result.ok_injective accepted).symm, add.2.1,
+              right, root, pair, opened, path, compared⟩)
+          · exact .inl (Result.ok_injective ran).symm
+      | Branch function argument =>
+        cases choice with
+        | none => exact .inl (Result.ok_injective ran).symm
+        | some side =>
+          have child_at : (if side then ok argument else ok function) =
+              .ok (if side then argument else function) := by cases side <;> rfl
+          obtain ⟨child, selected, ran⟩ := returnedBind ran
+          obtain rfl := Result.ok_injective (selected.symm.trans child_at)
+          obtain ⟨cursor, _, ran⟩ := returnedBind ran
+          refine .inr (.inl ⟨cursor, _, (Result.ok_injective ran).symm, right, root, opened, ?_⟩)
+          cases side
+          · exact .function path compared
+          · exact .argument path compared
+
+theorem sort_refutation_step {scope : ground.Scope} {snapshot : table.TableClaim}
+    {demand : Usize} {entry : table.DemandRows} {probe : table.SortProbe} {after : table.Scan}
+    (tracked : SortRefutationAt scope snapshot.arena entry.demand probe)
+    (ran : table.check_sort_refutation scope demand probe = .ok after) :
+    after = .Rejected ∨
+      (∃ next, after = .RefuteSort demand next ∧ SortRefutationAt scope snapshot.arena entry.demand next) ∨
+      (∃ next, after = .Closure next ∧ next.val = demand.val + 1 ∧
+        SeedSortRefutation scope snapshot.arena entry.demand) := by
+  obtain ⟨right, sourceGuard, boundGuard, initial, started, scanned⟩ := tracked
+  unfold table.check_sort_refutation at ran
+  obtain ⟨state, stepped, returned⟩ := returnedBind ran
+  have certified := sort_probe_stepped scanned stepped
+  cases state with
+  | Possible => exact .inl (Result.ok_injective returned).symm
+  | Pending next =>
+    exact .inr (.inl ⟨next, (Result.ok_injective returned).symm,
+      right, sourceGuard, boundGuard, initial, started, certified⟩)
+  | Refuted =>
+    obtain ⟨next, advanced, accepted⟩ := returnedBind returned
+    have add := UScalar.add_equiv demand 1#usize
+    rw [advanced] at add
+    exact .inr (.inr ⟨next, (Result.ok_injective accepted).symm, add.2.1,
+      right, sourceGuard, boundGuard, initial, started, certified⟩)
 
 def Coverage (scope : ground.Scope) (snapshot : table.TableClaim)
     (demand : table.DemandKey) (output : Slice table.Row) : source.Instruction → Prop
@@ -529,7 +733,7 @@ def Coverage (scope : ground.Scope) (snapshot : table.TableClaim)
       | .Unsupported => ∃ span, HasValue output.val (.Span span false)
       | .Empty => True
       | .Pair a b => Has output.val (a, b)) ∨
-    SeedRefutation scope.input snapshot.arena demand
+    SeedRefutation scope.input snapshot.arena demand ∨ SeedSortRefutation scope snapshot.arena demand
   | .Conv body => ∃ child, selected snapshot ⟨body, demand.right, demand.left⟩ = some child ∧
       ∀ value, HasValue child.val value → HasValue output.val (reversedValue value)
   | .Call definition => ∃ body child, scope.input.bodies.val[definition.val]? = some body ∧

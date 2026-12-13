@@ -4,7 +4,7 @@ use crate::family_spans::{Operand, SpanWork, SpanWorkStep};
 use crate::ground::{self, Scope, Seed};
 use crate::machine::{Binary, Input, Row as SpanRow};
 use crate::source::{Instruction, Window, APPLICATION, SYMBOL};
-use crate::span_match::{pattern_node, PatternArena};
+use crate::span_match::{pattern_node, sort_requirement, PatternArena};
 use rwlog_graph::lowering::{stack_pop, stack_push, Stack};
 use rwlog_term::Node;
 
@@ -273,7 +273,7 @@ pub struct TableClaim {
     pub demands: Vec<DemandRows>,
     pub arena: Option<TableArena>,
     pub products: Vec<Product>,
-    /// Scoped constructor refutations, sorted by demand.
+    /// Scoped endpoint refutations, sorted by demand.
     pub clashes: Vec<SeedClash>,
     /// False follows a function and true follows an argument.
     pub clash_paths: Vec<bool>,
@@ -282,7 +282,180 @@ pub struct TableClaim {
 pub struct SeedClash {
     pub demand: DemandKey,
     pub right: bool,
-    pub path: Window,
+    pub reason: SeedConflict,
+}
+
+#[derive(Clone, Copy)]
+pub enum SeedConflict {
+    Constructor(Window),
+    Sort {
+        source_guard: usize,
+        bound_guard: Option<usize>,
+    },
+}
+
+#[derive(Clone, Copy)]
+pub struct EndpointGuards {
+    pub term: usize,
+    pub window: Window,
+}
+
+impl EndpointGuards {
+    pub fn source(input: &Input, key: DemandKey, right: bool) -> Option<Self> {
+        match input.instructions.get(key.instruction) {
+            Some(&Instruction::Span {
+                left,
+                right: last,
+                guards,
+            }) => Some(Self {
+                term: if right { last } else { left },
+                window: guards,
+            }),
+            _ => None,
+        }
+    }
+
+    pub fn projected(arena: &TableArena, key: DemandKey, right: bool) -> Option<Self> {
+        let bound = if right { key.right } else { key.left };
+        let Some(Endpoint::Projected(span, select_right)) = bound else {
+            return None;
+        };
+        let Some(row) = arena.spans.get(span) else {
+            return None;
+        };
+        Some(Self {
+            term: if select_right { row.right } else { row.left },
+            window: Window {
+                first: row.first_guard,
+                end: row.end_guard,
+            },
+        })
+    }
+
+    fn column(
+        self,
+        automaton: &ground::Automaton,
+        pattern: PatternArena<'_>,
+        guards: &[usize],
+        offset: usize,
+    ) -> Option<usize> {
+        let Some(index) = self.window.first.checked_add(offset) else {
+            return None;
+        };
+        if index >= self.window.end {
+            return None;
+        }
+        let Some(&guard) = guards.get(index) else {
+            return None;
+        };
+        match sort_requirement(automaton, pattern, guard) {
+            Some((term, column)) if term == self.term => Some(column),
+            _ => None,
+        }
+    }
+
+    pub fn source_column(self, scope: Scope<'_>, offset: usize) -> Option<usize> {
+        self.column(
+            scope.automaton,
+            PatternArena::Source(&scope.input.terms),
+            &scope.input.guards,
+            offset,
+        )
+    }
+
+    pub fn projected_column(
+        self,
+        scope: Scope<'_>,
+        arena: &TableArena,
+        offset: usize,
+    ) -> Option<usize> {
+        self.column(
+            scope.automaton,
+            PatternArena::Generated(&arena.nodes),
+            &arena.guards,
+            offset,
+        )
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum SortProbe {
+    Ground(usize, usize),
+    Projected(usize, usize, usize, usize),
+}
+
+pub enum SortProbeStep {
+    Pending(SortProbe),
+    Refuted,
+    Possible,
+}
+
+impl SortProbe {
+    pub fn new(
+        scope: Scope<'_>,
+        arena: Option<&TableArena>,
+        key: DemandKey,
+        right: bool,
+        source_guard: usize,
+        bound_guard: Option<usize>,
+    ) -> Option<Self> {
+        let Some(source) = EndpointGuards::source(scope.input, key, right) else {
+            return None;
+        };
+        let Some(first) = source.source_column(scope, source_guard) else {
+            return None;
+        };
+        let bound = if right { key.right } else { key.left };
+        match (bound, bound_guard) {
+            (Some(Endpoint::Ground(term)), None) if is_ground(scope.input, term) => {
+                Some(Self::Ground(first, term))
+            }
+            (Some(Endpoint::Projected(_, _)), Some(offset)) => {
+                let Some(arena) = arena else { return None };
+                let Some(endpoint) = EndpointGuards::projected(arena, key, right) else {
+                    return None;
+                };
+                let Some(second) = endpoint.projected_column(scope, arena, offset) else {
+                    return None;
+                };
+                let Some(end) = ground::column_size(scope.automaton, first) else {
+                    return None;
+                };
+                Some(Self::Projected(first, second, 0, end))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn step(self, scope: Scope<'_>) -> SortProbeStep {
+        match self {
+            Self::Ground(column, term) => {
+                let Some(state) = ground::source_state(scope.automaton, term) else {
+                    return SortProbeStep::Possible;
+                };
+                match ground::column_member(scope.automaton, column, state) {
+                    Some(false) => SortProbeStep::Refuted,
+                    _ => SortProbeStep::Possible,
+                }
+            }
+            Self::Projected(first, second, state, end) => {
+                if state >= end {
+                    return SortProbeStep::Refuted;
+                }
+                if matches!(
+                    ground::column_member(scope.automaton, first, state),
+                    Some(false)
+                ) || matches!(
+                    ground::column_member(scope.automaton, second, state),
+                    Some(false)
+                ) {
+                    SortProbeStep::Pending(Self::Projected(first, second, state + 1, end))
+                } else {
+                    SortProbeStep::Possible
+                }
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -471,6 +644,7 @@ pub(crate) enum Scan {
     RowsDone,
     Closure(usize),
     RefuteSeed(usize, usize, usize, PatternPair),
+    RefuteSort(usize, SortProbe),
     Copy {
         demand: usize,
         source: usize,
@@ -931,19 +1105,30 @@ fn begin_seed_refutation(scope: Scope<'_>, snapshot: &TableClaim, demand: usize)
     let Some(witness) = snapshot.clashes.get(clash) else {
         return Scan::Rejected;
     };
-    if !key_equal(witness.demand, key)
-        || witness.path.first > witness.path.end
-        || witness.path.end > snapshot.clash_paths.len()
-    {
+    if !key_equal(witness.demand, key) {
         return Scan::Rejected;
     }
     let arena = match &snapshot.arena {
         Some(arena) => Some(arena),
         None => None,
     };
-    match PatternPair::new(scope.input, arena, key, witness.right) {
-        Some(pair) => Scan::RefuteSeed(demand, clash, witness.path.first, pair),
-        None => Scan::Rejected,
+    match witness.reason {
+        SeedConflict::Constructor(path) => {
+            if path.first > path.end || path.end > snapshot.clash_paths.len() {
+                return Scan::Rejected;
+            }
+            match PatternPair::new(scope.input, arena, key, witness.right) {
+                Some(pair) => Scan::RefuteSeed(demand, clash, path.first, pair),
+                None => Scan::Rejected,
+            }
+        }
+        SeedConflict::Sort {
+            source_guard,
+            bound_guard,
+        } => match SortProbe::new(scope, arena, key, witness.right, source_guard, bound_guard) {
+            Some(probe) => Scan::RefuteSort(demand, probe),
+            None => Scan::Rejected,
+        },
     }
 }
 
@@ -958,11 +1143,14 @@ fn check_seed_refutation(
     let Some(witness) = snapshot.clashes.get(clash) else {
         return Scan::Rejected;
     };
+    let SeedConflict::Constructor(path) = witness.reason else {
+        return Scan::Rejected;
+    };
     let arena = match &snapshot.arena {
         Some(arena) => Some(arena),
         None => None,
     };
-    let direction = if position < witness.path.end {
+    let direction = if position < path.end {
         snapshot.clash_paths.get(position)
     } else {
         None
@@ -972,8 +1160,16 @@ fn check_seed_refutation(
             let child = if right { argument } else { function };
             Scan::RefuteSeed(demand, clash, position + 1, child)
         }
-        (PatternStep::Clash, None) if position == witness.path.end => Scan::Closure(demand + 1),
+        (PatternStep::Clash, None) if position == path.end => Scan::Closure(demand + 1),
         _ => Scan::Rejected,
+    }
+}
+
+fn check_sort_refutation(scope: Scope<'_>, demand: usize, probe: SortProbe) -> Scan {
+    match probe.step(scope) {
+        SortProbeStep::Pending(next) => Scan::RefuteSort(demand, next),
+        SortProbeStep::Refuted => Scan::Closure(demand + 1),
+        SortProbeStep::Possible => Scan::Rejected,
     }
 }
 
@@ -1521,6 +1717,7 @@ fn check_scan(scope: Scope<'_>, snapshot: &TableClaim, state: Scan, replay: &mut
         Scan::RefuteSeed(demand, clash, position, pair) => {
             check_seed_refutation(scope, snapshot, demand, clash, position, pair)
         }
+        Scan::RefuteSort(demand, probe) => check_sort_refutation(scope, demand, probe),
         Scan::Copy {
             demand,
             source,

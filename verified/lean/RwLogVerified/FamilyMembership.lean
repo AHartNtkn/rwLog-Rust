@@ -830,7 +830,8 @@ theorem public_contains_exact {started after : query.Query} {credits : Nat}
   obtain ⟨sameScope, certified, _, _⟩ :=
     trace.protected_service noFamily unpublished noAdmission emptyPartial
   have compiled : FamilySpans.CompiledRowsAt tape (DirectReference.sourceProgram program).sorts.interp spell key claim :=
-    FamilySpans.compiled_rows trace noFamily unpublished noAdmission emptyPartial sourceAt groundAt bodies stored
+    FamilySpans.compiled_rows trace noFamily unpublished noAdmission emptyPartial
+      sourceAt groundAt sorts bodies stored
   apply contains_exact groundAt index l r (certified claim stored) sorts compiled sourceAt bodies typed
   rw [← sameScope]
   simp only [query.Query.contains, FamilyGate.exact_family_at settled stored idBound, bind_ok,
@@ -877,7 +878,7 @@ theorem public_root_contains {started after : query.Query} {credits : Nat}
     exact ⟨rootExpr, Option.some.inj (found.symm.trans nextAt) ▸ typed⟩
   have decided := public_contains_exact trace noFamily unpublished noAdmission emptyPartial
     groundAt sorts sourceAt bodies index l r settled stored bound typedRoot ran
-  obtain ⟨lastId, lastAt, agrees, _⟩ := FamilyCertificate.check_exact sourceAt groundAt bodies root checked
+  obtain ⟨lastId, lastAt, agrees, _⟩ := FamilyCertificate.check_exact sourceAt groundAt sorts bodies root checked
   have sameLast : lastId = exact.root.val := by omega
   rw [sameLast] at agrees
   rwa [agrees] at decided

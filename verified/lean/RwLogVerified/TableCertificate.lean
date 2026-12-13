@@ -1,5 +1,6 @@
 import RwLogVerified.GroundCertificate
 import RwLogVerified.SpanEndpoints
+import RwLogVerified.SpanGuards
 import RwLogVerified.TableFactRules
 
 /-! A table certificate gives both a positive derivation for each retained
@@ -929,6 +930,228 @@ private theorem refuted_span {tape : source.SourceTape} {scope : ground.Scope}
       (fun bound selected => rhs ▸ matched.2 bound selected) started
     exact pattern_step known (pattern_path known equal path) clash
 
+private def ColumnHolds (tape : source.SourceTape) (scope : ground.Scope) (S : Sorts)
+    (column : Usize) (term : GTerm) : Prop :=
+  ∃ (code : Usize) (label : Sym), tape.symbols.val[code.val]? = some label ∧
+    ground.sort_column scope.automaton code = .ok (some column) ∧ S.Mem label term
+
+private theorem column_rejects {tape scope spell S stateAt state column term}
+    (model : GroundAutomaton.ModelAt tape scope.automaton spell S stateAt)
+    (accepted : ColumnHolds tape scope S column term) (actual : stateAt state term)
+    (rejected : ground.column_member scope.automaton column state = .ok (some false)) : False := by
+  obtain ⟨_, _, named, selected, member⟩ := accepted
+  exact Bool.false_ne_true ((model.column named selected actual rejected).mpr member)
+
+private theorem endpoint_column_read {automaton : ground.Automaton} {pattern : span_match.PatternArena}
+    {endpoint : table.EndpointGuards} {handles : Slice Usize} {offset column : Usize}
+    (ran : endpoint.column automaton pattern handles offset = .ok (some column)) :
+    ∃ (index guard : Usize), endpoint.window.first.val ≤ index.val ∧ index.val < endpoint.window.end.val ∧
+      handles.val[index.val]? = some guard ∧
+      span_match.sort_requirement automaton pattern guard = .ok (some (endpoint.term, column)) := by
+  simp only [table.EndpointGuards.column, lift, TableScan.read_slice, bind_ok] at ran
+  cases added : Usize.checked_add endpoint.window.first offset with
+  | none => simp [added] at ran
+  | some index =>
+    simp only [added] at ran
+    have sum := Usize.checked_add_bv_spec endpoint.window.first offset
+    rw [added] at sum
+    split at ran
+    · simp at ran
+    · rename_i within
+      change ¬ endpoint.window.end.val ≤ index.val at within
+      cases stored : handles.val[index.val]? with
+      | none => simp [stored] at ran
+      | some guard =>
+        simp only [stored] at ran
+        obtain ⟨found, requirement, ran⟩ := returnedBind ran
+        cases found with
+        | none => simp at ran
+        | some pair =>
+          obtain ⟨term, foundColumn⟩ := pair
+          by_cases equal : term = endpoint.term
+          · subst term
+            have same : foundColumn = column := by simpa using ran
+            subst foundColumn
+            exact ⟨index, guard, by omega, Nat.lt_of_not_ge within, stored, requirement⟩
+          · simp [equal] at ran
+
+private theorem endpoint_column_holds {tape scope spell key S stateAt pattern endpoint handles guards pat σ offset column}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (model : GroundAutomaton.ModelAt tape scope.automaton spell S stateAt)
+    (window : SpanGuards.WindowAt pattern tape spell handles endpoint.window guards)
+    (typed : PatternAt tape spell pattern endpoint.term pat)
+    (satisfies : ∀ guard ∈ guards, guard.bind σ ∈ S.interp)
+    (ran : table.EndpointGuards.column endpoint scope.automaton pattern handles offset = .ok (some column)) :
+    ColumnHolds tape scope S column (pat.bind σ) := by
+  obtain ⟨_, _, afterStart, beforeEnd, stored, recognized⟩ := endpoint_column_read ran
+  obtain ⟨_, member, shape⟩ := SpanGuards.window_pattern_at window afterStart beforeEnd stored
+  obtain ⟨code, label, other, typedArg, spelling, selected, rfl⟩ :=
+    SpanGuards.sort_requirement_at known model shape recognized
+  obtain rfl := PatternAt.functional typedArg typed
+  exact ⟨code, label, spelling, selected,
+    by simpa only [Term.bind, Sorts.sort_mem_interp] using satisfies _ member⟩
+
+private theorem projected_column_holds {tape scope spell key S stateAt}
+    {storage : table.TableArena} {demand : table.DemandKey} {right side : Bool} {id offset column : Usize}
+    {endpoint : table.EndpointGuards} {term : GTerm}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (model : GroundAutomaton.ModelAt tape scope.automaton spell S stateAt)
+    (bound : (if right then demand.right else demand.left) = some (.Projected id side))
+    (satisfies : EndpointAt spell S.interp key (some storage) (.Projected id side) term)
+    (opened : table.EndpointGuards.projected storage demand right = .ok (some endpoint))
+    (read : endpoint.projected_column scope storage offset = .ok (some column)) :
+    ColumnHolds tape scope S column term := by
+  obtain ⟨other, member⟩ := satisfies
+  cases stored : storage.spans.val[id.val]? with
+  | none => simp [valueRelation, stored] at member
+  | some row =>
+    simp only [valueRelation, stored, ScopedSpans.orientedRow, Bool.false_eq_true, ite_false] at member
+    obtain ⟨pattern, rowAt, σ, left, last, guards⟩ := member
+    have window : SpanGuards.WindowAt (.Generated storage.nodes.deref) tape spell storage.guards.deref
+         ⟨row.first_guard, row.end_guard⟩ pattern.c := by
+      refine ⟨rowAt.guardCount, by simpa only [Runtime.Term.deref_list] using rowAt.guardBound, ?_⟩
+      intro index pat expected
+      obtain ⟨handle, atHandle, typed⟩ := rowAt.guardAt index pat expected
+      exact ⟨handle, by simpa only [Runtime.Term.deref_list] using atHandle, .generated typed⟩
+    have chosen : (if right then ok demand.right else ok demand.left) =
+        (ok (if right then demand.right else demand.left) : Result (Option table.Endpoint)) := by
+      cases right <;> rfl
+    have readEndpoint : table.EndpointGuards.projected storage demand right =
+        .ok (some ⟨if side then row.right else row.left, ⟨row.first_guard, row.end_guard⟩⟩) := by
+      cases side <;> simp [table.EndpointGuards.projected, chosen, bound, read_vec, bind_ok, stored]
+    have location := Option.some.inj (Result.ok_injective (opened.symm.trans readEndpoint))
+    subst endpoint
+    cases side
+    · have equal : term = pattern.l.bind σ := left
+      rw [equal]
+      exact endpoint_column_holds known model window (.generated rowAt.left) guards read
+    · have equal : term = pattern.r.bind σ := last
+      rw [equal]
+      exact endpoint_column_holds known model window (.generated rowAt.right) guards read
+
+private def ProbeHolds (tape : source.SourceTape) (scope : ground.Scope) (S : Sorts)
+    (key : Nat → GTerm) (term : GTerm) : table.SortProbe → Prop
+  | .Ground column id => ColumnHolds tape scope S column term ∧
+      scope.input.term_ground.val[id.val]? = some true ∧ term = key id.val
+  | .Projected first second _ limit => ColumnHolds tape scope S first term ∧ ColumnHolds tape scope S second term ∧
+      ground.column_size scope.automaton first = .ok (some limit)
+
+private theorem sort_started {tape : source.SourceTape} {scope : ground.Scope}
+    {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts} {stateAt : Usize → GTerm → Prop}
+    {arena : Option table.TableArena} {demand : table.DemandKey} {left last : Usize} {window : source.Window}
+    {right : Bool} {span : SourceCertificate.RawSpan} {σ : Nat → GTerm} {probe : table.SortProbe}
+    {sourceGuard : Usize} {boundGuard : Option Usize}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (model : GroundAutomaton.ModelAt tape scope.automaton spell S stateAt)
+    (instruction : scope.input.instructions.val[demand.instruction.val]? = some (.Span left last window))
+    (shape : SpanAt tape span left last window)
+    (guards : ∀ guard ∈ (sourceSpan span).c, guard.bind σ ∈ S.interp)
+    (satisfies : ∀ bound, (if right then demand.right else demand.left) = some bound →
+      EndpointAt spell S.interp key arena bound (if right then (sourceSpan span).r.bind σ else (sourceSpan span).l.bind σ))
+    (ran : table.SortProbe.new scope arena demand right sourceGuard boundGuard = .ok (some probe)) :
+    ProbeHolds tape scope S key (if right then (sourceSpan span).r.bind σ else (sourceSpan span).l.bind σ) probe := by
+  let source : table.EndpointGuards := ⟨if right then last else left, window⟩
+  have opened : table.EndpointGuards.source scope.input demand right = .ok (some source) := by
+    cases right <;> simp [table.EndpointGuards.source, read_vec, bind_ok, instruction, source]
+  simp only [table.SortProbe.new, opened, bind_ok] at ran
+  obtain ⟨sourceColumn, readSource, ran⟩ := returnedBind ran
+  cases sourceColumn with
+  | none => simp at ran
+  | some first =>
+    have firstAt : ColumnHolds tape scope S first
+         (if right then (sourceSpan span).r.bind σ else (sourceSpan span).l.bind σ) := by
+      have typed := SpanGuards.source_window_at known shape
+      cases right
+      · exact endpoint_column_holds known model typed
+          (.source (by simp only [Runtime.Term.deref_list, known.terms]) shape.lhs) guards readSource
+      · exact endpoint_column_holds known model typed
+          (.source (by simp only [Runtime.Term.deref_list, known.terms]) shape.rhs) guards readSource
+    have chosen : (if right then ok demand.right else ok demand.left) =
+        (ok (if right then demand.right else demand.left) : Result (Option table.Endpoint)) := by
+      cases right <;> rfl
+    simp only [chosen, bind_ok] at ran
+    cases boundAt : (if right then demand.right else demand.left) with
+    | none => simp [boundAt] at ran
+    | some bound =>
+      simp only [boundAt] at ran
+      cases bound with
+      | Ground id =>
+        cases boundGuard with
+        | some _ => simp at ran
+        | none =>
+          obtain ⟨checked, isGround, ran⟩ := returnedBind ran
+          cases checked with
+          | false => simp at ran
+          | true =>
+            obtain rfl := (Option.some.inj (Result.ok_injective ran)).symm
+            exact ⟨firstAt, tested_ground isGround, satisfies (.Ground id) boundAt⟩
+      | Projected id side =>
+        cases boundGuard with
+        | none => simp at ran
+        | some offset =>
+          cases arena with
+          | none => simp at ran
+          | some storage =>
+            obtain ⟨loc, opened, ran⟩ := returnedBind ran
+            cases loc with
+            | none => simp at ran
+            | some endpoint =>
+              obtain ⟨second, checked, ran⟩ := returnedBind ran
+              cases second with
+              | none => simp at ran
+              | some second =>
+                obtain ⟨size, sized, ran⟩ := returnedBind ran
+                cases size with
+                | none => simp at ran
+                | some limit =>
+                  obtain rfl := (Option.some.inj (Result.ok_injective ran)).symm
+                  exact ⟨firstAt, projected_column_holds known model boundAt
+                    (satisfies (.Projected id side) boundAt) opened checked, sized⟩
+
+private theorem sort_conflict_false {tape scope spell key S stateAt term probe}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (model : GroundAutomaton.ModelAt tape scope.automaton spell S stateAt)
+    (typed : ProbeHolds tape scope S key term probe)
+    (refuted : TableScan.SortConflict scope.automaton probe) : False := by
+  cases probe with
+  | Ground column id =>
+    obtain ⟨accepted, marked, rfl⟩ := typed
+    obtain ⟨state, cached, rejected⟩ := refuted
+    have ground := (known.keys id.val).mp marked
+    rw [← known.terms] at ground
+    exact column_rejects model accepted (model.source_ground ground cached) rejected
+  | Projected first second _ limit =>
+    obtain ⟨firstAt, secondAt, sized⟩ := typed
+    obtain ⟨_, _, named, selected, accepted⟩ := firstAt
+    obtain ⟨state, _, actual, read⟩ := model.column_total named selected term
+    have within := SpanGuards.column_limit sized read
+    rcases refuted state within with rejected | rejected
+    · exact column_rejects model ⟨_, _, named, selected, accepted⟩ actual rejected
+    · exact column_rejects model secondAt actual rejected
+
+private theorem refuted_sort_span {tape : source.SourceTape} {scope : ground.Scope}
+    {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts} {arena : Option table.TableArena}
+    {span : SourceCertificate.RawSpan} {left right : Usize} {window : source.Window}
+    {demand : table.DemandKey} {point : GTerm × GTerm}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (automaton : GroundAutomaton.AutomatonAt tape scope.automaton spell S)
+    (instruction : scope.input.instructions.val[demand.instruction.val]? = some (.Span left right window))
+    (shape : SpanAt tape span left right window) (matched : Matches spell S.interp key arena demand point)
+    (member : point ∈ (sourceSpan span).denAt S.interp)
+    (refuted : TableScan.SeedSortRefutation scope arena demand) : False := by
+  obtain ⟨_, model⟩ := automaton
+  obtain ⟨chooseRight, _, _, probe, started, conflict⟩ := refuted
+  obtain ⟨σ, lhs, rhs, guards⟩ := member
+  cases chooseRight with
+  | false =>
+    exact sort_conflict_false known model
+      (sort_started (right := false) known model instruction shape guards
+        (fun bound selected => lhs ▸ matched.1 bound selected) started) conflict
+  | true =>
+    exact sort_conflict_false known model
+      (sort_started (right := true) known model instruction shape guards
+        (fun bound selected => rhs ▸ matched.2 bound selected) started) conflict
+
 /-- Each table restricts only points that match its demand. A definition
 without a matching stored demand places no restriction on that point. -/
 private def upper (raw : RawProgram) (tape : source.SourceTape) (snapshot : table.TableClaim)
@@ -943,6 +1166,7 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
     {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym} {key : Nat → GTerm}
     (sourceAt : SourceAt raw query tape) (verified : Accepted scope snapshot)
     (groundAt : GroundCertificate.ScopeAt tape scope spell key (sourceProgram raw).sorts)
+    (automaton : GroundAutomaton.AutomatonAt tape scope.automaton spell (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val)
     {position : Usize} {expr : RawExpr} (typed : ExprAt tape position expr)
     {demand : table.DemandKey} (address : demand.instruction = position)
@@ -958,7 +1182,7 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
   | span instruction shape =>
     have read := address.symm ▸ (groundAt.expressions ▸ instruction)
     intro point ⟨member, matched⟩
-    rcases verified.closure _ _ _ selectedHere read with ⟨candidate, tested, covered⟩ | refuted
+    rcases verified.closure _ _ _ selectedHere read with ⟨candidate, tested, covered⟩ | refuted | refuted
     · cases candidate with
       | Unsupported =>
         obtain ⟨span, evidence⟩ := covered
@@ -995,6 +1219,7 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
           exact show_ground_row covered (Set.mem_singleton_iff.mp member).symm
         · cases impossible
     · exact (refuted_span groundAt read shape matched member refuted).elim
+    · exact (refuted_sort_span groundAt automaton read shape matched member refuted).elim
   | or instruction _ _ _ _ left right =>
     obtain ⟨a, b, aAt, bAt, covered⟩ :=
       verified.closure _ _ _ selectedHere (address.symm ▸ (groundAt.expressions ▸ instruction))
@@ -1100,6 +1325,7 @@ private theorem upper_closed {raw : RawProgram} {query : RawExpr} {tape : source
     {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym} {key : Nat → GTerm}
     (sourceAt : SourceAt raw query tape) (verified : Accepted scope snapshot)
     (groundAt : GroundCertificate.ScopeAt tape scope spell key (sourceProgram raw).sorts)
+    (automaton : GroundAutomaton.AutomatonAt tape scope.automaton spell (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val) :
     (sourceProgram raw).stepAt (sourceProgram raw).sorts.interp (upper raw tape snapshot spell key) ≤
       upper raw tape snapshot spell key := by
@@ -1114,7 +1340,7 @@ private theorem upper_closed {raw : RawProgram} {query : RawExpr} {tape : source
     simp [ProgramOf.body, lookup_member unique member]
   change point ∈ denoteAt _ _ ((sourceProgram raw).body label) at premise
   rw [readsBody] at premise
-  exact covers_source sourceAt verified groundAt bodies typed address found ⟨premise, matched⟩
+  exact covers_source sourceAt verified groundAt automaton bodies typed address found ⟨premise, matched⟩
 
 /-- A demand restricts the relation of its retained rows. The shared span
 can keep open slots while the demand fixes an endpoint. -/
@@ -1155,6 +1381,7 @@ theorem exact_pairs {raw : RawProgram} {query expr : RawExpr} {tape : source.Sou
     {demand : table.DemandKey}
     (sourceAt : SourceAt raw query tape)
     (groundAt : GroundCertificate.ScopeAt tape scope spell key (sourceProgram raw).sorts)
+    (automaton : GroundAutomaton.AutomatonAt tape scope.automaton spell (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val)
     (typed : ExprAt tape demand.instruction expr)
     (verified : Accepted scope snapshot) (present : (selected snapshot demand).isSome) :
@@ -1168,23 +1395,24 @@ theorem exact_pairs {raw : RawProgram} {query expr : RawExpr} {tape : source.Sou
   | none => simp [found] at present
   | some rows =>
     rw [pairs, found]
-    have model := upper_closed sourceAt verified groundAt bodies
+    have model := upper_closed sourceAt verified groundAt automaton bodies
     have below : (sourceProgram raw).meaningAt (sourceProgram raw).sorts.interp ≤ upper raw tape snapshot spell key :=
       OrderHom.lfp_le _ model
     intro point ⟨member, matched⟩
-    exact ⟨covers_source sourceAt verified groundAt bodies typed rfl found
+    exact ⟨covers_source sourceAt verified groundAt automaton bodies typed rfl found
       ⟨denoteAt_mono _ below _ member, matched⟩, matched⟩
 
 theorem exact_unbound_pairs {raw : RawProgram} {query expr : RawExpr} {tape : source.SourceTape}
     {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym} {key : Nat → GTerm}
     {instruction : Usize} (sourceAt : SourceAt raw query tape)
     (groundAt : GroundCertificate.ScopeAt tape scope spell key (sourceProgram raw).sorts)
+    (automaton : GroundAutomaton.AutomatonAt tape scope.automaton spell (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val)
     (typed : ExprAt tape instruction expr)
     (verified : Accepted scope snapshot) (present : (selected snapshot (TableScan.unbound instruction)).isSome) :
     unbound_pairs spell (sourceProgram raw).sorts.interp key snapshot instruction = (sourceProgram raw).pairs (sourceRel expr) := by
   ext point
-  have restricted := Set.ext_iff.mp (exact_pairs sourceAt groundAt bodies typed verified present) point
+  have restricted := Set.ext_iff.mp (exact_pairs sourceAt groundAt automaton bodies typed verified present) point
   simpa only [unbound_pairs, Set.mem_inter_iff, Set.mem_ofPred_eq,
     match_unbound (spell := spell) (M := (sourceProgram raw).sorts.interp) (key := key)
       (arena := snapshot.arena) instruction point,

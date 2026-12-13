@@ -53,6 +53,7 @@ private structure Context where
   decode : Nat → GTerm
   source : SourceCertificate.SourceAt raw query tape
   ground : GroundCertificate.ScopeAt tape scope spell decode (DirectReference.sourceProgram raw).sorts
+  automaton : GroundAutomaton.AutomatonAt tape scope.automaton spell (DirectReference.sourceProgram raw).sorts
   bodies : tape.bodies.val = scope.input.bodies.val
   checked : FamilyCertificate.CheckedPrefix scope claim .Accepted
 
@@ -127,7 +128,7 @@ private theorem start_source {ctx : Context} {entry : family.ClaimEntry} {expr r
       (ctx.pairs compiler.arena.rows.val.length) := by
   have inside := (List.getElem?_eq_some_iff.mp stored).choose
   let id := Usize.ofNatCore compiler.arena.rows.val.length (inside.trans ctx.claim.entries.len.hmax)
-  have meaning := FamilyCertificate.checked_entry_pairs ctx.source ctx.ground ctx.bodies ctx.checked
+  have meaning := FamilyCertificate.checked_entry_pairs ctx.source ctx.ground ctx.automaton ctx.bodies ctx.checked
     (id := id) stored typed
   have plan := source_plan (M := ctx.model) ctx.leaf typed created
   have exactPlan : ReaderPlan ctx.scope.input compiler.arena.nodes compiler.arena.guards reader ctx.spell ctx.model
@@ -514,13 +515,15 @@ theorem compiled_rows {started after : query.Query} {credits : Nat} {tape : sour
     (sourceAt : SourceCertificate.SourceAt raw queryExpr tape)
     (groundAt : GroundCertificate.ScopeAt tape (FamilyGate.scopeOf started) spell decode
       (DirectReference.sourceProgram raw).sorts)
+    (automaton : GroundAutomaton.AutomatonAt tape (FamilyGate.scopeOf started).automaton spell
+      (DirectReference.sourceProgram raw).sorts)
     (bodies : tape.bodies.val = (FamilyGate.scopeOf started).input.bodies.val)
     (stored : after.family = some claim) :
     CompiledRowsAt tape (DirectReference.sourceProgram raw).sorts.interp spell decode claim := by
   obtain ⟨_, verified, _, _⟩ := trace.protected_service noFamily unpublished noAdmission emptyPartial
   obtain ⟨compiler, storedArena, executed⟩ := trace.compiled_family noFamily unpublished noAdmission emptyPartial stored
   let ctx : Context := ⟨tape, FamilyGate.scopeOf started, claim, raw, queryExpr, spell, decode,
-    sourceAt, groundAt, bodies, verified claim stored⟩
+    sourceAt, groundAt, automaton, bodies, verified claim stored⟩
   have compiled := compiled_at ctx executed.ticks
   intro arena id row entry expr arenaAt returned found typed
   obtain rfl := Option.some.inj (arenaAt.symm.trans storedArena)
@@ -539,6 +542,8 @@ theorem checked_compiled_span {started after : query.Query} {credits : Nat}
     (sourceAt : SourceCertificate.SourceAt raw queryExpr tape)
     (groundAt : GroundCertificate.ScopeAt tape (FamilyGate.scopeOf started) spell decode
       (DirectReference.sourceProgram raw).sorts)
+    (automaton : GroundAutomaton.AutomatonAt tape (FamilyGate.scopeOf started).automaton spell
+      (DirectReference.sourceProgram raw).sorts)
     (bodies : tape.bodies.val = (FamilyGate.scopeOf started).input.bodies.val)
     (published : after.exact = some exact) (stored : after.family = some claim)
     (eligible : id.val < after.protected.reference.input.instructions.val.length)
@@ -554,7 +559,7 @@ theorem checked_compiled_span {started after : query.Query} {credits : Nat}
   obtain ⟨sameScope, verified, _, _⟩ := trace.protected_service noFamily unpublished noAdmission emptyPartial
   obtain ⟨compiler, storedArena, executed⟩ := trace.compiled_family noFamily unpublished noAdmission emptyPartial stored
   let ctx : Context := ⟨tape, FamilyGate.scopeOf started, claim, raw, queryExpr, spell, decode,
-    sourceAt, groundAt, bodies, verified claim stored⟩
+    sourceAt, groundAt, automaton, bodies, verified claim stored⟩
   have compiled := compiled_at ctx executed.ticks
   rw [FamilyViews.materialize_selected available (FamilyGate.exact_family_at published stored eligible) found]
     at materialized
@@ -564,6 +569,6 @@ theorem checked_compiled_span {started after : query.Query} {credits : Nat}
   obtain ⟨row, rowAt, viewAt⟩ := FamilySpanView.read_arena_spec native
   obtain ⟨dense, decoded, agrees⟩ := compiled.1 rowAt found typed
   refine ⟨compiler.arena, row, dense, storedArena, viewAt, decoded, ?_⟩
-  exact agrees.trans (FamilyCertificate.checked_entry_pairs sourceAt groundAt bodies (verified claim stored) found typed)
+  exact agrees.trans (FamilyCertificate.checked_entry_pairs sourceAt groundAt automaton bodies (verified claim stored) found typed)
 
 end RwLogVerified.FamilySpans

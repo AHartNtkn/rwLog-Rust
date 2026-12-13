@@ -168,16 +168,18 @@ private def JoinAt (scope : ground.Scope) (snapshot : table.TableClaim) (outer i
     ((∀ row ∈ input.rows.val, JoinRow scope snapshot output inner reverse row) → goal)
 
 private def RefutingSeed (scope : ground.Scope) (snapshot : table.TableClaim)
-    (demand : Usize) (pair : table.PatternPair) : Prop :=
+    (demand : Usize) (evidence : table.DemandKey → Prop) : Prop :=
   ∃ (entry : table.DemandRows) (left right : Usize) (window : source.Window),
     snapshot.demands.val[demand.val]? = some entry ∧
     scope.input.instructions.val[entry.demand.instruction.val]? = some (.Span left right window) ∧
-    TableScan.SeedRefutationAt scope.input snapshot.arena entry.demand pair
+    evidence entry.demand
 
 private def ScanAt (scope : ground.Scope) (snapshot : table.TableClaim) : table.Scan → Prop
   | .Closure position => Prefix scope snapshot position
   | .RefuteSeed demand _ _ pair => Prefix scope snapshot demand ∧
-      RefutingSeed scope snapshot demand pair
+      RefutingSeed scope snapshot demand (fun key => TableScan.SeedRefutationAt scope.input snapshot.arena key pair)
+  | .RefuteSort demand probe => Prefix scope snapshot demand ∧
+      RefutingSeed scope snapshot demand (fun key => TableScan.SortRefutationAt scope snapshot.arena key probe)
   | .Copy demand source row next converse => Prefix scope snapshot demand ∧
       Local scope snapshot demand (fun entry => CopyAt snapshot source row next converse entry.rows.deref)
   | .Meet demand first second row => Prefix scope snapshot demand ∧
@@ -218,6 +220,15 @@ private theorem add_one {i next : Usize} (called : (i + 1#usize : Result Usize) 
   rw [called] at exact
   exact exact.2.1
 
+private theorem extend_prefix {scope : ground.Scope} {snapshot : table.TableClaim}
+    {position next : Usize} (prior : Prefix scope snapshot position) {entry : table.DemandRows}
+    (stored : snapshot.demands.val[position.val]? = some entry)
+    (covered : DemandCovered scope snapshot entry) (advanced : next.val = position.val + 1) :
+    Prefix scope snapshot next := by
+  change Checked snapshot.demands.val next.val (DemandCovered scope snapshot)
+  rw [advanced]
+  exact prior.extend stored covered
+
 private theorem advance_demand {scope : ground.Scope} {snapshot : table.TableClaim}
     {position : Usize} (prior : Prefix scope snapshot position) {entry : table.DemandRows}
     (stored : snapshot.demands.val[position.val]? = some entry)
@@ -226,9 +237,7 @@ private theorem advance_demand {scope : ground.Scope} {snapshot : table.TableCla
       .ok after) : ScanAt scope snapshot after := by
   obtain ⟨next, advanced, returned⟩ := returnedBind called
   obtain rfl := (Result.ok_injective returned).symm
-  change Checked snapshot.demands.val next.val (DemandCovered scope snapshot)
-  rw [add_one advanced]
-  exact prior.extend stored covered
+  exact extend_prefix prior stored covered (add_one advanced)
 
 private theorem begin_seed_refutation {scope : ground.Scope} {snapshot : table.TableClaim}
     {demand left right : Usize} {window : source.Window} {entry : table.DemandRows} {after : table.Scan}
@@ -237,9 +246,23 @@ private theorem begin_seed_refutation {scope : ground.Scope} {snapshot : table.T
     (declared : scope.input.instructions.val[entry.demand.instruction.val]? = some (.Span left right window))
     (called : table.begin_seed_refutation scope snapshot demand = .ok after) :
     ScanAt scope snapshot after := by
-  rcases TableScan.seed_refutation_opened stored called with rfl | ⟨clash, position, pair, rfl, tracked⟩
+  rcases TableScan.seed_refutation_opened stored called with
+    rfl | ⟨clash, position, pair, rfl, tracked⟩ | ⟨probe, rfl, tracked⟩
   · trivial
   · exact ⟨prior, entry, left, right, window, stored, declared, tracked⟩
+  · exact ⟨prior, entry, left, right, window, stored, declared, tracked⟩
+
+private theorem check_sort_refutation {scope : ground.Scope} {snapshot : table.TableClaim}
+    {demand : Usize} {probe : table.SortProbe} {after : table.Scan}
+    (prior : ScanAt scope snapshot (.RefuteSort demand probe))
+    (called : table.check_sort_refutation scope demand probe = .ok after) :
+    ScanAt scope snapshot after := by
+  obtain ⟨done, entry, left, right, window, stored, declared, tracked⟩ := prior
+  rcases TableScan.sort_refutation_step (snapshot := snapshot) (entry := entry) tracked called with
+    rfl | ⟨nextProbe, rfl, traced⟩ | ⟨next, rfl, moved, refuted⟩
+  · trivial
+  · exact ⟨done, entry, left, right, window, stored, declared, traced⟩
+  · exact extend_prefix done stored ⟨.Span left right window, declared, .inr (.inr refuted)⟩ moved
 
 private theorem check_seed_refutation {scope : ground.Scope} {snapshot : table.TableClaim}
     {demand clash position : Usize} {pair : table.PatternPair} {after : table.Scan}
@@ -251,9 +274,7 @@ private theorem check_seed_refutation {scope : ground.Scope} {snapshot : table.T
     rfl | ⟨next, nextPair, rfl, traced⟩ | ⟨next, rfl, moved, refuted⟩
   · trivial
   · exact ⟨done, entry, left, right, window, stored, declared, traced⟩
-  · change Checked snapshot.demands.val next.val (DemandCovered scope snapshot)
-    rw [moved]
-    exact done.extend stored ⟨.Span left right window, declared, .inr refuted⟩
+  · exact extend_prefix done stored ⟨.Span left right window, declared, .inr (.inl refuted)⟩ moved
 
 private theorem demand_index {snapshot : table.TableClaim} {i : Usize} {entry : table.DemandRows}
     (read : snapshot.demands.val[i.val]? = some entry) :
@@ -861,6 +882,9 @@ theorem step_preserves {scope : ground.Scope} {snapshot : table.TableClaim}
     obtain ⟨run, rfl⟩ := read_result executed
     exact ⟨scan_at (check_seed_refutation (demand := demand) (clash := clash)
       (position := position) (pair := pair) prior run), replayAt⟩
+  | RefuteSort demand probe =>
+    obtain ⟨run, rfl⟩ := read_result executed
+    exact ⟨scan_at (check_sort_refutation (demand := demand) (probe := probe) prior run), replayAt⟩
   | Copy demand source row next converse =>
     obtain ⟨run, rfl⟩ := read_result executed
     exact ⟨scan_at (check_copy rowsAt (demand := demand) (source := source) (row := row) (next := next)
