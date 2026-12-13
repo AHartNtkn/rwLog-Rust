@@ -8,14 +8,27 @@ open SourceCertificate (returnedBind)
 open DirectReference (Keeps LeafInputAt Topological)
 open ScopedSpans (Guards Nodes)
 
-def composed (right : Bool) (source projected : PRel) : PRel :=
-  if right then ScopedSpans.applyRelation .Compose source projected
-  else ScopedSpans.applyRelation .Compose projected source
+def optionalOperandAt (tape : source.SourceTape) (spell : Nat → Sym) (M : Interp)
+    (nodes : Nodes) (guards : Guards) : Option family_spans.Operand → Option PRel → Prop
+  | none, none => True
+  | some operand, some rel => ScopedSpans.OperandAt tape spell M nodes guards operand rel
+  | _, _ => False
+
+private theorem optional_kept {tape spell M nodes guards nextNodes nextGuards operand rel}
+    (known : optionalOperandAt tape spell M nodes guards operand rel)
+    (nodesKept : Keeps nodes.deref nextNodes.deref) (guardsKept : guards.val <+: nextGuards.val) :
+    optionalOperandAt tape spell M nextNodes nextGuards operand rel := by
+  cases operand <;> cases rel <;> first
+  | exact known
+  | exact ScopedSpans.OperandAt.kept known nodesKept guardsKept
 
 def At (scope : ground.Scope) (tape : source.SourceTape) (spell : Nat → Sym) (M : Interp)
     (nodes : Nodes) (guards : Guards) (work : table.ProjectedSeedWork) (rel : PRel) : Prop :=
   match work.stage with
-  | .Fuse fusion _ => ScopedSpans.WorkAt tape scope.input spell M nodes guards fusion rel
+  | .Fuse fusion _ suffix => ∃ base suffixRel,
+      ScopedSpans.WorkAt tape scope.input spell M nodes guards fusion base ∧
+      optionalOperandAt tape spell M nodes guards suffix suffixRel ∧
+      TableScan.withRight base suffixRel = rel
   | .Reduce reduction => ScopedSpans.RowAt spell M nodes guards reduction.row rel ∧
       SortReductionSearch.Invariant scope nodes guards reduction.row reduction
 
@@ -26,23 +39,50 @@ def Meaning (scope : ground.Scope) (tape : source.SourceTape) (spell : Nat → S
   | .Refuted => TableScan.SortReductionAt scope spell M → TableScan.DisequalityAt scope spell M → rel = ∅
   | .Possible => True
 
-theorem initial {scope tape spell M nodes guards source projected right firstNode sourceRel projectedRel work}
+private theorem fuse_at {scope tape spell M nodes guards first second suffix firstNode firstRel secondRel suffixRel work}
+    (inputAt : LeafInputAt spell tape scope.input) (topological : Topological nodes.deref)
+    (firstAt : ScopedSpans.OperandAt tape spell M nodes guards first firstRel)
+    (secondAt : ScopedSpans.OperandAt tape spell M nodes guards second secondRel)
+    (suffixAt : optionalOperandAt tape spell M nodes guards suffix suffixRel)
+    (ran : table.ProjectedSeedWork.fuse first second suffix firstNode guards.len = .ok (some work)) :
+    At scope tape spell M nodes guards work
+      (TableScan.withRight (ScopedSpans.applyRelation .Compose firstRel secondRel) suffixRel) := by
+  unfold table.ProjectedSeedWork.fuse at ran
+  obtain ⟨candidate, opened, returned⟩ := returnedBind ran
+  cases candidate with
+  | none => simp at returned
+  | some fusion =>
+    obtain rfl := (Option.some.inj (Result.ok_injective returned)).symm
+    exact ⟨_, _, ScopedSpans.operands_begin inputAt topological firstAt secondAt opened, suffixAt, rfl⟩
+
+theorem initial {scope tape spell M nodes guards source left right firstNode sourceRel leftRel rightRel work}
     (inputAt : LeafInputAt spell tape scope.input) (topological : Topological nodes.deref)
     (sourceAt : ScopedSpans.RowAt spell M nodes guards source sourceRel)
-    (projectedAt : ScopedSpans.OperandAt tape spell M nodes guards projected projectedRel)
-    (ran : table.ProjectedSeedWork.new source projected right firstNode guards.len = .ok (some work)) :
-    At scope tape spell M nodes guards work (composed right sourceRel projectedRel) := by
+    (leftAt : optionalOperandAt tape spell M nodes guards left leftRel)
+    (rightAt : optionalOperandAt tape spell M nodes guards right rightRel)
+    (ran : table.ProjectedSeedWork.new source left right firstNode guards.len = .ok (some work)) :
+    At scope tape spell M nodes guards work (TableScan.projectedRelation leftRel sourceRel rightRel) := by
   have sourceOperand : ScopedSpans.OperandAt tape spell M nodes guards (.Scoped source) sourceRel := sourceAt
-  cases right <;> simp [table.ProjectedSeedWork.new, bind_ok] at ran
-  all_goals
-    obtain ⟨candidate, opened, done⟩ := returnedBind ran
-    cases candidate with
-    | none => simp at done
-    | some fusion =>
-      obtain rfl := (Option.some.inj (Result.ok_injective done)).symm
-      first
-      | exact ScopedSpans.operands_begin inputAt topological projectedAt sourceOperand opened
-      | exact ScopedSpans.operands_begin inputAt topological sourceOperand projectedAt opened
+  unfold table.ProjectedSeedWork.new at ran
+  cases left with
+  | some projected =>
+    cases leftRel with
+    | none => exact False.elim leftAt
+    | some rel => exact fuse_at inputAt topological leftAt sourceOperand rightAt ran
+  | none =>
+    cases leftRel with
+    | some rel => exact False.elim leftAt
+    | none =>
+      cases right with
+      | none => simp at ran
+      | some projected =>
+        cases rightRel with
+        | none => exact False.elim rightAt
+        | some rel =>
+          exact fuse_at (suffix := none) (suffixRel := none) inputAt topological sourceOperand rightAt trivial ran
+
+private theorem withRight_empty (right : Option PRel) : TableScan.withRight ∅ right = ∅ := by
+  cases right <;> simp [TableScan.withRight, ScopedSpans.applyRelation, PRel.comp]
 
 theorem step {scope nodes guards work event nextNodes nextGuards}
     (topological : Topological nodes.deref)
@@ -52,38 +92,68 @@ theorem step {scope nodes guards work event nextNodes nextGuards}
         At scope tape spell M nodes guards work rel → Meaning scope tape spell M nextNodes nextGuards event rel := by
   obtain ⟨stage⟩ := work
   cases stage with
-  | Fuse fusion firstNode =>
+  | Fuse fusion firstNode suffix =>
     simp only [table.ProjectedSeedWork.step] at ran
     obtain ⟨⟨observed, writtenNodes, writtenGuards⟩, served, returned⟩ := returnedBind ran
     obtain ⟨nodesKept, guardsKept, topology⟩ := ScopedSpans.arena_service topological served
     have meaning {tape spell M rel} (inputAt : LeafInputAt spell tape scope.input)
         (distinct : Function.Injective spell)
-        (known : At scope tape spell M nodes guards ⟨.Fuse fusion firstNode⟩ rel) :
-        ScopedSpans.ServiceMeaning tape scope.input spell M writtenNodes writtenGuards rel observed :=
-      (ScopedSpans.work_service inputAt distinct topological known served).2.2.2
+        (known : At scope tape spell M nodes guards ⟨.Fuse fusion firstNode suffix⟩ rel) :
+        ∃ base suffixRel, ScopedSpans.ServiceMeaning tape scope.input spell M writtenNodes writtenGuards base observed ∧
+          optionalOperandAt tape spell M writtenNodes writtenGuards suffix suffixRel ∧
+          TableScan.withRight base suffixRel = rel := by
+      obtain ⟨base, suffixRel, fusionAt, suffixAt, composed⟩ := known
+      exact ⟨base, suffixRel, (ScopedSpans.work_service inputAt distinct topological fusionAt served).2.2.2,
+        optional_kept suffixAt nodesKept guardsKept, composed⟩
     cases observed with
     | Pending pending =>
       obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned).symm
       exact ⟨nodesKept, guardsKept, topology, fun inputAt distinct known => meaning inputAt distinct known⟩
     | Ready row =>
-      obtain ⟨reduction, checked, done⟩ := returnedBind returned
-      cases reduction with
+      cases suffix with
+      | some right =>
+        obtain ⟨next, opened, done⟩ := returnedBind returned
+        cases next with
+        | none =>
+          obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective done).symm
+          exact ⟨nodesKept, guardsKept, topology, fun _ _ _ => trivial⟩
+        | some next =>
+          obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective done).symm
+          refine ⟨nodesKept, guardsKept, topology, ?_⟩
+          intro tape spell M rel inputAt distinct known
+          obtain ⟨base, suffixRel, rowAt, suffixAt, composed⟩ := meaning inputAt distinct known
+          cases suffixRel with
+          | none => exact False.elim suffixAt
+          | some rightRel =>
+            rw [← composed]
+            exact fuse_at (first := .Scoped row) (second := right) (suffix := none) (suffixRel := none)
+              inputAt topology rowAt suffixAt trivial opened
       | none =>
-        obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective done).symm
-        exact ⟨nodesKept, guardsKept, topology, fun _ _ _ => trivial⟩
-      | some reduction =>
-        obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective done).symm
-        refine ⟨nodesKept, guardsKept, topology, ?_⟩
-        intro tape spell M rel inputAt distinct known
-        have initial : SortReductionSearch.Invariant scope nextNodes nextGuards row reduction :=
-          SortReductionSearch.initial checked
-        change ScopedSpans.RowAt spell M nextNodes nextGuards reduction.row rel ∧
-          SortReductionSearch.Invariant scope nextNodes nextGuards reduction.row reduction
-        rw [initial.aligned]
-        exact ⟨meaning inputAt distinct known, initial⟩
+        obtain ⟨reduction, checked, done⟩ := returnedBind returned
+        cases reduction with
+        | none =>
+          obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective done).symm
+          exact ⟨nodesKept, guardsKept, topology, fun _ _ _ => trivial⟩
+        | some reduction =>
+          obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective done).symm
+          refine ⟨nodesKept, guardsKept, topology, ?_⟩
+          intro tape spell M rel inputAt distinct known
+          have initial : SortReductionSearch.Invariant scope nextNodes nextGuards row reduction :=
+            SortReductionSearch.initial checked
+          change ScopedSpans.RowAt spell M nextNodes nextGuards reduction.row rel ∧
+            SortReductionSearch.Invariant scope nextNodes nextGuards reduction.row reduction
+          rw [initial.aligned]
+          obtain ⟨base, suffixRel, rowAt, suffixAt, composed⟩ := meaning inputAt distinct known
+          cases suffixRel with
+          | none => exact ⟨(show base = rel from composed) ▸ rowAt, initial⟩
+          | some rightRel => exact False.elim suffixAt
     | Empty =>
       obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned).symm
-      exact ⟨nodesKept, guardsKept, topology, fun inputAt distinct known _ _ => meaning inputAt distinct known⟩
+      refine ⟨nodesKept, guardsKept, topology, ?_⟩
+      intro tape spell M rel inputAt distinct known _ _
+      obtain ⟨base, suffixRel, empty, _, composed⟩ := meaning inputAt distinct known
+      change base = ∅ at empty
+      rw [← composed, empty, withRight_empty]
     | Unavailable | DiscardReadback =>
       obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned).symm
       exact ⟨nodesKept, guardsKept, topology, fun _ _ _ => trivial⟩

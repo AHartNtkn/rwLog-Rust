@@ -661,6 +661,52 @@ fn projected_joint_sort_guards_skip_an_infinite_continuation() {
 }
 
 #[test]
+fn two_projected_sort_bounds_refute_a_middle_seed_early() {
+    let span = |l, r, c| Expr::Span(Span { l, r, c });
+    let app = |name, x| SourceTerm::App(Box::new(symbol(name)), Box::new(x));
+    let seq = |left, right| Expr::Seq(Box::new(left), Box::new(right));
+    let sort = |first: &str, second: &str, includes_atom| {
+        let mut cases = vec![(first.into(), vec![None]), (second.into(), vec![None])];
+        if includes_atom {
+            cases.push(("a".into(), vec![]));
+        }
+        SourceSortDef { cases, rest: None }
+    };
+    let x = SourceTerm::Var(0);
+    let left = span(
+        symbol("start"),
+        app("left", x.clone()),
+        vec![app("A", x.clone())],
+    );
+    let middle = span(
+        app("left", x.clone()),
+        app("right", x.clone()),
+        vec![app("B", x.clone())],
+    );
+    let right = span(app("right", x.clone()), symbol("finish"), vec![app("C", x)]);
+    let source = SourceProgram {
+        defs: vec![("p".into(), Expr::Or(Box::new(call("p")), Box::new(middle)))],
+        // Each pair overlaps, but no term belongs to all three sorts.
+        sorts: vec![
+            ("A".into(), sort("f", "g", true)),
+            ("B".into(), sort("g", "h", true)),
+            ("C".into(), sort("f", "h", false)),
+        ],
+    };
+    // The ground anchor opens the right span before p, after projecting the left span.
+    let anchor = span(symbol("finish"), symbol("end"), vec![]);
+    let root = seq(left, seq(seq(call("p"), right), anchor));
+    let mut query = start(source, root, Default::default()).expect("well-formed source");
+    let finished = (0..3_300)
+        .map(|_| query.advance(1))
+        .find(|advance| advance.status != EngineStatus::Pending)
+        .expect("both projections should let the native table refute the middle seed early");
+    assert_eq!(finished.status, EngineStatus::Complete);
+    assert_eq!(finished.graph_work, 1);
+    assert!(finished.emitted.is_empty());
+}
+
+#[test]
 fn fused_sort_context_refutation_produces_an_empty_exact_table() {
     let span = |l, r, c| Expr::Span(Span { l, r, c });
     let app = |name, arg| SourceTerm::App(Box::new(symbol(name)), Box::new(arg));

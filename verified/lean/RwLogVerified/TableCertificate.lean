@@ -105,6 +105,21 @@ private theorem projection_member {spell : Nat → Sym} {M : Interp} {key : Nat 
   cases endpointRight <;> cases demandRight <;>
     simpa [TableScan.projectedValue, swapped, PRel.inv] using member
 
+private theorem projection_witness {spell : Nat → Sym} {M : Interp} {key : Nat → GTerm}
+    {arena : Option table.TableArena} {demand : table.DemandKey} {right : Bool} {term : GTerm}
+    (held : ∀ endpoint, (if right then demand.right else demand.left) = some endpoint →
+      EndpointAt spell M key arena endpoint term) :
+    TableScan.ProjectionTyped spell arena (TableScan.projectionAt demand right) ∧
+      ∃ mate, match TableScan.projectionDenotation spell M key arena (TableScan.projectionAt demand right) with
+      | none => mate = term
+      | some projected => (if right then (term, mate) else (mate, term)) ∈ projected := by
+  cases selected : TableScan.projectionAt demand right with
+  | none => exact ⟨trivial, term, rfl⟩
+  | some projection =>
+    obtain ⟨side, endpoint⟩ := TableScan.projection_endpoint selected
+    obtain ⟨physical, mate, oriented⟩ := projection_member (projection := projection) (held _ endpoint)
+    exact ⟨physical, mate, by simpa [TableScan.projectionDenotation, side] using oriented⟩
+
 private theorem projected_endpoint {spell : Nat → Sym} {M : Interp} {key : Nat → GTerm}
     {arena : Option table.TableArena} {span : Usize} {flipped : Bool} {point : GTerm × GTerm}
     (member : point ∈ valueRelation spell M key arena (.Span span flipped)) (right : Bool) :
@@ -1237,24 +1252,37 @@ private theorem refuted_projected_seed {tape scope spell key M arena demand expr
     (matched : Matches spell M key arena demand point)
     (member : point ∈ denoteAt M (fun _ => ∅) (sourceRel expr))
     (refuted : TableScan.ProjectedSeedRefutation scope arena demand) : False := by
-  obtain ⟨projection, selected, empty⟩ := refuted
-  have endpoint := TableScan.projection_endpoint selected
-  have held : EndpointAt spell M key arena (.Projected projection.span projection.endpoint_right)
-      (if projection.demand_right then point.2 else point.1) := by
-    cases right : projection.demand_right
-    · exact matched.1 _ (by simpa [right] using endpoint)
-    · exact matched.2 _ (by simpa [right] using endpoint)
-  obtain ⟨physical, mate, oriented⟩ := projection_member (projection := projection) held
-  have joined : (if projection.demand_right then (point.1, mate) else (mate, point.2)) ∈
-      TableScan.projectedRelation projection
-        (valueRelation spell M key arena (TableScan.projectedValue projection))
-        (denoteAt M (fun _ => ∅) (sourceRel expr)) := by
-    cases right : projection.demand_right
-    · simp [TableScan.projectedRelation, right, ScopedSpans.applyRelation, PRel.comp]
-      exact ⟨point.1, by simpa [right] using oriented, member⟩
-    · simp [TableScan.projectedRelation, right, ScopedSpans.applyRelation, PRel.comp]
-      exact ⟨point.2, member, by simpa [right] using oriented⟩
-  rw [empty inputAt typed grounded distinct physical sorts disequality] at joined
+  obtain ⟨leftTyped, leftMate, incoming⟩ :=
+    projection_witness (demand := demand) (right := false) (fun _ selected => matched.1 _ selected)
+  obtain ⟨rightTyped, rightMate, outgoing⟩ :=
+    projection_witness (demand := demand) (right := true) (fun _ selected => matched.2 _ selected)
+  let left := TableScan.projectionDenotation spell M key arena (TableScan.projectionAt demand false)
+  let right := TableScan.projectionDenotation spell M key arena (TableScan.projectionAt demand true)
+  let source := denoteAt M (fun _ => ∅) (sourceRel expr)
+  change (match left with
+    | none => leftMate = point.1
+    | some projected => (leftMate, point.1) ∈ projected) at incoming
+  change (match right with
+    | none => rightMate = point.2
+    | some projected => (point.2, rightMate) ∈ projected) at outgoing
+  have leftJoined : (leftMate, point.2) ∈ TableScan.withLeft left source := by
+    cases found : left with
+    | none =>
+      simp only [found] at incoming
+      simpa [TableScan.withLeft, incoming] using member
+    | some projected =>
+      simp only [found] at incoming
+      exact ⟨point.1, incoming, member⟩
+  have joined : (leftMate, rightMate) ∈ TableScan.projectedRelation left source right := by
+    unfold TableScan.projectedRelation
+    cases found : right with
+    | none =>
+      simp only [found] at outgoing
+      simpa [TableScan.withRight, outgoing] using leftJoined
+    | some projected =>
+      simp only [found] at outgoing
+      exact ⟨point.2, leftJoined, outgoing⟩
+  rw [refuted inputAt typed grounded distinct leftTyped rightTyped sorts disequality] at joined
   exact joined.elim
 
 /-- Each table restricts only points that match its demand. A definition

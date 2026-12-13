@@ -893,6 +893,13 @@ impl SpanStore {
         }
     }
 
+    fn projected_operand(&self, key: DemandKey, right: bool) -> Option<Option<Operand>> {
+        match key.seed_projection(right) {
+            None => Some(None),
+            Some(projection) => self.operand(projection.operand()).map(Some),
+        }
+    }
+
     fn heads(&self, input: &Input, value: RowValue) -> Option<(Head, Head)> {
         match self.operand(value)? {
             Operand::Ground(left, right) => {
@@ -1229,21 +1236,20 @@ impl Saturation {
         publication: SpanPublication,
     ) -> Option<()> {
         if let Reason::Leaf = publication.reason {
-            if let Some(projection) = publication.demand.seed_projection() {
-                let projected = self.spans.operand(projection.operand())?;
-                if let Some(work) = ProjectedSeedWork::new(
-                    publication.row,
-                    projected,
-                    projection.demand_right,
-                    self.spans.arena.nodes.len(),
-                    self.spans.arena.guards.len(),
-                ) {
-                    request.work.push_front(Work::ProbeProjectedSeed {
-                        publication,
-                        work: Box::new(work),
-                    });
-                    return Some(());
-                }
+            let left = self.spans.projected_operand(publication.demand, false)?;
+            let right = self.spans.projected_operand(publication.demand, true)?;
+            if let Some(work) = ProjectedSeedWork::new(
+                publication.row,
+                left,
+                right,
+                self.spans.arena.nodes.len(),
+                self.spans.arena.guards.len(),
+            ) {
+                request.work.push_front(Work::ProbeProjectedSeed {
+                    publication,
+                    work: Box::new(work),
+                });
+                return Some(());
             }
         }
         self.publish_span(request, input, publication)

@@ -936,7 +936,7 @@ theorem step_preserves {scope : ground.Scope} {snapshot : table.TableClaim}
   | RefuteSort demand probe =>
     obtain ⟨run, rfl⟩ := read_result executed
     exact ⟨scan_at (check_sort_refutation (demand := demand) (probe := probe) prior run), replayAt⟩
-  | ReadSeedGuards demand _ _ | ReduceSeedGuards demand _ _ | CheckProjectedSeed demand _ _ =>
+  | ReadSeedGuards demand _ _ | ReduceSeedGuards demand _ _ | CheckProjectedSeed demand _ =>
     exact advance_seed_guards (demand := demand) replayAt prior executed
   | Copy demand source row next converse =>
     obtain ⟨run, rfl⟩ := read_result executed

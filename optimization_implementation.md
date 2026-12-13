@@ -63,9 +63,9 @@ remaining backend capabilities are tracked below.
 - [x] Propagate sort constraints across both endpoints of a demand when
   their paths select a shared source subterm. Check both scoped paths
   before admitting the refutation.
-- [x] Replay a seed together with an oriented projected row and reduce
-  their combined guards. Close the restricted seed when the shared
-  binding makes those guards jointly unsatisfiable.
+- [x] Replay a seed with the projected rows on its restricted endpoints.
+  Bind both projections in one composed row and close the restricted
+  seed when its combined guards are unsatisfiable.
 - [ ] Propagate residual constraints through dependencies between
   distinct subterms.
 - [x] Replay symbolic meet and sequence derivations for partial tables in

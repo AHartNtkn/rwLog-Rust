@@ -550,7 +550,7 @@ structure family.ClaimEntry where
   empty : Bool
 
 /-- [rwlog_certificate::table::RowValue]
-    Source: 'certificate/src/table.rs', lines 161:0-165:1
+    Source: 'certificate/src/table.rs', lines 155:0-159:1
     Visibility: public -/
 @[discriminant isize]
 inductive table.RowValue where
@@ -558,7 +558,7 @@ inductive table.RowValue where
 | Span : Std.Usize → Bool → table.RowValue
 
 /-- [rwlog_certificate::table::Product]
-    Source: 'certificate/src/table.rs', lines 724:0-729:1
+    Source: 'certificate/src/table.rs', lines 718:0-723:1
     Visibility: public -/
 structure table.Product where
   compose : Bool
@@ -574,7 +574,7 @@ structure source.Window where
   «end» : Std.Usize
 
 /-- [rwlog_certificate::table::SeedConflict]
-    Source: 'certificate/src/table.rs', lines 332:0-345:1
+    Source: 'certificate/src/table.rs', lines 326:0-339:1
     Visibility: public -/
 @[discriminant isize]
 inductive table.SeedConflict where
@@ -608,7 +608,7 @@ structure table.DemandKey where
   right : Option table.Endpoint
 
 /-- [rwlog_certificate::table::SeedClash]
-    Source: 'certificate/src/table.rs', lines 325:0-329:1
+    Source: 'certificate/src/table.rs', lines 319:0-323:1
     Visibility: public -/
 structure table.SeedClash where
   demand : table.DemandKey
@@ -616,21 +616,21 @@ structure table.SeedClash where
   reason : table.SeedConflict
 
 /-- [rwlog_certificate::table::Row]
-    Source: 'certificate/src/table.rs', lines 303:0-306:1
+    Source: 'certificate/src/table.rs', lines 297:0-300:1
     Visibility: public -/
 structure table.Row where
   value : table.RowValue
   fact : Std.Usize
 
 /-- [rwlog_certificate::table::DemandRows]
-    Source: 'certificate/src/table.rs', lines 308:0-311:1
+    Source: 'certificate/src/table.rs', lines 302:0-305:1
     Visibility: public -/
 structure table.DemandRows where
   demand : table.DemandKey
   rows : alloc.vec.Vec table.Row
 
 /-- [rwlog_certificate::table::Reason]
-    Source: 'certificate/src/table.rs', lines 154:0-158:1
+    Source: 'certificate/src/table.rs', lines 148:0-152:1
     Visibility: public -/
 @[discriminant isize]
 inductive table.Reason where
@@ -639,7 +639,7 @@ inductive table.Reason where
 | Both : Std.Usize → Std.Usize → table.Reason
 
 /-- [rwlog_certificate::table::Fact]
-    Source: 'certificate/src/table.rs', lines 296:0-300:1
+    Source: 'certificate/src/table.rs', lines 290:0-294:1
     Visibility: public -/
 structure table.Fact where
   demand : table.DemandKey
@@ -658,7 +658,7 @@ structure machine.Row where
   end_guard : Std.Usize
 
 /-- [rwlog_certificate::table::TableArena]
-    Source: 'certificate/src/table.rs', lines 289:0-293:1
+    Source: 'certificate/src/table.rs', lines 283:0-287:1
     Visibility: public -/
 structure table.TableArena where
   nodes : alloc.vec.Vec rwlog_term.view.Node
@@ -666,7 +666,7 @@ structure table.TableArena where
   spans : alloc.vec.Vec machine.Row
 
 /-- [rwlog_certificate::table::TableClaim]
-    Source: 'certificate/src/table.rs', lines 313:0-323:1
+    Source: 'certificate/src/table.rs', lines 307:0-317:1
     Visibility: public -/
 structure table.TableClaim where
   facts : alloc.vec.Vec table.Fact
@@ -747,7 +747,7 @@ inductive ground.Seed where
 | Pair : Std.Usize → Std.Usize → ground.Seed
 
 /-- [rwlog_certificate::table::ProductCursor]
-    Source: 'certificate/src/table.rs', lines 943:0-960:1 -/
+    Source: 'certificate/src/table.rs', lines 973:0-990:1 -/
 @[discriminant isize]
 inductive table.ProductCursor where
 | Meet :
@@ -933,20 +933,24 @@ structure family_spans.SpanWork where
   job : family_spans.Job
 
 /-- [rwlog_certificate::table::ProjectedSeedStage]
-    Source: 'certificate/src/table.rs', lines 771:0-774:1 -/
+    Source: 'certificate/src/table.rs', lines 780:0-783:1 -/
 @[discriminant isize]
 inductive table.ProjectedSeedStage where
-| Fuse : family_spans.SpanWork → Std.Usize → table.ProjectedSeedStage
+| Fuse :
+  family_spans.SpanWork →
+  Std.Usize →
+  Option family_spans.Operand →
+  table.ProjectedSeedStage
 | Reduce : sort_reduction.RowSortReduction → table.ProjectedSeedStage
 
 /-- [rwlog_certificate::table::ProjectedSeedWork]
-    Source: 'certificate/src/table.rs', lines 767:0-769:1
+    Source: 'certificate/src/table.rs', lines 776:0-778:1
     Visibility: public -/
 structure table.ProjectedSeedWork where
   stage : table.ProjectedSeedStage
 
 /-- [rwlog_certificate::table::PatternPort]
-    Source: 'certificate/src/table.rs', lines 619:0-622:1
+    Source: 'certificate/src/table.rs', lines 613:0-616:1
     Visibility: public -/
 @[discriminant isize]
 inductive table.PatternPort where
@@ -954,14 +958,14 @@ inductive table.PatternPort where
 | Arena : Std.Usize → table.PatternPort
 
 /-- [rwlog_certificate::table::PatternPair]
-    Source: 'certificate/src/table.rs', lines 650:0-653:1
+    Source: 'certificate/src/table.rs', lines 644:0-647:1
     Visibility: public -/
 structure table.PatternPair where
   source : Std.Usize
   bound : table.PatternPort
 
 /-- [rwlog_certificate::table::SortProbe]
-    Source: 'certificate/src/table.rs', lines 475:0-478:1
+    Source: 'certificate/src/table.rs', lines 469:0-472:1
     Visibility: public -/
 @[discriminant isize]
 inductive table.SortProbe where
@@ -988,7 +992,7 @@ structure span_match.Binding where
   value : Option family_membership.Port
 
 /-- [rwlog_certificate::table::CompareSpan]
-    Source: 'certificate/src/table.rs', lines 190:0-197:1 -/
+    Source: 'certificate/src/table.rs', lines 184:0-191:1 -/
 structure table.CompareSpan where
   pending : rwlog_graph.lowering.Stack (Std.Usize × Std.Usize)
   matched : alloc.vec.Vec span_match.Binding
@@ -997,16 +1001,8 @@ structure table.CompareSpan where
   second : machine.Row
   guard : Std.Usize
 
-/-- [rwlog_certificate::table::SeedProjection]
-    Source: 'certificate/src/table.rs', lines 33:0-37:1
-    Visibility: public -/
-structure table.SeedProjection where
-  span : Std.Usize
-  endpoint_right : Bool
-  demand_right : Bool
-
 /-- [rwlog_certificate::table::Scan]
-    Source: 'certificate/src/table.rs', lines 860:0-940:1 -/
+    Source: 'certificate/src/table.rs', lines 890:0-970:1 -/
 @[discriminant isize]
 inductive table.Scan where
 | Initial : table.Scan
@@ -1040,11 +1036,7 @@ inductive table.Scan where
   machine.Row →
   sort_reduction.RowSortReduction →
   table.Scan
-| CheckProjectedSeed :
-  Std.Usize →
-  table.SeedProjection →
-  table.ProjectedSeedWork →
-  table.Scan
+| CheckProjectedSeed : Std.Usize → table.ProjectedSeedWork → table.Scan
 | Copy :
   Std.Usize →
   Std.Usize →
@@ -1096,14 +1088,14 @@ inductive table.Scan where
 | Rejected : table.Scan
 
 /-- [rwlog_certificate::table::Replay]
-    Source: 'certificate/src/table.rs', lines 732:0-736:1 -/
+    Source: 'certificate/src/table.rs', lines 726:0-730:1 -/
 structure table.Replay where
   nodes : alloc.vec.Vec rwlog_term.view.Node
   guards : alloc.vec.Vec Std.Usize
   rows : alloc.vec.Vec (Option machine.Row)
 
 /-- [rwlog_certificate::table::CheckState]
-    Source: 'certificate/src/table.rs', lines 846:0-849:1 -/
+    Source: 'certificate/src/table.rs', lines 876:0-879:1 -/
 structure table.CheckState where
   scan : table.Scan
   replay : table.Replay
@@ -1119,7 +1111,7 @@ inductive family.CheckState where
 | Rejected : family.CheckState
 
 /-- [rwlog_certificate::table::CompareSpanStep]
-    Source: 'certificate/src/table.rs', lines 184:0-188:1 -/
+    Source: 'certificate/src/table.rs', lines 178:0-182:1 -/
 @[discriminant isize]
 inductive table.CompareSpanStep where
 | Pending : table.CompareSpanStep
@@ -1143,7 +1135,7 @@ inductive sort_reduction.ReductionStep where
 | Possible : sort_reduction.ReductionStep
 
 /-- [rwlog_certificate::table::ProjectedSeedStep]
-    Source: 'certificate/src/table.rs', lines 776:0-780:1
+    Source: 'certificate/src/table.rs', lines 785:0-789:1
     Visibility: public -/
 @[discriminant isize]
 inductive table.ProjectedSeedStep where
@@ -1178,8 +1170,16 @@ inductive family_spans.SpanWorkStep where
 | Unavailable : family_spans.SpanWorkStep
 | DiscardReadback : family_spans.SpanWorkStep
 
+/-- [rwlog_certificate::table::SeedProjection]
+    Source: 'certificate/src/table.rs', lines 33:0-37:1
+    Visibility: public -/
+structure table.SeedProjection where
+  span : Std.Usize
+  endpoint_right : Bool
+  demand_right : Bool
+
 /-- [rwlog_certificate::table::SortProbeStep]
-    Source: 'certificate/src/table.rs', lines 480:0-484:1
+    Source: 'certificate/src/table.rs', lines 474:0-478:1
     Visibility: public -/
 @[discriminant isize]
 inductive table.SortProbeStep where
@@ -1188,7 +1188,7 @@ inductive table.SortProbeStep where
 | Possible : table.SortProbeStep
 
 /-- [rwlog_certificate::table::PatternStep]
-    Source: 'certificate/src/table.rs', lines 655:0-659:1
+    Source: 'certificate/src/table.rs', lines 649:0-653:1
     Visibility: public -/
 @[discriminant isize]
 inductive table.PatternStep where
@@ -1197,7 +1197,7 @@ inductive table.PatternStep where
 | Branch : table.PatternPair → table.PatternPair → table.PatternStep
 
 /-- [rwlog_certificate::table::EndpointGuards]
-    Source: 'certificate/src/table.rs', lines 358:0-361:1
+    Source: 'certificate/src/table.rs', lines 352:0-355:1
     Visibility: public -/
 structure table.EndpointGuards where
   term : Std.Usize

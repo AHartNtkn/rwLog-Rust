@@ -816,49 +816,75 @@ def projectedValue (projection : table.SeedProjection) : table.RowValue :=
   .Span projection.span
     (if projection.demand_right then projection.endpoint_right else !projection.endpoint_right)
 
-def projectedRelation (projection : table.SeedProjection)
-    (projected source : RwLog.PRel) : RwLog.PRel :=
-  if projection.demand_right then ScopedSpans.applyRelation .Compose source projected
-  else ScopedSpans.applyRelation .Compose projected source
+def projectionAt (demand : table.DemandKey) (right : Bool) : Option table.SeedProjection :=
+  match if right then demand.right else demand.left with
+  | some (.Projected span endpoint_right) => some { span, endpoint_right, demand_right := right }
+  | _ => none
+
+theorem projection_at_eval (demand : table.DemandKey) (right : Bool) :
+    demand.seed_projection right = .ok (projectionAt demand right) := by
+  cases right
+  · cases left : demand.left with
+    | none => simp [table.DemandKey.seed_projection, projectionAt, left]
+    | some endpoint => cases endpoint <;> simp [table.DemandKey.seed_projection, projectionAt, left]
+  · cases last : demand.right with
+    | none => simp [table.DemandKey.seed_projection, projectionAt, last]
+    | some endpoint => cases endpoint <;> simp [table.DemandKey.seed_projection, projectionAt, last]
 
 theorem projection_operand (projection : table.SeedProjection) :
     projection.operand = .ok (projectedValue projection) := by
   rcases projection with ⟨_, endpointRight, demandRight⟩
   cases endpointRight <;> cases demandRight <;> rfl
 
-theorem projection_endpoint {demand : table.DemandKey} {projection : table.SeedProjection}
-    (selected : demand.seed_projection = .ok (some projection)) :
-    (if projection.demand_right then demand.right else demand.left) =
+theorem projection_endpoint {demand : table.DemandKey} {right : Bool} {projection : table.SeedProjection}
+    (selected : projectionAt demand right = some projection) :
+    projection.demand_right = right ∧ (if right then demand.right else demand.left) =
       some (.Projected projection.span projection.endpoint_right) := by
-  unfold table.DemandKey.seed_projection at selected
-  cases left : demand.left
-  case' some endpoint =>
-    cases endpoint
-    case Projected _ _ =>
-      simp only [left] at selected
-      obtain rfl := (Option.some.inj (Result.ok_injective selected)).symm
-      rfl
-  all_goals
-    cases right : demand.right with
-    | none => simp [left, right] at selected
-    | some endpoint =>
-      cases endpoint with
-      | Ground _ => simp [left, right] at selected
-      | Projected _ _ =>
-        simp only [left, right] at selected
-        obtain rfl := (Option.some.inj (Result.ok_injective selected)).symm
-        rfl
+  unfold projectionAt at selected
+  cases endpoint : (if right then demand.right else demand.left) with
+  | none => simp [endpoint] at selected
+  | some bound =>
+    cases bound with
+    | Ground _ => simp [endpoint] at selected
+    | Projected _ _ =>
+      simp only [endpoint] at selected
+      obtain rfl := (Option.some.inj selected).symm
+      exact ⟨rfl, rfl⟩
 
-/-- A projected seed has no matching witness when its checked composition is empty. -/
+def ProjectionTyped (spell : Nat → RwLog.Sym) (arena : Option table.TableArena) :
+    Option table.SeedProjection → Prop
+  | none => True
+  | some projection => ValueTyped spell arena (projectedValue projection)
+
+def projectionDenotation (spell : Nat → RwLog.Sym) (M : RwLog.Interp) (key : Nat → RwLog.GTerm)
+    (arena : Option table.TableArena) (projection : Option table.SeedProjection) : Option RwLog.PRel :=
+  projection.map (fun selected => valueRelation spell M key arena (projectedValue selected))
+
+def withLeft (left : Option RwLog.PRel) (source : RwLog.PRel) : RwLog.PRel :=
+  match left with
+  | none => source
+  | some projected => ScopedSpans.applyRelation .Compose projected source
+
+def withRight (source : RwLog.PRel) (right : Option RwLog.PRel) : RwLog.PRel :=
+  match right with
+  | none => source
+  | some projected => ScopedSpans.applyRelation .Compose source projected
+
+def projectedRelation (left : Option RwLog.PRel) (source : RwLog.PRel)
+    (right : Option RwLog.PRel) : RwLog.PRel :=
+  withRight (withLeft left source) right
+
+/-- Empty composition excludes every source witness satisfying the projected endpoints. -/
 def ProjectedSeedRefutation (scope : ground.Scope) (arena : Option table.TableArena)
     (demand : table.DemandKey) : Prop :=
-  ∃ projection, demand.seed_projection = .ok (some projection) ∧
-    ∀ {tape spell expr M key}, DirectReference.LeafInputAt spell tape scope.input →
-      SourceCertificate.ExprAt tape demand.instruction expr → GroundInputs scope tape key →
-      Function.Injective spell → ValueTyped spell arena (projectedValue projection) →
-      SortReductionAt scope spell M → DisequalityAt scope spell M →
-      projectedRelation projection (valueRelation spell M key arena (projectedValue projection))
-        (RwLog.denoteAt M (fun _ => ∅) (SourceCertificate.sourceRel expr)) = ∅
+  ∀ {tape spell expr M key}, DirectReference.LeafInputAt spell tape scope.input →
+    SourceCertificate.ExprAt tape demand.instruction expr → GroundInputs scope tape key →
+    Function.Injective spell → ProjectionTyped spell arena (projectionAt demand false) →
+    ProjectionTyped spell arena (projectionAt demand true) →
+    SortReductionAt scope spell M → DisequalityAt scope spell M →
+    projectedRelation (projectionDenotation spell M key arena (projectionAt demand false))
+      (RwLog.denoteAt M (fun _ => ∅) (SourceCertificate.sourceRel expr))
+      (projectionDenotation spell M key arena (projectionAt demand true)) = ∅
 
 def Coverage (scope : ground.Scope) (snapshot : table.TableClaim)
     (demand : table.DemandKey) (output : Slice table.Row) : source.Instruction → Prop
