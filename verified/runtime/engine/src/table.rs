@@ -11,6 +11,7 @@ use rwlog_certificate::table::{
 };
 use rwlog_term::Node;
 use std::collections::{btree_map::Entry, BTreeMap, HashMap, HashSet, VecDeque};
+use std::num::NonZeroUsize;
 use std::ops::Bound::{Excluded, Unbounded};
 
 // Small queries normally reach exact closure before a preview pays for itself.
@@ -132,6 +133,7 @@ enum Route {
 enum Work {
     Open(DemandKey),
     Clash(ClashWork),
+    ReadClash(Box<ClashReadback>),
     MeetBucket {
         fact: usize,
         consumer: Consumer,
@@ -167,28 +169,98 @@ enum Work {
     },
 }
 
+type PathId = Option<NonZeroUsize>;
+
+struct PathLink {
+    parent: PathId,
+    argument: bool,
+}
+
+struct PatternVisit {
+    pair: PatternPair,
+    path: PathId,
+}
+
 enum PatternAction {
-    Compare(PatternPair),
-    Descend(PatternPair, PatternPair),
-    Argument(PatternPair),
-    Ascend,
+    Compare(PatternVisit),
+    Descend(PathId, PatternPair, PatternPair),
 }
 
 enum ClashStep {
     Pending,
-    Found(ClashReason),
+    Found(FoundClash),
     Absent,
+}
+
+struct FoundClash {
+    right: bool,
+    path: PathId,
+    other_path: PathId,
+    reason: ClashReason,
 }
 
 struct DemandClash {
     right: bool,
     path: Vec<bool>,
+    other_path: Vec<bool>,
     reason: ClashReason,
 }
 
+#[derive(Clone, Copy)]
 enum ClashReason {
     Constructor,
     Sort(GuardCandidate),
+    SharedSort(GuardCandidate),
+}
+
+#[derive(Default)]
+struct PathReadback {
+    next: PathId,
+    reversed: Vec<bool>,
+}
+
+impl PathReadback {
+    fn advance(&mut self, links: &[PathLink]) -> bool {
+        let Some(index) = self.next else { return false };
+        let link = &links[index.get() - 1];
+        self.reversed.push(link.argument);
+        self.next = link.parent;
+        true
+    }
+}
+
+struct ClashReadback {
+    demand: DemandKey,
+    right: bool,
+    reason: ClashReason,
+    links: Vec<PathLink>,
+    path: PathReadback,
+    other_path: PathReadback,
+}
+
+impl ClashReadback {
+    fn new(demand: DemandKey, found: FoundClash, links: Vec<PathLink>) -> Self {
+        let path = PathReadback {
+            next: found.path,
+            ..PathReadback::default()
+        };
+        let other_path = PathReadback {
+            next: found.other_path,
+            ..PathReadback::default()
+        };
+        Self {
+            demand,
+            right: found.right,
+            reason: found.reason,
+            links,
+            path,
+            other_path,
+        }
+    }
+
+    fn advance(&mut self) -> bool {
+        self.path.advance(&self.links) || self.other_path.advance(&self.links)
+    }
 }
 
 struct ClashWork {
@@ -197,7 +269,7 @@ struct ClashWork {
     right: bool,
     next_side: Option<PatternPair>,
     pending: Vec<PatternAction>,
-    path: Vec<bool>,
+    paths: Vec<PathLink>,
     // Projected rows can share nodes while imposing different guard requirements.
     seen: HashSet<(bool, PatternPair)>,
     guards: Option<Box<ClashGuards>>,
@@ -205,26 +277,53 @@ struct ClashWork {
 
 impl ClashWork {
     fn new(input: &Input, arena: &TableArena, demand: DemandKey, seed: Seed) -> Option<Self> {
-        let left = PatternPair::new(input, Some(arena), demand, false).filter(Self::distinct);
-        let right = PatternPair::new(input, Some(arena), demand, true).filter(Self::distinct);
-        let first = left.or(right)?;
-        let first_on_right = left.is_none();
-        let guards = EndpointGuards::source(input, demand, first_on_right)
-            .and_then(GuardIndex::new)
-            .map(|source| {
-                Box::new(ClashGuards {
-                    source,
-                    bound: BoundGuards::new(arena, demand, first_on_right),
-                    current: None,
-                })
-            });
+        let left = PatternPair::new(input, Some(arena), demand, false);
+        let right = PatternPair::new(input, Some(arena), demand, true);
+        let bounds = [
+            BoundGuards::new(arena, demand, false),
+            BoundGuards::new(arena, demand, true),
+        ];
+        let shared = left.is_some()
+            && right.is_some()
+            && matches!(
+                (&bounds[0], &bounds[1]),
+                (
+                    BoundGuards::Projected(_),
+                    BoundGuards::Projected(_) | BoundGuards::Ground
+                ) | (BoundGuards::Ground, BoundGuards::Projected(_))
+            );
+        let (left, right) = if shared {
+            (left, right)
+        } else {
+            (left.filter(Self::distinct), right.filter(Self::distinct))
+        };
+        // The certificate starts with a projected guard, including in a mixed demand.
+        let first_on_right = left.is_none() || shared && matches!(bounds[0], BoundGuards::Ground);
+        let (first, next_side) = if first_on_right {
+            (right?, left)
+        } else {
+            (left?, right)
+        };
+        let source =
+            EndpointGuards::source(input, demand, first_on_right).and_then(GuardIndex::new);
+        let guards = (source.is_some() || shared).then(|| {
+            Box::new(ClashGuards {
+                source,
+                bounds,
+                shared: shared.then(|| SharedGuards::new(first_on_right)),
+                current: None,
+            })
+        });
         Some(Self {
             demand,
             seed,
             right: first_on_right,
-            next_side: left.and(right),
-            pending: vec![PatternAction::Compare(first)],
-            path: Vec::new(),
+            next_side,
+            pending: vec![PatternAction::Compare(PatternVisit {
+                pair: first,
+                path: None,
+            })],
+            paths: Vec::new(),
             seen: HashSet::new(),
             guards,
         })
@@ -234,64 +333,66 @@ impl ClashWork {
         pair.bound != PatternPort::Source(pair.source)
     }
 
-    fn descend(&mut self, function: PatternPair, argument: PatternPair) {
-        // This bit remains live through both children.
-        self.path.push(false);
-        self.pending.extend([
-            PatternAction::Ascend,
-            PatternAction::Argument(argument),
-            PatternAction::Compare(function),
-        ]);
+    fn child(&mut self, pair: PatternPair, parent: PathId, argument: bool) -> PatternAction {
+        let path = NonZeroUsize::new(self.paths.len() + 1);
+        self.paths.push(PathLink { parent, argument });
+        PatternAction::Compare(PatternVisit { pair, path })
+    }
+
+    fn descend(&mut self, parent: PathId, function: PatternPair, argument: PatternPair) {
+        let function = self.child(function, parent, false);
+        let argument = self.child(argument, parent, true);
+        self.pending.extend([argument, function]);
     }
 
     fn step(&mut self, scope: Scope<'_>, arena: &TableArena) -> ClashStep {
         if let Some(guards) = &mut self.guards {
             match guards.step(scope, arena, self.demand, self.right) {
-                GuardStep::Idle => (),
-                GuardStep::Pending => return ClashStep::Pending,
-                GuardStep::Found(candidate) => {
-                    return ClashStep::Found(ClashReason::Sort(candidate))
-                }
+                ClashStep::Absent => (),
+                step => return step,
             }
         }
 
         match self.pending.pop() {
-            Some(PatternAction::Compare(pair)) => {
-                if Self::distinct(&pair) && self.seen.insert((self.right, pair)) {
-                    let step = pair.compare(scope.input, Some(arena));
+            Some(PatternAction::Compare(visit)) => {
+                let keep_identical = self
+                    .guards
+                    .as_ref()
+                    .is_some_and(|guards| guards.shared.is_some());
+                if (Self::distinct(&visit.pair) || keep_identical)
+                    && self.seen.insert((self.right, visit.pair))
+                {
+                    let step = visit.pair.compare(scope.input, Some(arena));
                     if matches!(step, PatternStep::Clash) {
-                        return ClashStep::Found(ClashReason::Constructor);
+                        return ClashStep::Found(FoundClash {
+                            right: self.right,
+                            path: visit.path,
+                            other_path: None,
+                            reason: ClashReason::Constructor,
+                        });
                     }
                     let probing = self
                         .guards
                         .as_mut()
-                        .is_some_and(|guards| guards.begin_pair(pair));
+                        .is_some_and(|guards| guards.begin_pair(&visit, self.right));
                     if let PatternStep::Branch(function, argument) = step {
                         if probing {
-                            // A sort witness at this pair uses the path before descending.
                             self.pending
-                                .push(PatternAction::Descend(function, argument));
+                                .push(PatternAction::Descend(visit.path, function, argument));
                         } else {
-                            self.descend(function, argument);
+                            self.descend(visit.path, function, argument);
                         }
                     }
                 }
             }
-            Some(PatternAction::Descend(function, argument)) => self.descend(function, argument),
-            Some(PatternAction::Argument(pair)) => {
-                *self.path.last_mut().expect("argument follows a function") = true;
-                self.pending.push(PatternAction::Compare(pair));
-            }
-            Some(PatternAction::Ascend) => {
-                self.path.pop();
+            Some(PatternAction::Descend(path, function, argument)) => {
+                self.descend(path, function, argument)
             }
             None => match self.next_side.take() {
                 Some(pair) => {
-                    self.right = true;
-                    if let Some(guards) = &mut self.guards {
-                        guards.bound = BoundGuards::new(arena, self.demand, true);
-                    }
-                    self.pending.push(PatternAction::Compare(pair));
+                    self.right = !self.right;
+                    self.pending
+                        .push(PatternAction::Compare(PatternVisit { pair, path: None }));
                 }
                 None => return ClashStep::Absent,
             },
@@ -398,10 +499,27 @@ impl BoundGuards {
             None => Self::None,
         }
     }
+
+    fn may_have(&self, port: PatternPort) -> bool {
+        match (self, port) {
+            (Self::Ground, PatternPort::Source(_)) => true,
+            (Self::Projected(index), PatternPort::Arena(subject)) => index.may_have(subject),
+            _ => false,
+        }
+    }
+
+    fn subject(&self, port: PatternPort) -> Option<GuardSubject<'_>> {
+        match (self, port) {
+            (Self::Projected(index), PatternPort::Arena(subject)) => Some((index, subject)),
+            _ => None,
+        }
+    }
 }
 
-struct GuardPairs {
-    pair: PatternPair,
+type GuardSubject<'a> = (&'a GuardIndex, usize);
+
+#[derive(Default)]
+struct GuardProbe {
     cursor: Option<GuardPairCursor>,
     probe: Option<(SortProbe, GuardCandidate)>,
 }
@@ -412,75 +530,149 @@ struct GuardPairCursor {
     first_bound: Option<usize>,
 }
 
-impl GuardPairs {
-    fn next(&mut self, source: &GuardIndex, bound: &BoundGuards) -> Option<GuardCandidate> {
+enum GuardStep {
+    Pending,
+    Found(GuardCandidate),
+    Absent,
+}
+
+impl GuardProbe {
+    fn next(
+        &mut self,
+        first: GuardSubject<'_>,
+        second: Option<GuardSubject<'_>>,
+    ) -> Option<GuardCandidate> {
         let cursor = self.cursor.get_or_insert_with(|| {
-            let first_bound = match (bound, self.pair.bound) {
-                (BoundGuards::Projected(projected), PatternPort::Arena(subject)) => {
-                    projected.first(subject)
-                }
-                _ => None,
-            };
+            let first_bound = second.and_then(|(index, subject)| index.first(subject));
             GuardPairCursor {
-                next_source: source.first(self.pair.source),
+                next_source: first.0.first(first.1),
                 next_bound: first_bound,
                 first_bound,
             }
         });
-        let source = source.offsets.get(cursor.next_source?)?;
-        let bound_guard = match (bound, self.pair.bound) {
-            (BoundGuards::Ground, PatternPort::Source(_)) => {
+        let source = first.0.offsets.get(cursor.next_source?)?;
+        let bound_guard = if let Some((projected, _)) = second {
+            let bound = projected.offsets.get(cursor.next_bound?)?;
+            cursor.next_bound = bound.next;
+            if cursor.next_bound.is_none() {
+                cursor.next_bound = cursor.first_bound;
                 cursor.next_source = source.next;
-                None
             }
-            (BoundGuards::Projected(projected), PatternPort::Arena(_)) => {
-                let bound = projected.offsets.get(cursor.next_bound?)?;
-                cursor.next_bound = bound.next;
-                if cursor.next_bound.is_none() {
-                    cursor.next_bound = cursor.first_bound;
-                    cursor.next_source = source.next;
-                }
-                Some(bound.offset)
-            }
-            _ => return None,
+            Some(bound.offset)
+        } else {
+            cursor.next_source = source.next;
+            None
         };
         Some(GuardCandidate {
             source_guard: source.offset,
             bound_guard,
         })
     }
+
+    fn step(
+        &mut self,
+        scope: Scope<'_>,
+        first: GuardSubject<'_>,
+        second: Option<GuardSubject<'_>>,
+        start: impl FnOnce(GuardCandidate) -> Option<SortProbe>,
+    ) -> GuardStep {
+        if let Some((probe, candidate)) = self.probe.take() {
+            return match probe.step(scope) {
+                SortProbeStep::Pending(probe) => {
+                    self.probe = Some((probe, candidate));
+                    GuardStep::Pending
+                }
+                SortProbeStep::Refuted => GuardStep::Found(candidate),
+                SortProbeStep::Possible => GuardStep::Pending,
+            };
+        }
+        let Some(candidate) = self.next(first, second) else {
+            return GuardStep::Absent;
+        };
+        self.probe = start(candidate).map(|probe| (probe, candidate));
+        GuardStep::Pending
+    }
 }
 
-enum GuardStep {
-    Idle,
-    Pending,
-    Found(GuardCandidate),
+struct SharedGuards {
+    first_right: bool,
+    subjects: HashMap<usize, usize>,
+    occurrences: Vec<GuardOccurrence>,
+}
+
+struct GuardOccurrence {
+    pair: PatternPair,
+    path: PathId,
+    next: Option<usize>,
+}
+
+impl SharedGuards {
+    fn new(first_right: bool) -> Self {
+        Self {
+            first_right,
+            subjects: HashMap::new(),
+            occurrences: Vec::new(),
+        }
+    }
+
+    fn record(&mut self, pair: PatternPair, path: PathId) {
+        let next = self.subjects.insert(pair.source, self.occurrences.len());
+        self.occurrences.push(GuardOccurrence { pair, path, next });
+    }
+}
+
+enum SharedScan {
+    Record,
+    Compare { at: usize, probe: GuardProbe },
+}
+
+struct ActiveGuards {
+    pair: PatternPair,
+    path: PathId,
+    local: Option<GuardProbe>,
+    shared: Option<SharedScan>,
 }
 
 struct ClashGuards {
-    source: GuardIndex,
-    bound: BoundGuards,
-    current: Option<GuardPairs>,
+    source: Option<GuardIndex>,
+    bounds: [BoundGuards; 2],
+    shared: Option<SharedGuards>,
+    current: Option<ActiveGuards>,
 }
 
 impl ClashGuards {
-    fn begin_pair(&mut self, pair: PatternPair) -> bool {
-        if !self.source.may_have(pair.source) {
+    fn begin_pair(&mut self, visit: &PatternVisit, right: bool) -> bool {
+        let pair = visit.pair;
+        if !self.bounds[usize::from(right)].may_have(pair.bound) {
             return false;
         }
-        match (&self.bound, pair.bound) {
-            (BoundGuards::Ground, PatternPort::Source(_)) => (),
-            (BoundGuards::Projected(projected), PatternPort::Arena(subject))
-                if projected.may_have(subject) =>
-            {
-                ()
+        let local = (ClashWork::distinct(&pair)
+            && self
+                .source
+                .as_ref()
+                .is_some_and(|source| source.may_have(pair.source)))
+        .then(GuardProbe::default);
+        let shared = self.shared.as_ref().and_then(|shared| {
+            if right == shared.first_right {
+                Some(SharedScan::Record)
+            } else {
+                shared
+                    .subjects
+                    .get(&pair.source)
+                    .map(|&at| SharedScan::Compare {
+                        at,
+                        probe: GuardProbe::default(),
+                    })
             }
-            _ => return false,
+        });
+        if local.is_none() && shared.is_none() {
+            return false;
         }
-        self.current = Some(GuardPairs {
+        self.current = Some(ActiveGuards {
             pair,
-            cursor: None,
-            probe: None,
+            path: visit.path,
+            local,
+            shared,
         });
         true
     }
@@ -491,57 +683,110 @@ impl ClashGuards {
         arena: &TableArena,
         demand: DemandKey,
         right: bool,
-    ) -> GuardStep {
+    ) -> ClashStep {
         let Some(current) = &mut self.current else {
-            return GuardStep::Idle;
+            return ClashStep::Absent;
         };
-        if let Some(offset) = self.source.next_offset() {
-            self.source.insert(
-                offset,
-                self.source.endpoint.source_requirement(scope, offset),
-            );
-            return GuardStep::Pending;
-        }
-        if self.source.first(current.pair.source).is_none() {
-            self.current = None;
-            return GuardStep::Idle;
-        }
-        if let BoundGuards::Projected(projected) = &mut self.bound {
-            if let Some(offset) = projected.next_offset() {
-                projected.insert(
-                    offset,
-                    projected
-                        .endpoint
-                        .projected_requirement(scope, arena, offset),
-                );
-                return GuardStep::Pending;
+        if current.local.is_some() {
+            let source = self.source.as_mut().expect("local check has source guards");
+            if let Some(offset) = source.next_offset() {
+                source.insert(offset, source.endpoint.source_requirement(scope, offset));
+                return ClashStep::Pending;
+            }
+            if source.first(current.pair.source).is_none() {
+                current.local = None;
             }
         }
-        if let Some((probe, candidate)) = current.probe.take() {
-            return match probe.step(scope) {
-                SortProbeStep::Pending(probe) => {
-                    current.probe = Some((probe, candidate));
-                    GuardStep::Pending
+        let bound = &mut self.bounds[usize::from(right)];
+        if current.local.is_some() || current.shared.is_some() {
+            if let BoundGuards::Projected(projected) = bound {
+                if let Some(offset) = projected.next_offset() {
+                    projected.insert(
+                        offset,
+                        projected
+                            .endpoint
+                            .projected_requirement(scope, arena, offset),
+                    );
+                    return ClashStep::Pending;
                 }
-                SortProbeStep::Refuted => GuardStep::Found(candidate),
-                SortProbeStep::Possible => GuardStep::Pending,
-            };
+            }
         }
-        let Some(candidate) = current.next(&self.source, &self.bound) else {
+        let second = self.bounds[usize::from(right)].subject(current.pair.bound);
+        if second.is_some_and(|(index, subject)| index.first(subject).is_none()) {
             self.current = None;
-            return GuardStep::Idle;
-        };
-        current.probe = SortProbe::new(
-            scope,
-            Some(arena),
-            demand,
-            right,
-            current.pair,
-            candidate.source_guard,
-            candidate.bound_guard,
-        )
-        .map(|probe| (probe, candidate));
-        GuardStep::Pending
+            return ClashStep::Absent;
+        }
+        if let Some(local) = &mut current.local {
+            let source = self.source.as_ref().expect("local check has source guards");
+            match local.step(scope, (source, current.pair.source), second, |candidate| {
+                SortProbe::new(
+                    scope,
+                    Some(arena),
+                    demand,
+                    right,
+                    current.pair,
+                    candidate.source_guard,
+                    candidate.bound_guard,
+                )
+            }) {
+                GuardStep::Pending => return ClashStep::Pending,
+                GuardStep::Found(candidate) => {
+                    return ClashStep::Found(FoundClash {
+                        right,
+                        path: current.path,
+                        other_path: None,
+                        reason: ClashReason::Sort(candidate),
+                    })
+                }
+                GuardStep::Absent => current.local = None,
+            }
+        }
+        if let (Some(shared), Some(scan)) = (&mut self.shared, &mut current.shared) {
+            match scan {
+                SharedScan::Record => {
+                    shared.record(current.pair, current.path);
+                    self.current = None;
+                    return ClashStep::Pending;
+                }
+                SharedScan::Compare { at, probe } => {
+                    let occurrence = &shared.occurrences[*at];
+                    let first = self.bounds[usize::from(shared.first_right)]
+                        .subject(occurrence.pair.bound)
+                        .expect("recorded occurrence has a projected guard");
+                    match probe.step(scope, first, second, |candidate| {
+                        SortProbe::shared(
+                            scope,
+                            Some(arena),
+                            demand,
+                            shared.first_right,
+                            occurrence.pair,
+                            current.pair,
+                            candidate.source_guard,
+                            candidate.bound_guard,
+                        )
+                    }) {
+                        GuardStep::Pending => return ClashStep::Pending,
+                        GuardStep::Found(candidate) => {
+                            return ClashStep::Found(FoundClash {
+                                right: shared.first_right,
+                                path: occurrence.path,
+                                other_path: current.path,
+                                reason: ClashReason::SharedSort(candidate),
+                            })
+                        }
+                        GuardStep::Absent => {
+                            if let Some(next) = occurrence.next {
+                                *at = next;
+                                *probe = GuardProbe::default();
+                                return ClashStep::Pending;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        self.current = None;
+        ClashStep::Absent
     }
 }
 
@@ -1041,16 +1286,31 @@ impl Saturation {
                     request.work.push_front(Work::Clash(work));
                     Some(())
                 }
-                ClashStep::Found(reason) => {
-                    request.opened.get_mut(&work.demand)?.clash = Some(Box::new(DemandClash {
-                        right: work.right,
-                        path: work.path,
-                        reason,
-                    }));
+                ClashStep::Found(found) => {
+                    request
+                        .work
+                        .push_front(Work::ReadClash(Box::new(ClashReadback::new(
+                            work.demand,
+                            found,
+                            work.paths,
+                        ))));
                     Some(())
                 }
                 ClashStep::Absent => self.seed(request, scope.input, work.demand, work.seed),
             },
+            Work::ReadClash(mut work) => {
+                if work.advance() {
+                    request.work.push_front(Work::ReadClash(work));
+                } else {
+                    request.opened.get_mut(&work.demand)?.clash = Some(Box::new(DemandClash {
+                        right: work.right,
+                        path: work.path.reversed,
+                        other_path: work.other_path.reversed,
+                        reason: work.reason,
+                    }));
+                }
+                Some(())
+            }
             Work::MeetBucket {
                 fact,
                 consumer,
@@ -1560,6 +1820,8 @@ struct ClashExport {
     right: bool,
     first: usize,
     bits: std::vec::IntoIter<bool>,
+    first_end: Option<usize>,
+    other_bits: std::vec::IntoIter<bool>,
     reason: ClashReason,
 }
 
@@ -1582,12 +1844,22 @@ pub(crate) struct TableExport {
 impl TableExport {
     pub(crate) fn tick(&mut self) -> Option<TableClaim> {
         if let Some(clash) = &mut self.current_clash {
-            if let Some(bit) = clash.bits.next() {
+            let first_end = if let Some(end) = clash.first_end {
+                end
+            } else if let Some(bit) = clash.bits.next_back() {
+                self.clash_paths.push(bit);
+                return None;
+            } else {
+                let end = self.clash_paths.len();
+                clash.first_end = Some(end);
+                end
+            };
+            if let Some(bit) = clash.other_bits.next_back() {
                 self.clash_paths.push(bit);
             } else {
                 let path = Window {
                     first: clash.first,
-                    end: self.clash_paths.len(),
+                    end: first_end,
                 };
                 let reason = match clash.reason {
                     ClashReason::Constructor => SeedConflict::Constructor(path),
@@ -1595,6 +1867,15 @@ impl TableExport {
                         path,
                         source_guard: candidate.source_guard,
                         bound_guard: candidate.bound_guard,
+                    },
+                    ClashReason::SharedSort(candidate) => SeedConflict::SharedSort {
+                        path,
+                        other_path: Window {
+                            first: first_end,
+                            end: self.clash_paths.len(),
+                        },
+                        first_guard: candidate.source_guard,
+                        second_guard: candidate.bound_guard,
                     },
                 };
                 self.clashes.push(SeedClash {
@@ -1629,6 +1910,8 @@ impl TableExport {
                         right: clash.right,
                         first: self.clash_paths.len(),
                         bits: clash.path.into_iter(),
+                        first_end: None,
+                        other_bits: clash.other_path.into_iter(),
                         reason: clash.reason,
                     });
                 }

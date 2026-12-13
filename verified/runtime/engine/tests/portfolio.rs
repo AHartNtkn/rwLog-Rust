@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use rwlog::{
-    start, Answer, AnswerFamily, EngineStatus, Expr, FamilyNode, Node, Query, SourceProgram,
-    SourceSortDef, SourceTerm, Span, TermId,
+    start, Answer, AnswerFamily, EngineStatus, Expr, FamilyNode, FamilyView, Node, Query,
+    SourceProgram, SourceSortDef, SourceTerm, Span, TermId,
 };
 
 fn symbol(name: &str) -> SourceTerm {
@@ -334,6 +334,54 @@ fn projected_demand_certifies_disjoint_endpoint_sorts() {
 #[test]
 fn projected_demand_certifies_disjoint_nested_sorts() {
     assert_projected_demand_certifies_disjoint_sorts(true);
+}
+
+#[test]
+fn shared_subterm_refutation_produces_an_empty_exact_table() {
+    let span = |l, r, c| Expr::Span(Span { l, r, c });
+    let app = |name, arg| SourceTerm::App(Box::new(symbol(name)), Box::new(arg));
+    let seq = |left, right| Expr::Seq(Box::new(left), Box::new(right));
+    let conv = |expr| Expr::Conv(Box::new(expr));
+    let sort = |root: &str| SourceSortDef {
+        cases: vec![(root.into(), vec![])],
+        rest: None,
+    };
+    for compatible in [false, true] {
+        let x = SourceTerm::Var(0);
+        let right_term = SourceTerm::App(Box::new(app("g", x.clone())), Box::new(symbol("c")));
+        let left = span(symbol("a"), app("f", x.clone()), vec![app("A", x.clone())]);
+        let right = span(
+            right_term.clone(),
+            symbol("b"),
+            vec![app(if compatible { "A" } else { "B" }, x.clone())],
+        );
+        let body = span(app("f", x), right_term, vec![]);
+        let source = SourceProgram {
+            defs: vec![("p".into(), Expr::Or(Box::new(call("p")), Box::new(body)))],
+            sorts: vec![("A".into(), sort("a")), ("B".into(), sort("b"))],
+        };
+        let root = seq(left, conv(seq(conv(right), conv(call("p")))));
+        let mut query = start(source, root, Default::default()).expect("well-formed source");
+        let finished = (0..8_000)
+            .map(|_| query.advance(1))
+            .find(|advance| advance.status != EngineStatus::Pending)
+            .expect("the native exact table should settle the two-sided demand");
+        assert_eq!(finished.status, EngineStatus::Complete);
+        let answers = query.answers();
+        let exact_rows = finished
+            .emitted
+            .filter_map(|position| {
+                let Answer::Family(id) = answers.get(position)? else {
+                    return None;
+                };
+                let FamilyView::Table(rows) = answers.materialize(id, 1)? else {
+                    return None;
+                };
+                Some(rows.len())
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(exact_rows, if compatible { vec![1] } else { vec![] });
+    }
 }
 
 fn assert_projected_demand_certifies_disjoint_sorts(nested: bool) {

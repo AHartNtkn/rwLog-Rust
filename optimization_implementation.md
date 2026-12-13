@@ -60,8 +60,11 @@ remaining backend capabilities are tracked below.
   or corresponding source and projected subterms have disjoint sorts.
   Replay the constructor path and scan the checked automaton one edge
   or state per credit.
-- [ ] Propagate residual constraints through term dependencies and across
-  both endpoints of a demand.
+- [x] Propagate sort constraints across both endpoints of a demand when
+  their paths select a shared source subterm. Check both scoped paths
+  before admitting the refutation.
+- [ ] Propagate residual constraints through dependencies between
+  distinct subterms.
 - [x] Replay symbolic meet and sequence derivations for partial tables in
   the same checker used for finite closure. Share the replay arena across
   facts and use constructor buckets to select symbolic meet candidates.
