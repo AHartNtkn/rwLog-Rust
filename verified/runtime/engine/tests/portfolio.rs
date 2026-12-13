@@ -388,17 +388,29 @@ fn shared_subterm_refutation_produces_an_empty_exact_table() {
 fn fused_disequality_refutation_produces_an_empty_exact_table() {
     let app = |f, x| SourceTerm::App(Box::new(f), Box::new(x));
     let binary = |name, x, y| app(app(symbol(name), x), y);
+    let ternary = |name, x, y, z| app(binary(name, x, y), z);
     let span = |l, r, c| Expr::Span(Span { l, r, c });
-    for shared in [false, true] {
+    for (compound, shared) in [(false, false), (false, true), (true, false), (true, true)] {
         let x = SourceTerm::Var(0);
         let y = SourceTerm::Var(1);
-        let last = if shared { x.clone() } else { y.clone() };
-        let left = span(symbol("a"), binary("pair", x.clone(), last), vec![]);
-        let right = span(
-            binary("pair", x.clone(), y.clone()),
-            symbol("b"),
-            vec![binary("!=", x, y)],
-        );
+        let z = SourceTerm::Var(2);
+        let left_middle = if shared {
+            ternary("middle", x.clone(), x.clone(), x.clone())
+        } else {
+            ternary("middle", x.clone(), y.clone(), z.clone())
+        };
+        let right_middle = ternary("middle", x.clone(), y.clone(), z.clone());
+        let (first, second) = if compound {
+            // The two operands share different variable handles before unification.
+            (
+                ternary("h", x.clone(), x, y.clone()),
+                ternary("h", y, z.clone(), z),
+            )
+        } else {
+            (x, y)
+        };
+        let left = span(symbol("a"), left_middle, vec![]);
+        let right = span(right_middle, symbol("b"), vec![binary("!=", first, second)]);
         let product = Expr::Seq(Box::new(left), Box::new(right));
         let source = SourceProgram {
             defs: vec![("p".into(), Expr::Or(Box::new(call("p")), Box::new(product)))],
@@ -423,7 +435,11 @@ fn fused_disequality_refutation_produces_an_empty_exact_table() {
                 Some(rows.len())
             })
             .collect::<Vec<_>>();
-        assert_eq!(exact_rows, if shared { vec![] } else { vec![1] });
+        assert_eq!(
+            exact_rows,
+            if shared { vec![] } else { vec![1] },
+            "compound={compound}, shared={shared}"
+        );
     }
 }
 

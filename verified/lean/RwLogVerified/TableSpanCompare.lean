@@ -1,5 +1,5 @@
 import RwLogVerified.DirectReference.ReadFamily
-import RwLogVerified.SourceCertificate
+import RwLogVerified.SpanBindings
 
 /-! The extracted table checker verifies a span against its kernel readback.
 The pending stack and the memo share the obligations for each matched node. -/
@@ -7,18 +7,35 @@ namespace RwLogVerified.TableSpanCompare
 
 open Aeneas Aeneas.Std Result RwLog rwlog_certificate
 open DirectReference (RowSpanAt)
-open Runtime.Term (Node View HeadAt TermAt deref_list slice_get_list)
+open Runtime.Term (Node View HeadAt TermAt deref_list slice_get_list term_unique)
 open SourceCertificate (StackAt returnedBind stack_pop_sound stack_push_sound)
 open rwlog_graph.lowering (Stack stack_pop stack_push)
 
 private abbrev Pair := Usize × Usize
-private abbrev Memo := List (Option Usize)
+private abbrev Memo := Nat → Option family_membership.Port
 
-private def Visited (firstNode : Nat) (memo : Memo) (pair : Pair) : Prop :=
-  firstNode ≤ pair.1.val ∧ memo[pair.1.val - firstNode]? = some (some pair.2)
+private def memoKey (firstNode width : Nat) (pair : Pair) : Nat :=
+  (pair.1.val - firstNode) * width + pair.2.val
 
-private def Tracked (firstNode : Nat) (memo : Memo) (pending : List Pair) (pair : Pair) : Prop :=
-  Visited firstNode memo pair ∨ pair ∈ pending
+private def Visited (firstNode width : Nat) (memo : Memo) (pair : Pair) : Prop :=
+  firstNode ≤ pair.1.val ∧ pair.2.val < width ∧ memo (memoKey firstNode width pair) ≠ none
+
+private def Tracked (firstNode width : Nat) (memo : Memo) (pending : List Pair) (pair : Pair) : Prop :=
+  Visited firstNode width memo pair ∨ pair ∈ pending
+
+private theorem memoKey_injective {firstNode width : Nat} {left right : Pair}
+    (leftFirst : firstNode ≤ left.1.val) (rightFirst : firstNode ≤ right.1.val)
+    (leftSecond : left.2.val < width) (rightSecond : right.2.val < width)
+    (same : memoKey firstNode width left = memoKey firstNode width right) : left = right := by
+  have endpoints := congrArg (· % width) same
+  simp only [memoKey, Nat.mul_add_mod_self_right, Nat.mod_eq_of_lt leftSecond,
+    Nat.mod_eq_of_lt rightSecond] at endpoints
+  have products : (left.1.val - firstNode) * width = (right.1.val - firstNode) * width := by
+    have aligned := same
+    unfold memoKey at aligned
+    omega
+  have origins := Nat.mul_right_cancel (by omega : 0 < width) products
+  exact Prod.ext (UScalar.eq_of_val_eq (by omega)) (UScalar.eq_of_val_eq endpoints)
 
 private inductive Shape (expected advertised : List Node) (tracks : Pair → Prop)
     (pair : Pair) : Prop where
@@ -86,18 +103,22 @@ private theorem transfer_term {expected advertised : Slice Node} {spell : Nat �
 
 private structure Progress (expected : table.Replay) (advertised : table.TableArena) (first second : machine.Row)
     (firstNode guard : Nat) (memo : Memo) (pending : List Pair) : Prop where
-  left : Tracked firstNode memo pending (first.left, second.left)
-  right : Tracked firstNode memo pending (first.right, second.right)
+  left : Tracked firstNode advertised.nodes.val.length memo pending (first.left, second.left)
+  right : Tracked firstNode advertised.nodes.val.length memo pending (first.right, second.right)
   guards : ∀ i, i < guard → ∃ p : Pair,
     expected.guards.val[first.first_guard.val + i]? = some p.1 ∧
-    advertised.guards.val[second.first_guard.val + i]? = some p.2 ∧ Tracked firstNode memo pending p
-  shapes : ∀ p, Visited firstNode memo p → Shape expected.nodes.val advertised.nodes.val (Tracked firstNode memo pending) p
+    advertised.guards.val[second.first_guard.val + i]? = some p.2 ∧
+    Tracked firstNode advertised.nodes.val.length memo pending p
+  shapes : ∀ p, Visited firstNode advertised.nodes.val.length memo p →
+    Shape expected.nodes.val advertised.nodes.val (Tracked firstNode advertised.nodes.val.length memo pending) p
 
 private theorem Progress.update {expected advertised first second firstNode guard memo pending newer more}
     (before : Progress expected advertised first second firstNode guard memo pending)
-    (keep : ∀ p, Tracked firstNode memo pending p → Tracked firstNode newer more p)
-    (shape : ∀ p, Visited firstNode newer p → Visited firstNode memo p ∨
-      Shape expected.nodes.val advertised.nodes.val (Tracked firstNode newer more) p) :
+    (keep : ∀ p, Tracked firstNode advertised.nodes.val.length memo pending p →
+      Tracked firstNode advertised.nodes.val.length newer more p)
+    (shape : ∀ p, Visited firstNode advertised.nodes.val.length newer p →
+      Visited firstNode advertised.nodes.val.length memo p ∨
+        Shape expected.nodes.val advertised.nodes.val (Tracked firstNode advertised.nodes.val.length newer more) p) :
     Progress expected advertised first second firstNode guard newer more := by
   refine ⟨keep _ before.left, keep _ before.right, ?_, ?_⟩
   · intro i inside
@@ -113,7 +134,8 @@ private theorem Progress.next_guard {expected advertised first second firstNode 
     (leftAt : expected.guards.val[first.first_guard.val + guard]? = some p.1)
     (rightAt : advertised.guards.val[second.first_guard.val + guard]? = some p.2) :
     Progress expected advertised first second firstNode (guard + 1) memo (p :: pending) := by
-  have keep (q : Pair) : Tracked firstNode memo pending q → Tracked firstNode memo (p :: pending) q :=
+  have keep (q : Pair) : Tracked firstNode advertised.nodes.val.length memo pending q →
+      Tracked firstNode advertised.nodes.val.length memo (p :: pending) q :=
     fun h => h.imp_right (List.mem_cons_of_mem p)
   refine ⟨keep _ before.left, keep _ before.right, ?_, fun q seen => (before.shapes q seen).map keep⟩
   intro i inside
@@ -126,7 +148,8 @@ private theorem Progress.next_guard {expected advertised first second firstNode 
 
 private theorem Progress.drop_seen {expected advertised first second firstNode guard memo pending} {p : Pair}
     (before : Progress expected advertised first second firstNode guard memo (p :: pending))
-    (seen : Visited firstNode memo p) : Progress expected advertised first second firstNode guard memo pending := by
+    (seen : Visited firstNode advertised.nodes.val.length memo p) :
+    Progress expected advertised first second firstNode guard memo pending := by
   apply before.update _ (fun _ h => .inl h)
   intro q tracked
   rcases tracked with known | listed
@@ -135,49 +158,34 @@ private theorem Progress.drop_seen {expected advertised first second firstNode g
     · exact .inl (same ▸ seen)
     · exact .inr rest
 
-private theorem Progress.pad {expected advertised first second firstNode guard memo pending}
-    (before : Progress expected advertised first second firstNode guard memo pending) :
-    Progress expected advertised first second firstNode guard (memo ++ [none]) pending := by
-  have previous (p : Pair) : Visited firstNode (memo ++ [none]) p ↔ Visited firstNode memo p := by
-    unfold Visited
-    let i := p.1.val - firstNode
-    change (_ ∧ (memo ++ [none])[i]? = _) ↔ (_ ∧ memo[i]? = _)
-    by_cases inside : i < memo.length
-    · simp [List.getElem?_append_left inside]
-    · have hm : memo[i]? = none := List.getElem?_eq_none (by omega)
-      simp only [hm, List.getElem?_append_right (Nat.le_of_not_gt inside)]
-      cases i - memo.length <;> simp
-  exact before.update (fun p h => h.imp_left (previous p).mpr)
-    (fun p h => .inl ((previous p).mp h))
-
-private theorem Progress.record {expected advertised first second firstNode guard memo pending children} {p : Pair}
+private theorem Progress.record {expected advertised first second firstNode guard memo pending children}
+    {p : Pair}
     (before : Progress expected advertised first second firstNode guard memo (p :: pending))
     (inRegion : firstNode ≤ p.1.val)
-    (unseen : memo[p.1.val - firstNode]? = some none)
+    (inWidth : p.2.val < advertised.nodes.val.length)
+    (unseen : memo (memoKey firstNode advertised.nodes.val.length p) = none)
     (pShape : Shape expected.nodes.val advertised.nodes.val
-      (Tracked firstNode (memo.set (p.1.val - firstNode) (some p.2)) (children ++ pending)) p) :
+      (Tracked firstNode advertised.nodes.val.length
+        (SpanBindings.insert memo (memoKey firstNode advertised.nodes.val.length p) (some (.Term p.2)))
+        (children ++ pending)) p) :
     Progress expected advertised first second firstNode guard
-      (memo.set (p.1.val - firstNode) (some p.2)) (children ++ pending) := by
-  have inside := (List.getElem?_eq_some_iff.mp unseen).choose
+      (SpanBindings.insert memo (memoKey firstNode advertised.nodes.val.length p) (some (.Term p.2)))
+      (children ++ pending) := by
   apply before.update
   · intro q old
     rcases old with visited | listed
-    · have ⟨region, known⟩ := visited
-      by_cases same : q.1.val - firstNode = p.1.val - firstNode
+    · have ⟨region, bounded, known⟩ := visited
+      by_cases same : memoKey firstNode advertised.nodes.val.length q = memoKey firstNode advertised.nodes.val.length p
       · simp [same, unseen] at known
-      · exact .inl ⟨region, by simpa [List.getElem?_set, same] using known⟩
+      · exact .inl ⟨region, bounded, by simpa [SpanBindings.insert, same] using known⟩
     · rcases List.mem_cons.mp listed with same | rest
       · subst q
-        exact .inl ⟨inRegion, by simp [inside]⟩
+        exact .inl ⟨inRegion, inWidth, by simp [SpanBindings.insert, unseen]⟩
       · exact .inr (List.mem_append_right children rest)
-  · intro q ⟨region, changed⟩
-    by_cases same : q.1.val - firstNode = p.1.val - firstNode
-    · have right : q.2 = p.2 := by
-        simpa [List.getElem?_set, same, inside] using changed.symm
-      have left : q.1 = p.1 := UScalar.eq_of_val_eq (by omega)
-      have eq : q = p := Prod.ext left right
-      exact .inr (eq ▸ pShape)
-    · exact .inl ⟨region, by simpa [List.getElem?_set, same] using changed⟩
+  · intro q ⟨region, bounded, changed⟩
+    by_cases same : memoKey firstNode advertised.nodes.val.length q = memoKey firstNode advertised.nodes.val.length p
+    · exact .inr (memoKey_injective region inRegion bounded inWidth same ▸ pShape)
+    · exact .inl ⟨region, bounded, by simpa [SpanBindings.insert, same] using changed⟩
 
 private def guardLength (row : machine.Row) : Nat := row.end_guard.val - row.first_guard.val
 
@@ -190,8 +198,8 @@ private structure Limits (first second : machine.Row) : Prop where
 /-- All obligations in a comparison belong to its two original rows. -/
 def At (expected : table.Replay) (advertised : table.TableArena) (state : table.CompareSpan) : Prop :=
   Limits state.first state.second ∧ state.guard.val ≤ guardLength state.first ∧
-  ∃ pending, StackAt state.pending pending ∧
-    Progress expected advertised state.first state.second state.first_node.val state.guard.val state.matched.val pending
+  ∃ pending memo, StackAt state.pending pending ∧ SpanBindings.At state.matched memo ∧
+    Progress expected advertised state.first state.second state.first_node.val state.guard.val memo pending
 
 private theorem checked_sub {hi lo n : Usize} (returned : hi.checked_sub lo = some n) :
     lo.val ≤ hi.val ∧ n.val = hi.val - lo.val := by
@@ -202,11 +210,11 @@ private theorem checked_sub {hi lo n : Usize} (returned : hi.checked_sub lo = so
 private theorem empty_stack : StackAt (⟨alloc.vec.Vec.new (Option Pair), 0#usize⟩ : Stack Pair) [] :=
   ⟨rfl, [], rfl⟩
 
-/-- Initialization schedules both endpoints and starts with an empty memo. -/
-theorem new_at {expected : table.Replay} {advertised : table.TableArena} {first second : machine.Row}
+private theorem checked_new {expected : table.Replay} {advertised : table.TableArena} {first second : machine.Row}
     {state : table.CompareSpan} {firstNode : Usize}
     (returned : table.CompareSpan.new first second firstNode = .ok (some state)) :
-    state.first = first ∧ state.second = second ∧ At expected advertised state := by
+    state.first = first ∧ state.second = second ∧ state.first_node = firstNode ∧
+      At expected advertised state := by
   unfold table.CompareSpan.new at returned
   split at returned
   · simp at returned
@@ -226,20 +234,45 @@ theorem new_at {expected : table.Replay} {advertised : table.TableArena} {first 
           · simp at more
           · rename_i sameLength
             obtain ⟨rightStack, rightPushed, more⟩ := returnedBind more
-            obtain ⟨stack, leftPushed, done⟩ := returnedBind more
+            obtain ⟨stack, leftPushed, more⟩ := returnedBind more
+            obtain ⟨memo, initialized, done⟩ := returnedBind more
             obtain rfl := (Option.some.inj (Result.ok_injective done)).symm
             have widths : first.width = second.width := UScalar.eq_of_val_eq (by simpa using widthEq)
             have lengths : length = other := UScalar.eq_of_val_eq (by simpa using sameLength)
             obtain ⟨firstOrdered, firstLength⟩ := checked_sub (Result.ok_injective (by simpa [lift] using lengthAt))
             obtain ⟨secondOrdered, secondLength⟩ := checked_sub (Result.ok_injective (by simpa [lift] using otherAt))
-            refine ⟨rfl, rfl, ⟨widths, firstOrdered, secondOrdered, ?_⟩, Nat.zero_le _, _,
-              stack_push_sound (stack_push_sound empty_stack rightPushed) leftPushed, ?_⟩
+            refine ⟨rfl, rfl, rfl, ⟨widths, firstOrdered, secondOrdered, ?_⟩, Nat.zero_le _, _, _,
+              stack_push_sound (stack_push_sound empty_stack rightPushed) leftPushed,
+              SpanBindings.memo_initial initialized, ?_⟩
             · rw [guardLength, guardLength, ← firstLength, ← secondLength, lengths]
             · refine ⟨.inr (by simp), .inr (by simp), ?_, ?_⟩
               · intro i impossible
                 exact (Nat.not_lt_zero _ impossible).elim
               · intro p impossible
-                simp [Visited, alloc.vec.Vec.new] at impossible
+                simp [Visited] at impossible
+
+/-- Initialization schedules both endpoints and starts with an empty memo. -/
+theorem new_at {expected : table.Replay} {advertised : table.TableArena} {first second : machine.Row}
+    {state : table.CompareSpan} {firstNode : Usize}
+    (returned : table.CompareSpan.new first second firstNode = .ok (some state)) :
+    state.first = first ∧ state.second = second ∧ At expected advertised state :=
+  let ⟨lhs, rhs, _, work⟩ := checked_new returned
+  ⟨lhs, rhs, work⟩
+
+/-- The comparison uses the replay's node and guard arrays. -/
+def replayArena (replay : table.Replay) : table.TableArena :=
+  ⟨replay.nodes, replay.guards, alloc.vec.Vec.new machine.Row⟩
+
+/-- The term comparison retains the original scope and uses the selected term at both endpoints. -/
+def termRow (row : machine.Row) (handle : Usize) : machine.Row :=
+  {row with left := handle, right := handle, first_guard := 0#usize, end_guard := 0#usize}
+
+theorem term_comparison_at {replay : table.Replay} {row : machine.Row}
+    {firstNode left right : Usize} {comparison : table.CompareSpan}
+    (returned : table.term_comparison row firstNode left right = .ok (some comparison)) :
+    comparison.first = termRow row left ∧ comparison.second = termRow row right ∧
+      comparison.first_node = firstNode ∧ At replay (replayArena replay) comparison :=
+  checked_new (by simpa only [table.term_comparison, termRow] using returned)
 
 private structure Closed (expected advertised : Slice Node) (expectedGuards advertisedGuards : List Usize)
     (first second : machine.Row) (tracks : Pair → Prop) : Prop where
@@ -255,8 +288,9 @@ private theorem Progress.closed {expected : table.Replay} {advertised : table.Ta
     (work : Progress expected advertised first second firstNode guard memo [])
     (guardCount : guard = guardLength first) :
     Closed expected.nodes.deref advertised.nodes.deref expected.guards.val advertised.guards.val
-      first second (Visited firstNode memo) := by
-  have complete {p : Pair} (tracked : Tracked firstNode memo [] p) : Visited firstNode memo p := by
+      first second (Visited firstNode advertised.nodes.val.length memo) := by
+  have complete {p : Pair} (tracked : Tracked firstNode advertised.nodes.val.length memo [] p) :
+      Visited firstNode advertised.nodes.val.length memo p := by
     simpa [Tracked] using tracked
   refine ⟨complete work.left, complete work.right, ?_, ?_⟩
   · intro i inRange
@@ -303,25 +337,34 @@ private theorem Closed.transfer {expected advertised : Slice Node} {lhsGuards rh
     have exactTerm := transfer_term work.shapes term tracked
     exact ⟨p.2, rhs, by simpa only [width] using exactTerm⟩
 
+private structure EqualAt (expected : table.Replay) (advertised : table.TableArena)
+    (before after : table.CompareSpan) : Prop where
+  first : after.first = before.first
+  forward : ∀ {spell span}, RowSpanAt expected.nodes.deref spell expected.guards.val before.first span →
+    RowSpanAt advertised.nodes.deref spell advertised.guards.val before.second span
+  backwards : ∀ {spell span}, before.first.end_guard.val ≤ expected.guards.val.length →
+    RowSpanAt advertised.nodes.deref spell advertised.guards.val before.second span →
+    RowSpanAt expected.nodes.deref spell expected.guards.val before.first span
+  left : ∀ {spell offset term},
+    TermAt expected.nodes.deref spell before.first.width.val ⟨before.first.left, offset⟩ term →
+    TermAt advertised.nodes.deref spell before.second.width.val ⟨before.second.left, offset⟩ term
+
 private def StepAt (expected : table.Replay) (advertised : table.TableArena) (before : table.CompareSpan) :
     table.CompareSpanStep × table.CompareSpan → Prop
   | (.Pending, after) => after.first = before.first ∧ after.second = before.second ∧
-      At expected advertised after
-  | (.Equal, after) => after.first = before.first ∧
-      (∀ {spell span}, RowSpanAt expected.nodes.deref spell expected.guards.val before.first span →
-        RowSpanAt advertised.nodes.deref spell advertised.guards.val before.second span) ∧
-      (∀ {spell span}, before.first.end_guard.val ≤ expected.guards.val.length →
-        RowSpanAt advertised.nodes.deref spell advertised.guards.val before.second span →
-        RowSpanAt expected.nodes.deref spell expected.guards.val before.first span)
+      after.first_node = before.first_node ∧ At expected advertised after
+  | (.Equal, after) => EqualAt expected advertised before after
   | (.Different, _) => True
 
 private theorem pending_at {expected : table.Replay} {advertised : table.TableArena} {state : table.CompareSpan}
-    {pending : List Pair} {stack : Stack Pair} {memo : alloc.vec.Vec (Option Usize)}
+    {pending : List Pair} {stack : Stack Pair} {memo : Memo}
+    {bindings : alloc.vec.Vec span_match.Binding}
     {guard : Usize} (limits : Limits state.first state.second)
     (inRange : guard.val ≤ guardLength state.first) (stackAt : StackAt stack pending)
-    (proof : Progress expected advertised state.first state.second state.first_node.val guard.val memo.val pending) :
-    StepAt expected advertised state (.Pending, {state with pending := stack, matched := memo, guard := guard}) :=
-  ⟨rfl, rfl, limits, inRange, pending, stackAt, proof⟩
+    (memoAt : SpanBindings.At bindings memo)
+    (proof : Progress expected advertised state.first state.second state.first_node.val guard.val memo pending) :
+    StepAt expected advertised state (.Pending, {state with pending := stack, matched := bindings, guard := guard}) :=
+  ⟨rfl, rfl, rfl, limits, inRange, pending, memo, stackAt, memoAt, proof⟩
 
 private theorem added {a b result : Usize} (ran : (a + b : Result Usize) = .ok result) : result.val = a.val + b.val := by
   have spec := UScalar.add_equiv a b
@@ -338,30 +381,6 @@ private theorem vec_get {T : Type} (v : alloc.vec.Vec T) (i : Usize) :
     core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice T) v.deref i = .ok v.val[i.val]? := by
   rw [slice_get_list, deref_list]
 
-private theorem vec_index {T : Type} {v : alloc.vec.Vec T} {i : Usize} {item : T}
-    (read : v.val[i.val]? = some item) :
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice T) v i = .ok item := by
-  rw [alloc.vec.Vec.index_slice_index]
-  unfold alloc.vec.Vec.index_usize
-  change (match v.val[i.val]? with | none => _ | some x => ok x) = _
-  rw [read]
-
-private theorem vec_index_mut {T : Type} {v : alloc.vec.Vec T} {i : Usize} {item : T}
-    (read : v.val[i.val]? = some item) :
-    alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice T) v i = .ok (item, v.set i) := by
-  rw [alloc.vec.Vec.index_mut_slice_index]
-  have bound := (List.getElem?_eq_some_iff.mp read).choose
-  have spec := alloc.vec.Vec.index_mut_usize_spec v i bound
-  have stored := Option.some.inj ((List.getElem?_eq_getElem bound).symm.trans read)
-  cases ran : v.index_mut_usize i using Result.cases with
-  | ret found =>
-    rw [ran, WP.spec_ok] at spec
-    obtain ⟨value, setter⟩ := found
-    obtain ⟨rfl, rfl⟩ := spec
-    rw [stored]
-  | vis effect resume => simp [ran] at spec
-  | div => simp [ran] at spec
-
 private theorem rejected {expected : table.Replay} {advertised : table.TableArena} {before after : table.CompareSpan}
     {outcome : table.CompareSpanStep × table.CompareSpan}
     (returned : (ok (.Different, after) : Result (table.CompareSpanStep × table.CompareSpan)) = .ok outcome) :
@@ -369,12 +388,13 @@ private theorem rejected {expected : table.Replay} {advertised : table.TableAren
   obtain rfl := (Result.ok_injective returned).symm
   trivial
 
-private theorem checked_step {expected : table.Replay} {advertised : table.TableArena} {state : table.CompareSpan}
+private theorem checked_step_in {expected : table.Replay} {advertised : table.TableArena} {state : table.CompareSpan}
     {outcome : table.CompareSpanStep × table.CompareSpan}
     (known : At expected advertised state)
-    (returned : state.step expected advertised = .ok outcome) : StepAt expected advertised state outcome := by
-  obtain ⟨limits, guardIn, pending, stackAt, work⟩ := known
-  unfold table.CompareSpan.step at returned
+    (returned : state.step_in expected.nodes.deref expected.guards.deref advertised.nodes.deref
+      advertised.guards.deref = .ok outcome) : StepAt expected advertised state outcome := by
+  obtain ⟨limits, guardIn, pending, memo, stackAt, memoAt, work⟩ := known
+  unfold table.CompareSpan.step_in at returned
   obtain ⟨⟨current, stack⟩, popped, rest⟩ := returnedBind returned
   obtain ⟨currentAt, stackAfter⟩ := stack_pop_sound stackAt popped
   cases pending with
@@ -392,10 +412,14 @@ private theorem checked_step {expected : table.Replay} {advertised : table.Table
       · rename_i bounded
         obtain rfl := (Result.ok_injective rest).symm
         have all : state.guard.val = guardLength state.first := by scalar_tac
-        have inside : state.second.end_guard.val ≤ advertised.guards.val.length := by scalar_tac
+        have inside : state.second.end_guard.val ≤ advertised.guards.val.length := by
+          have within : state.second.end_guard.val ≤ advertised.guards.deref.len.val := by scalar_tac
+          simpa only [Slice.len_val, Slice.length, deref_list] using within
         have closed := work.closed all
-        exact ⟨rfl, closed.transfer limits.width limits.same limits.secondOrdered inside,
-          (closed.flip limits.same).transfer limits.width.symm limits.same.symm limits.firstOrdered⟩
+        refine ⟨rfl, closed.transfer limits.width limits.same limits.secondOrdered inside,
+          (closed.flip limits.same).transfer limits.width.symm limits.same.symm limits.firstOrdered, ?_⟩
+        intro spell offset term source
+        simpa only [limits.width] using transfer_term closed.shapes source closed.left
     · rename_i inside
       obtain ⟨first, firstAt, rest⟩ := returnedBind rest
       obtain ⟨second, secondAt, rest⟩ := returnedBind rest
@@ -420,7 +444,7 @@ private theorem checked_step {expected : table.Replay} {advertised : table.Table
           obtain rfl := (Result.ok_injective done).symm
           have nextAt : next.val = state.guard.val + 1 := added advanced
           have fits : next.val ≤ guardLength state.first := by scalar_tac
-          exact pending_at limits fits (stack_push_sound stackAfter pushAt)
+          exact pending_at limits fits (stack_push_sound stackAfter pushAt) memoAt
             (nextAt.symm ▸ work.next_guard (p := (left, right)) readLeft readRight)
   | cons p pending =>
     change current = some p at currentAt
@@ -447,35 +471,22 @@ private theorem checked_step {expected : table.Replay} {advertised : table.Table
           have checked : left.checked_sub state.first_node = some localIndex :=
             Result.ok_injective (by simpa [lift] using computed)
           obtain ⟨inRegion, localAt⟩ := checked_sub checked
-          dsimp only at rest
-          split at rest
-          · obtain ⟨grown, grew, rest⟩ := returnedBind rest
-            obtain ⟨restored, pushed, done⟩ := returnedBind rest
-            obtain rfl := (Result.ok_injective done).symm
-            have append := DirectReference.vec_push_result grew
-            exact pending_at limits guardIn (stack_push_sound stackAfter pushed) (append.symm ▸ work.pad)
-          · rename_i inside
-            have valid : localIndex.val < state.matched.val.length := by scalar_tac
-            obtain ⟨entry, loaded, rest⟩ := returnedBind rest
-            have stored := List.getElem?_eq_getElem valid
-            have sameEntry := Result.ok_injective ((vec_index stored).symm.trans loaded)
-            have indexed := stored.trans (congrArg some sameEntry)
-            have indexedLocal : state.matched.val[left.val - state.first_node.val]? = some entry :=
-              by simpa only [localAt] using indexed
-            cases entry with
-            | some previous =>
-              dsimp only at rest
-              split at rest
-              · rename_i same
-                subst previous
-                obtain rfl := (Result.ok_injective rest).symm
-                exact pending_at limits guardIn stackAfter (work.drop_seen ⟨inRegion, indexedLocal⟩)
-              · obtain rfl := (Result.ok_injective rest).symm
-                trivial
-            | none =>
-              obtain ⟨⟨_, setter⟩, accessed, rest⟩ := returnedBind rest
-              obtain ⟨_, setterAt⟩ := Prod.mk.inj (Result.ok_injective (accessed.symm.trans (vec_index_mut indexed)))
-              subst setter
+          have rightBound := (List.getElem?_eq_some_iff.mp rightAt).choose
+          obtain ⟨⟨hit, bindings⟩, recorded, rest⟩ := returnedBind rest
+          cases hit with
+          | none => exact rejected rest
+          | some hit =>
+            have exactMemo := SpanBindings.memo_pair_exact memoAt recorded
+            cases hit with
+            | true =>
+              obtain ⟨seen, nextMemoAt⟩ := exactMemo
+              simp only [localAt, Slice.len_val, Slice.length, deref_list] at seen
+              obtain rfl := (Result.ok_injective rest).symm
+              exact pending_at limits guardIn stackAfter nextMemoAt
+                (work.drop_seen ⟨inRegion, rightBound, seen⟩)
+            | false =>
+              obtain ⟨unseen, nextMemoAt⟩ := exactMemo
+              simp only [localAt, Slice.len_val, Slice.length, deref_list] at unseen nextMemoAt
               cases a with
               | Var fromSlot =>
                 cases b with
@@ -485,9 +496,8 @@ private theorem checked_step {expected : table.Replay} {advertised : table.Table
                   · rename_i sameSlot
                     rw [← sameSlot] at rightAt
                     obtain rfl := (Result.ok_injective rest).symm
-                    exact pending_at limits guardIn stackAfter (by
-                      rw [alloc.vec.Vec.set_val_eq, localAt]
-                      exact work.record (children := []) inRegion indexedLocal (.var leftAt rightAt))
+                    exact pending_at limits guardIn stackAfter nextMemoAt
+                      (work.record (children := []) inRegion rightBound unseen (.var leftAt rightAt))
                   · exact rejected rest
                 | Sym _ | App _ _ => exact rejected rest
               | Sym fromSymbol =>
@@ -498,9 +508,8 @@ private theorem checked_step {expected : table.Replay} {advertised : table.Table
                   · rename_i sameSymbol
                     rw [← sameSymbol] at rightAt
                     obtain rfl := (Result.ok_injective rest).symm
-                    exact pending_at limits guardIn stackAfter (by
-                      rw [alloc.vec.Vec.set_val_eq, localAt]
-                      exact work.record (children := []) inRegion indexedLocal (.sym leftAt rightAt))
+                    exact pending_at limits guardIn stackAfter nextMemoAt
+                      (work.record (children := []) inRegion rightBound unseen (.sym leftAt rightAt))
                   · exact rejected rest
                 | Var _ | App _ _ => exact rejected rest
               | App fromFn fromArg =>
@@ -519,25 +528,32 @@ private theorem checked_step {expected : table.Replay} {advertised : table.Table
                   obtain ⟨withBoth, fnPushed, done⟩ := returnedBind rest
                   obtain rfl := (Result.ok_injective done).symm
                   have atBoth := stack_push_sound (stack_push_sound stackAfter argPushed) fnPushed
-                  exact pending_at limits guardIn atBoth (by
-                    rw [alloc.vec.Vec.set_val_eq, localAt]
-                    exact work.record (children := [(fromFn, toFn), (fromArg, toArg)]) inRegion indexedLocal
+                  exact pending_at limits guardIn atBoth nextMemoAt
+                    (work.record (children := [(fromFn, toFn), (fromArg, toArg)])
+                      inRegion rightBound unseen
                       (.app leftAt rightAt firstFn firstArg secondFn secondArg
                         (.inr (by simp)) (.inr (by simp))))
                 | Var _ | Sym _ => exact rejected rest
+
+private theorem checked_step {expected : table.Replay} {advertised : table.TableArena} {state : table.CompareSpan}
+    {outcome : table.CompareSpanStep × table.CompareSpan}
+    (known : At expected advertised state)
+    (returned : state.step expected advertised = .ok outcome) : StepAt expected advertised state outcome :=
+  checked_step_in known (by simpa only [table.CompareSpan.step] using returned)
 
 /-- A pending comparison preserves its descriptor pair and all checked obligations. -/
 theorem step_pending {expected : table.Replay} {advertised : table.TableArena} {before after : table.CompareSpan}
     (known : At expected advertised before)
     (returned : before.step expected advertised = .ok (.Pending, after)) :
     after.first = before.first ∧ after.second = before.second ∧ At expected advertised after :=
-  checked_step known returned
+  let ⟨lhs, rhs, _, work⟩ := checked_step known returned
+  ⟨lhs, rhs, work⟩
 
 /-- Acceptance preserves the replay row that will be recorded. -/
 theorem step_equal_first {expected : table.Replay} {advertised : table.TableArena} {before after : table.CompareSpan}
     (known : At expected advertised before)
     (returned : before.step expected advertised = .ok (.Equal, after)) : after.first = before.first :=
-  (checked_step known returned).1
+  (show EqualAt expected advertised before after from checked_step known returned).first
 
 /-- A successful comparison transfers the exact scoped span to the advertised arena. -/
 theorem step_equal {expected : table.Replay} {advertised : table.TableArena} {before after : table.CompareSpan}
@@ -546,7 +562,7 @@ theorem step_equal {expected : table.Replay} {advertised : table.TableArena} {be
     {spell : Nat → Sym} {span : Span}
     (original : RowSpanAt expected.nodes.deref spell expected.guards.val before.first span) :
     RowSpanAt advertised.nodes.deref spell advertised.guards.val before.second span :=
-  (checked_step known returned).2.1 original
+  (show EqualAt expected advertised before after from checked_step known returned).forward original
 
 /-- The same accepted comparison transfers the advertised span back to its replay row. -/
 theorem step_equal_backwards {expected : table.Replay} {advertised : table.TableArena}
@@ -556,6 +572,27 @@ theorem step_equal_backwards {expected : table.Replay} {advertised : table.Table
     {spell : Nat → Sym} {span : Span}
     (original : RowSpanAt advertised.nodes.deref spell advertised.guards.val before.second span) :
     RowSpanAt expected.nodes.deref spell expected.guards.val before.first span :=
-  (checked_step known returned).2.2 bound original
+  (show EqualAt expected advertised before after from checked_step known returned).backwards bound original
+
+/-- A pending comparison within one replay retains both selected terms and its memo origin. -/
+theorem same_arena_pending {replay : table.Replay} {before after : table.CompareSpan}
+    (known : At replay (replayArena replay) before)
+    (returned : before.step_in replay.nodes.deref replay.guards.deref replay.nodes.deref
+      replay.guards.deref = .ok (.Pending, after)) :
+    after.first = before.first ∧ after.second = before.second ∧ after.first_node = before.first_node ∧
+      At replay (replayArena replay) after :=
+  checked_step_in known returned
+
+/-- Equal terms read from the same replay denote the same scoped pattern. -/
+theorem same_arena_equal_term {replay : table.Replay} {before after : table.CompareSpan}
+    (known : At replay (replayArena replay) before)
+    (returned : before.step_in replay.nodes.deref replay.guards.deref replay.nodes.deref
+      replay.guards.deref = .ok (.Equal, after))
+    {spell : Nat → Sym} {lhs rhs : Pat}
+    (lhsAt : TermAt replay.nodes.deref spell before.first.width.val ⟨before.first.left, 0#usize⟩ lhs)
+    (rhsAt : TermAt replay.nodes.deref spell before.second.width.val ⟨before.second.left, 0#usize⟩ rhs) :
+    lhs = rhs :=
+  let equal : EqualAt replay (replayArena replay) before after := checked_step_in known returned
+  term_unique (equal.left lhsAt) rhsAt
 
 end RwLogVerified.TableSpanCompare

@@ -1,6 +1,6 @@
 //! Resumable delta propagation over keyed relational demands.
 
-use rwlog_certificate::family_spans::{residual_refutes, Operand, SpanWork, SpanWorkStep};
+use rwlog_certificate::family_spans::{residual_disequality, Operand, SpanWork, SpanWorkStep};
 use rwlog_certificate::ground::{Scope, Seed};
 use rwlog_certificate::machine::{Binary, Input, Row as SpanRow};
 use rwlog_certificate::source::{Instruction, Window, APPLICATION, SYMBOL};
@@ -921,6 +921,19 @@ impl SpanStore {
         Some(*self.by_guard_prefix.entry((prefix, shape)).or_insert(next))
     }
 
+    fn residual_refutes(&self, input: &Input, guard_index: usize) -> bool {
+        let Some(&guard) = self.arena.guards.get(guard_index) else {
+            return false;
+        };
+        let Some((left, right)) = residual_disequality(input, &self.arena.nodes, guard) else {
+            return false;
+        };
+        matches!(
+            (self.representatives.get(left), self.representatives.get(right)),
+            (Some(left), Some(right)) if left == right
+        )
+    }
+
     fn store(&mut self, row: SpanRow, guards: usize) -> RowValue {
         let identity = SpanIdentity {
             left: self.representatives[row.left],
@@ -1374,13 +1387,7 @@ impl Saturation {
                     self.insert(request, scope.input, demand, value, reason)
                 } else {
                     // The exact checker can replay an omitted product's normalized guards.
-                    if product.is_some()
-                        && residual_refutes(
-                            scope.input,
-                            &self.spans.arena.nodes,
-                            *self.spans.arena.guards.get(next_guard)?,
-                        )
-                    {
+                    if product.is_some() && self.spans.residual_refutes(scope.input, next_guard) {
                         return Some(());
                     }
                     let guard_prefix = self.spans.extend_guard_prefix(guard_prefix, next_guard)?;

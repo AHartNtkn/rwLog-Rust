@@ -69,23 +69,28 @@ pub enum SpanWorkStep {
     DiscardReadback,
 }
 
-/// Recognize a residual disequality already refuted by the shared row scope.
-pub fn residual_refutes(input: &Input, nodes: &[Node], guard: usize) -> bool {
+/// Read the two operands of the checked builtin in a normalized row.
+pub fn residual_disequality(input: &Input, nodes: &[Node], guard: usize) -> Option<(usize, usize)> {
     let Some(builtin) = input.disequality else {
-        return false;
+        return None;
     };
     let Some(&Node::App(head, right)) = nodes.get(guard) else {
-        return false;
+        return None;
     };
     let Some(&Node::App(operator, left)) = nodes.get(head) else {
-        return false;
+        return None;
     };
-    let Some(&Node::Sym(code)) = nodes.get(operator) else {
-        return false;
-    };
-    if code != builtin {
-        return false;
+    match nodes.get(operator) {
+        Some(&Node::Sym(code)) if code == builtin => Some((left, right)),
+        _ => None,
     }
+}
+
+/// Recognize a residual disequality already refuted by the shared row scope.
+pub fn residual_refutes(input: &Input, nodes: &[Node], guard: usize) -> bool {
+    let Some((left, right)) = residual_disequality(input, nodes, guard) else {
+        return false;
+    };
     match (nodes.get(left), nodes.get(right)) {
         (Some(&Node::Var(a)), Some(&Node::Var(b))) | (Some(&Node::Sym(a)), Some(&Node::Sym(b))) => {
             a == b

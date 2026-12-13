@@ -41,7 +41,7 @@ fn same_port(left: Port, right: Port) -> bool {
     }
 }
 
-struct Binding {
+pub(crate) struct Binding {
     even: usize,
     odd: usize,
     value: Option<Port>,
@@ -54,6 +54,32 @@ impl Binding {
             odd: 0,
             value: None,
         }
+    }
+}
+
+pub(crate) fn new_memo() -> Vec<Binding> {
+    let mut memo = Vec::new();
+    memo.push(Binding::empty());
+    memo
+}
+
+/// Record a node pair in the same sparse integer trie as scoped bindings.
+pub(crate) fn memo_pair(
+    memo: &mut Vec<Binding>,
+    left: usize,
+    right: usize,
+    width: usize,
+) -> Option<bool> {
+    let Some(base) = left.checked_mul(width) else {
+        return None;
+    };
+    let Some(key) = base.checked_add(right) else {
+        return None;
+    };
+    let mut fuel = usize::BITS as usize + 1;
+    match lookup_binding(memo, key, Some(Port::Term(right)), &mut fuel) {
+        Some(previous) => Some(previous.is_some()),
+        None => None,
     }
 }
 

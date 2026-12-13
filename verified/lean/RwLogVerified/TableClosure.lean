@@ -204,7 +204,8 @@ private def ProductAt (scope : ground.Scope) (snapshot : table.TableClaim) (repl
 def At (scope : ground.Scope) (snapshot : table.TableClaim) (replay : table.Replay)
     (scan : table.Scan) : Prop :=
   match scan with
-  | .CloseProduct .. | .CompareProduct .. | .RefuteProduct .. => ProductAt scope snapshot replay scan
+  | .CloseProduct .. | .CompareProduct .. | .RefuteProduct .. | .CompareGuard .. =>
+      ProductAt scope snapshot replay scan
   | _ => ScanAt scope snapshot scan
 
 private theorem scan_at {scope snapshot replay scan} (checked : ScanAt scope snapshot scan) :
@@ -903,7 +904,8 @@ theorem step_preserves {scope : ground.Scope} {snapshot : table.TableClaim}
     obtain ⟨run, rfl⟩ := read_result executed
     exact ⟨check_join rowsAt replayAt (demand := demand) (outer := outer) (inner := inner) (reverse := reverse)
       (row := row) (bucket := bucket) prior run, replayAt⟩
-  | CloseProduct _ _ _ _ | CompareProduct _ _ | RefuteProduct _ _ _ => exact advance_product replayAt prior executed
+  | CloseProduct _ _ _ _ | CompareProduct _ _ | RefuteProduct _ _ _ _ | CompareGuard _ _ _ _ =>
+    exact advance_product replayAt prior executed
   | Accepted | Rejected =>
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective executed)
     exact ⟨prior, replayAt⟩

@@ -1,10 +1,14 @@
 //! Derivation and closure certificates for tabled demands.
 
-use crate::family_spans::{residual_refutes, Operand, SpanWork, SpanWorkStep};
+use crate::family_spans::{
+    residual_disequality, residual_refutes, Operand, SpanWork, SpanWorkStep,
+};
 use crate::ground::{self, Scope, Seed};
 use crate::machine::{Binary, Input, Row as SpanRow};
 use crate::source::{Instruction, Window, APPLICATION, SYMBOL};
-use crate::span_match::{pattern_node, sort_requirement, PatternArena};
+use crate::span_match::{
+    memo_pair, new_memo, pattern_node, sort_requirement, Binding, PatternArena,
+};
 use rwlog_graph::lowering::{stack_pop, stack_push, Stack};
 use rwlog_term::Node;
 
@@ -153,7 +157,7 @@ enum CompareSpanStep {
 
 pub(crate) struct CompareSpan {
     pending: Stack<Pair>,
-    matched: Vec<Option<usize>>,
+    matched: Vec<Binding>,
     first_node: usize,
     first: SpanRow,
     second: SpanRow,
@@ -182,7 +186,7 @@ impl CompareSpan {
         stack_push(&mut pending, (first.left, second.left));
         Some(Self {
             pending,
-            matched: Vec::new(),
+            matched: new_memo(),
             first_node,
             first,
             second,
@@ -191,16 +195,31 @@ impl CompareSpan {
     }
 
     fn step(&mut self, expected: &Replay, advertised: &TableArena) -> CompareSpanStep {
+        self.step_in(
+            &expected.nodes,
+            &expected.guards,
+            &advertised.nodes,
+            &advertised.guards,
+        )
+    }
+
+    fn step_in(
+        &mut self,
+        expected_nodes: &[Node],
+        expected_guards: &[usize],
+        advertised_nodes: &[Node],
+        advertised_guards: &[usize],
+    ) -> CompareSpanStep {
         let Some((left, right)) = stack_pop(&mut self.pending) else {
             if self.guard >= self.first.end_guard - self.first.first_guard {
-                if self.second.end_guard > advertised.guards.len() {
+                if self.second.end_guard > advertised_guards.len() {
                     return CompareSpanStep::Different;
                 }
                 return CompareSpanStep::Equal;
             }
             let first = self.first.first_guard + self.guard;
             let second = self.second.first_guard + self.guard;
-            let (Some(&a), Some(&b)) = (expected.guards.get(first), advertised.guards.get(second))
+            let (Some(&a), Some(&b)) = (expected_guards.get(first), advertised_guards.get(second))
             else {
                 return CompareSpanStep::Different;
             };
@@ -208,25 +227,17 @@ impl CompareSpan {
             self.guard += 1;
             return CompareSpanStep::Pending;
         };
-        let (Some(&a), Some(&b)) = (expected.nodes.get(left), advertised.nodes.get(right)) else {
+        let (Some(&a), Some(&b)) = (expected_nodes.get(left), advertised_nodes.get(right)) else {
             return CompareSpanStep::Different;
         };
         let Some(local) = left.checked_sub(self.first_node) else {
             return CompareSpanStep::Different;
         };
-        if self.matched.len() <= local {
-            self.matched.push(None);
-            stack_push(&mut self.pending, (left, right));
-            return CompareSpanStep::Pending;
+        match memo_pair(&mut self.matched, local, right, advertised_nodes.len()) {
+            Some(true) => return CompareSpanStep::Pending,
+            None => return CompareSpanStep::Different,
+            Some(false) => (),
         }
-        if let Some(previous) = self.matched[local] {
-            return if previous == right {
-                CompareSpanStep::Pending
-            } else {
-                CompareSpanStep::Different
-            };
-        }
-        self.matched[local] = Some(right);
         match (a, b) {
             (Node::Sym(a), Node::Sym(b)) | (Node::Var(a), Node::Var(b)) if a == b => {
                 CompareSpanStep::Pending
@@ -801,6 +812,13 @@ pub(crate) enum Scan {
         cursor: ProductCursor,
         row: SpanRow,
         guard: usize,
+        first_node: usize,
+    },
+    CompareGuard {
+        cursor: ProductCursor,
+        row: SpanRow,
+        guard: usize,
+        comparison: CompareSpan,
     },
     Accepted,
     Rejected,
@@ -1746,12 +1764,34 @@ fn begin_product(
     }
 }
 
+fn term_comparison(
+    row: SpanRow,
+    first_node: usize,
+    left: usize,
+    right: usize,
+) -> Option<CompareSpan> {
+    let first = SpanRow {
+        left,
+        right: left,
+        first_guard: 0,
+        end_guard: 0,
+        ..row
+    };
+    let second = SpanRow {
+        left: right,
+        right,
+        ..first
+    };
+    CompareSpan::new(first, second, first_node)
+}
+
 fn check_refute_product(
     scope: Scope<'_>,
     replay: &Replay,
     cursor: ProductCursor,
     row: SpanRow,
     guard: usize,
+    first_node: usize,
 ) -> Scan {
     if guard >= row.end_guard {
         return Scan::Rejected;
@@ -1762,10 +1802,46 @@ fn check_refute_product(
     if residual_refutes(scope.input, &replay.nodes, handle) {
         return cursor.resume();
     }
+    if let Some((left, right)) = residual_disequality(scope.input, &replay.nodes, handle) {
+        if let Some(comparison) = term_comparison(row, first_node, left, right) {
+            return Scan::CompareGuard {
+                cursor,
+                row,
+                guard,
+                comparison,
+            };
+        }
+    }
     Scan::RefuteProduct {
         cursor,
         row,
         guard: guard + 1,
+        first_node,
+    }
+}
+
+fn check_compare_guard(
+    replay: &Replay,
+    cursor: ProductCursor,
+    row: SpanRow,
+    guard: usize,
+    mut comparison: CompareSpan,
+) -> Scan {
+    let first_node = comparison.first_node;
+    match comparison.step_in(&replay.nodes, &replay.guards, &replay.nodes, &replay.guards) {
+        CompareSpanStep::Pending => Scan::CompareGuard {
+            cursor,
+            row,
+            guard,
+            comparison,
+        },
+        CompareSpanStep::Equal => cursor.resume(),
+        CompareSpanStep::Different => Scan::RefuteProduct {
+            cursor,
+            row,
+            guard: guard + 1,
+            first_node,
+        },
     }
 }
 
@@ -1963,6 +2039,7 @@ fn check_scan(scope: Scope<'_>, snapshot: &TableClaim, state: Scan, replay: &mut
                         cursor,
                         row,
                         guard: row.first_guard,
+                        first_node,
                     };
                 };
                 let Some(arena) = &snapshot.arena else {
@@ -1994,9 +2071,18 @@ fn check_scan(scope: Scope<'_>, snapshot: &TableClaim, state: Scan, replay: &mut
                 CompareSpanStep::Different => Scan::Rejected,
             }
         }
-        Scan::RefuteProduct { cursor, row, guard } => {
-            check_refute_product(scope, replay, cursor, row, guard)
-        }
+        Scan::RefuteProduct {
+            cursor,
+            row,
+            guard,
+            first_node,
+        } => check_refute_product(scope, replay, cursor, row, guard, first_node),
+        Scan::CompareGuard {
+            cursor,
+            row,
+            guard,
+            comparison,
+        } => check_compare_guard(replay, cursor, row, guard, comparison),
         Scan::Accepted | Scan::Rejected => state,
     }
 }

@@ -562,4 +562,57 @@ theorem lookup_read {bindings after : Vec Binding} {slot fuel left : Usize}
     rw [insert_none] at retained
     exact ⟨bounded, retained, fun _ equal => (Option.some.inj equal).symm.trans same⟩
 
+/-- The paired traversal starts with an empty memo. -/
+theorem memo_initial {bindings : Vec Binding}
+    (ran : span_match.new_memo = .ok bindings) : At bindings (fun _ => none) := by
+  unfold span_match.new_memo at ran
+  obtain ⟨node, empty, pushed⟩ := returnedBind ran
+  exact initial empty pushed
+
+/-- A successful probe reports whether the pair was already visited. Only a
+miss changes the abstract memo, inserting a marker at its checked index. -/
+theorem memo_pair_exact {bindings after : Vec Binding} {left right width : Usize}
+    {hit : Bool} {env : Nat → Option Port} (known : At bindings env)
+    (ran : span_match.memo_pair bindings left right width = .ok (some hit, after)) :
+    match hit with
+    | true => env (left.val * width.val + right.val) ≠ none ∧ At after env
+    | false => env (left.val * width.val + right.val) = none ∧
+        At after (insert env (left.val * width.val + right.val) (some (.Term right))) := by
+  simp only [span_match.memo_pair, lift, bind_ok] at ran
+  cases productAt : Usize.checked_mul left width with
+  | none => simp [productAt] at ran
+  | some product =>
+    cases sumAt : Usize.checked_add product right with
+    | none => simp [productAt, sumAt] at ran
+    | some index =>
+      simp only [productAt, sumAt] at ran
+      have productValue := Usize.checked_mul_bv_spec left width
+      have sumValue := Usize.checked_add_bv_spec product right
+      rw [productAt] at productValue
+      rw [sumAt] at sumValue
+      have key : index.val = left.val * width.val + right.val :=
+        sumValue.2.1.trans (congrArg (· + right.val) productValue.2.1)
+      obtain ⟨_, _, queried⟩ := returnedBind ran
+      obtain ⟨⟨previous, _, _⟩, lookedUp, returned⟩ := returnedBind queried
+      obtain ⟨_, found⟩ := lookup_exact known lookedUp
+      cases previous with
+      | none => simp at returned
+      | some previous =>
+        obtain ⟨recorded, holds⟩ := found
+        rw [key] at recorded holds
+        cases previous with
+        | none =>
+          obtain ⟨same, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
+          obtain rfl : false = hit := Option.some.inj same
+          exact ⟨recorded.symm, holds⟩
+        | some port =>
+          obtain ⟨same, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
+          obtain rfl : true = hit := Option.some.inj same
+          refine ⟨by rw [← recorded]; simp, ?_⟩
+          convert holds using 1
+          funext slot
+          by_cases same : slot = left.val * width.val + right.val
+          · simp [insert, same, ← recorded]
+          · simp [insert, same]
+
 end RwLogVerified.SpanBindings
