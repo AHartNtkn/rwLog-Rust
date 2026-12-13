@@ -4,13 +4,14 @@
 use rwlog_certificate::family::{column_keys, ClaimEntry, FamilyClaim, FamilyId, FamilyNode};
 use rwlog_certificate::ground::{self, Scope, Seed};
 use rwlog_certificate::machine::Input;
+use rwlog_certificate::query::Offer;
 use rwlog_certificate::recurrence::RecurrenceClaim;
 use rwlog_certificate::source::{Instruction, APPLICATION, SYMBOL};
 use rwlog_certificate::table::{DemandKey, TableClaim};
 use std::collections::HashMap;
 use std::task::Poll;
 
-use crate::table::{Saturation, TableExport};
+use crate::table::{Progress, Saturation, TableExport};
 
 enum Rule {
     Union(usize, usize),
@@ -54,6 +55,7 @@ impl Rule {
 
 enum Work {
     Demand(usize),
+    Circuit(usize),
     Assemble(usize, Rule),
     NextOperand {
         first: usize,
@@ -68,13 +70,24 @@ enum DemandState {
     Ready(FamilyId),
 }
 
+enum TableFallback {
+    Circuit,
+    Operands(Rule),
+    Unsupported,
+}
+
+enum Export {
+    Exact(TableExport),
+    Partial(TableExport),
+}
+
 pub(crate) struct Optimizer {
     pending: Vec<Work>,
     demands: HashMap<usize, DemandState>,
     entries: Vec<ClaimEntry>,
     saturation: Option<Saturation>,
-    awaiting_table: Option<(usize, Option<Rule>)>,
-    export: Option<TableExport>,
+    awaiting_table: Option<(usize, TableFallback)>,
+    export: Option<Export>,
 }
 
 impl Optimizer {
@@ -89,11 +102,23 @@ impl Optimizer {
         }
     }
 
-    pub(crate) fn poll(&mut self, scope: Scope<'_>, work: usize) -> Poll<Option<FamilyClaim>> {
+    pub(crate) fn poll(&mut self, scope: Scope<'_>, work: usize) -> Poll<Option<Offer>> {
         for _ in 0..work {
             if let Some(export) = &mut self.export {
-                if let Some(table) = export.tick() {
-                    return Poll::Ready(self.finish(scope.input.root, Some(table)));
+                match export {
+                    Export::Exact(export) => {
+                        if let Some(table) = export.tick() {
+                            return Poll::Ready(
+                                self.finish(scope.input.root, Some(table)).map(Offer::Exact),
+                            );
+                        }
+                    }
+                    Export::Partial(export) => {
+                        if let Some(table) = export.tick() {
+                            self.export = None;
+                            return Poll::Ready(Some(Offer::Partial(table)));
+                        }
+                    }
                 }
                 continue;
             }
@@ -102,9 +127,9 @@ impl Optimizer {
             }
             if self.pending.is_empty() && self.awaiting_table.is_none() {
                 if let Some(saturation) = self.saturation.take() {
-                    self.export = Some(saturation.export());
+                    self.export = Some(Export::Exact(saturation.export()));
                 } else {
-                    return Poll::Ready(self.finish(scope.input.root, None));
+                    return Poll::Ready(self.finish(scope.input.root, None).map(Offer::Exact));
                 }
             }
         }
@@ -126,20 +151,21 @@ impl Optimizer {
     fn tick(&mut self, scope: Scope<'_>) -> Option<()> {
         if let Some((instruction, fallback)) = self.awaiting_table.take() {
             match self.saturation.as_mut()?.tick(scope) {
-                Some(false) => self.awaiting_table = Some((instruction, fallback)),
-                Some(true) => self.add_family(instruction, FamilyNode::Table(instruction), None)?,
-                None => {
-                    if let Some(rule) = fallback {
-                        self.schedule(scope, instruction, rule);
-                    } else {
-                        self.demands.insert(instruction, DemandState::Unsupported);
-                    }
+                Some(Progress::Pending) => self.awaiting_table = Some((instruction, fallback)),
+                Some(Progress::Closed) => {
+                    self.add_family(instruction, FamilyNode::Table(instruction), None)?;
                 }
+                Some(Progress::Blocked(partial)) => {
+                    self.fallback(scope, instruction, fallback, partial)
+                }
+                None => self.fallback(scope, instruction, fallback, None),
             }
             return Some(());
         }
         let input = scope.input;
-        let (instruction, node) = match self.pending.pop()? {
+        let work = self.pending.pop()?;
+        let from_table = matches!(work, Work::Circuit(_));
+        let (instruction, node) = match work {
             Work::NextOperand {
                 first,
                 second,
@@ -173,26 +199,35 @@ impl Optimizer {
                 };
                 (instruction, node)
             }
-            Work::Demand(instruction) => {
-                if self.has_table(instruction) && self.family_at(instruction).is_none() {
-                    return self.add_family(instruction, FamilyNode::Table(instruction), None);
-                }
-                match self.demands.get(&instruction) {
-                    Some(DemandState::Active { tried_table: false }) => {
-                        return self.request_table(instruction, None);
+            Work::Demand(instruction) | Work::Circuit(instruction) => {
+                if !from_table {
+                    if self.has_table(instruction) && self.family_at(instruction).is_none() {
+                        return self.add_family(instruction, FamilyNode::Table(instruction), None);
                     }
-                    Some(_) => return Some(()),
-                    None => (),
+                    match self.demands.get(&instruction) {
+                        Some(DemandState::Active { tried_table: false }) => {
+                            return self.request_table(instruction, TableFallback::Unsupported);
+                        }
+                        Some(_) => return Some(()),
+                        None => (),
+                    }
+                    if instruction == input.root {
+                        return self.request_table(instruction, TableFallback::Circuit);
+                    }
+                    self.demands
+                        .insert(instruction, DemandState::Active { tried_table: false });
                 }
-                self.demands
-                    .insert(instruction, DemandState::Active { tried_table: false });
                 let expression = *input.instructions.get(instruction)?;
                 let rule = match expression {
                     Instruction::Or { left, right } => Some(Rule::Union(left, right)),
                     Instruction::And { left, right } => Some(Rule::Meet(left, right)),
-                    Instruction::Seq { left, right } => {
-                        return self.request_table(instruction, Some(Rule::Join(left, right)));
+                    Instruction::Seq { left, right } if !from_table => {
+                        return self.request_table(
+                            instruction,
+                            TableFallback::Operands(Rule::Join(left, right)),
+                        );
                     }
+                    Instruction::Seq { left, right } => Some(Rule::Join(left, right)),
                     Instruction::Conv { body } => Some(Rule::Converse(body)),
                     _ => None,
                 };
@@ -236,13 +271,36 @@ impl Optimizer {
             .is_some_and(|run| run.contains_demand(DemandKey::unbound(instruction)))
     }
 
-    fn request_table(&mut self, instruction: usize, fallback: Option<Rule>) -> Option<()> {
+    fn request_table(&mut self, instruction: usize, fallback: TableFallback) -> Option<()> {
         let run = self.saturation.get_or_insert_with(Saturation::new);
-        run.request(DemandKey::unbound(instruction))?;
+        run.request(
+            DemandKey::unbound(instruction),
+            matches!(fallback, TableFallback::Circuit),
+        )?;
         self.demands
             .insert(instruction, DemandState::Active { tried_table: true });
         self.awaiting_table = Some((instruction, fallback));
         Some(())
+    }
+
+    fn fallback(
+        &mut self,
+        scope: Scope<'_>,
+        instruction: usize,
+        fallback: TableFallback,
+        partial: Option<TableExport>,
+    ) {
+        match fallback {
+            TableFallback::Circuit => {
+                self.saturation = None;
+                self.export = partial.map(Export::Partial);
+                self.pending.push(Work::Circuit(instruction));
+            }
+            TableFallback::Operands(rule) => self.schedule(scope, instruction, rule),
+            TableFallback::Unsupported => {
+                self.demands.insert(instruction, DemandState::Unsupported);
+            }
+        }
     }
 
     fn family_at(&self, instruction: usize) -> Option<FamilyId> {

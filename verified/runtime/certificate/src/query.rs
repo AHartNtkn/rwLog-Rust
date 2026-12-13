@@ -5,13 +5,19 @@ use crate::answer::SpanReadout;
 use crate::family::{self, FamilyClaim, FamilyId, FamilyNode};
 use crate::gate::{AdmittedSource, Advance as ProtectedAdvance, Query as Protected, Status};
 use crate::ground::{Automaton, Scope};
-use crate::source_index;
+use crate::publication::{Ledger, Slot};
+use crate::{source_index, table};
 use rwlog_term::Node;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExactAnswer {
     Span(SpanReadout),
     Family(FamilyId),
+}
+
+pub enum Offer {
+    Exact(FamilyClaim),
+    Partial(table::TableClaim),
 }
 
 #[derive(Clone, Copy)]
@@ -21,22 +27,45 @@ struct PublishedFamily {
     end: usize,
 }
 
-struct Admission {
-    claim: FamilyClaim,
-    progress: family::CheckState,
+enum Admission {
+    Exact(FamilyClaim, family::CheckState),
+    Partial(table::TableClaim, table::CheckState),
+}
+
+fn check_rows(
+    scope: Scope<'_>,
+    snapshot: &table::TableClaim,
+    mut progress: table::CheckState,
+    mut slots: usize,
+) -> table::CheckState {
+    while slots > 0 {
+        slots -= 1;
+        progress = table::check_step(scope, snapshot, progress);
+        if matches!(
+            progress,
+            table::CheckState::RowsDone | table::CheckState::Rejected
+        ) {
+            return progress;
+        }
+    }
+    progress
 }
 
 pub struct Advance {
     pub report: ProtectedAdvance,
     pub optimizer_slots: usize,
+    pub first: u128,
+    pub end: u128,
 }
 
 pub struct Query {
     protected: Protected,
     automaton: Automaton,
+    partial: Vec<FamilyClaim>,
     family: Option<FamilyClaim>,
     exact: Option<PublishedFamily>,
     admission: Option<Admission>,
+    ledger: Ledger,
 }
 
 impl Query {
@@ -47,6 +76,8 @@ impl Query {
             family: None,
             exact: None,
             admission: None,
+            partial: Vec::new(),
+            ledger: Ledger::new(),
         }
     }
 
@@ -57,13 +88,16 @@ impl Query {
         }
     }
 
-    fn stage(&mut self, work: usize, proposal: Option<FamilyClaim>) {
+    fn stage(&mut self, work: usize, proposal: Option<Offer>) {
         if work > 0 && self.family.is_none() && self.admission.is_none() {
-            if let Some(claim) = proposal {
-                self.admission = Some(Admission {
-                    claim,
-                    progress: family::CheckState::Table,
-                });
+            match proposal {
+                Some(Offer::Exact(claim)) => {
+                    self.admission = Some(Admission::Exact(claim, family::CheckState::Table));
+                }
+                Some(Offer::Partial(snapshot)) => {
+                    self.admission = Some(Admission::Partial(snapshot, table::CheckState::Initial));
+                }
+                None => (),
             }
         }
     }
@@ -72,16 +106,58 @@ impl Query {
         if slots == 0 {
             return;
         }
-        let Some(mut admission) = self.admission.take() else {
+        let Some(admission) = self.admission.take() else {
             return;
         };
-        match family::check(self.scope(), &admission.claim, admission.progress, slots) {
-            family::CheckState::Accepted => self.family = Some(admission.claim),
-            family::CheckState::Rejected => (),
-            progress => {
-                admission.progress = progress;
-                self.admission = Some(admission);
+        match admission {
+            Admission::Exact(claim, progress) => {
+                match family::check(self.scope(), &claim, progress, slots) {
+                    family::CheckState::Accepted => self.family = Some(claim),
+                    family::CheckState::Rejected => (),
+                    next => self.admission = Some(Admission::Exact(claim, next)),
+                }
             }
+            Admission::Partial(snapshot, progress) => {
+                match check_rows(self.scope(), &snapshot, progress, slots) {
+                    table::CheckState::RowsDone => self.publish_partial(snapshot),
+                    table::CheckState::Rejected => (),
+                    next => self.admission = Some(Admission::Partial(snapshot, next)),
+                }
+            }
+        }
+    }
+
+    fn publish_partial(&mut self, snapshot: table::TableClaim) {
+        let input = self.protected.input();
+        let Some(rows) = table::rows(&snapshot, input.root) else {
+            return;
+        };
+        if rows.is_empty() {
+            return;
+        }
+        let width = input.instructions.len();
+        let Some(slot) = self.partial.len().checked_add(1) else {
+            return;
+        };
+        let Some(index) = slot.checked_mul(width) else {
+            return;
+        };
+        let mut entries = Vec::new();
+        entries.push(family::ClaimEntry {
+            instruction: input.root,
+            node: FamilyNode::Table(input.root),
+            keys: family::ColumnKeys {
+                left: None,
+                right: None,
+            },
+            empty_from: None,
+            empty: false,
+        });
+        if self.ledger.record_family(FamilyId(index)).is_some() {
+            self.partial.push(FamilyClaim {
+                entries,
+                table: Some(snapshot),
+            });
         }
     }
 
@@ -89,11 +165,14 @@ impl Query {
         &mut self,
         work: usize,
         graph_available: bool,
-        proposal: Option<FamilyClaim>,
+        proposal: Option<Offer>,
     ) -> Advance {
+        let first = self.ledger.len();
+        let active = self.exact.is_none();
         self.stage(work, proposal);
         let checking = self.admission.is_some();
         let report = self.service(work, graph_available || checking);
+        self.record_public(active, report);
         let optimizer_slots = if !matches!(report.status, Status::Pending) {
             self.admission = None;
             0
@@ -106,6 +185,20 @@ impl Query {
         Advance {
             report,
             optimizer_slots,
+            first,
+            end: self.ledger.len(),
+        }
+    }
+
+    fn record_public(&mut self, active: bool, report: ProtectedAdvance) {
+        if active {
+            if let Some(exact) = self.exact {
+                if exact.index < exact.end {
+                    let _ = self.ledger.record_family(exact.root);
+                }
+            } else {
+                let _ = self.ledger.record_reference(report.first, report.end);
+            }
         }
     }
 
@@ -149,44 +242,54 @@ impl Query {
         }
     }
 
-    pub fn published_len(&self) -> usize {
-        if let Some(exact) = self.exact {
-            exact.end
-        } else {
-            self.protected.published_len()
-        }
+    pub fn published_len(&self) -> u128 {
+        self.ledger.len()
     }
 
-    pub fn read_answer(&self, index: usize) -> Option<ExactAnswer> {
-        if let Some(exact) = self.exact {
-            if index == exact.index && index < exact.end {
-                return Some(ExactAnswer::Family(exact.root));
-            }
-        }
-        match self.protected.read_answer(index) {
-            Some(span) => Some(ExactAnswer::Span(span)),
+    pub fn read_answer(&self, index: u128) -> Option<ExactAnswer> {
+        match self.ledger.read(index) {
+            Some(Slot::Reference(row)) => match self.protected.read_answer(row) {
+                Some(span) => Some(ExactAnswer::Span(span)),
+                None => None,
+            },
+            Some(Slot::Family(id)) => Some(ExactAnswer::Family(id)),
             None => None,
         }
     }
 
-    pub fn family_node(&self, id: FamilyId) -> Option<FamilyNode> {
-        if self.exact.is_some() {
-            if let Some(checked) = &self.family {
-                if let Some(entry) = checked.entries.get(id.0) {
-                    return Some(entry.node);
+    fn family_at(&self, id: FamilyId) -> Option<(&FamilyClaim, FamilyId)> {
+        let width = self.protected.input().instructions.len();
+        if width == 0 {
+            return None;
+        }
+        let slot = id.0 / width;
+        if slot == 0 {
+            if self.exact.is_some() {
+                if let Some(claim) = &self.family {
+                    return Some((claim, id));
                 }
             }
+        } else if let Some(claim) = self.partial.get(slot - 1) {
+            return Some((claim, FamilyId(id.0 % width)));
         }
         None
     }
 
-    pub fn ground_pair(&self, id: FamilyId, index: usize) -> Option<(usize, usize)> {
-        if self.exact.is_some() {
-            if let Some(checked) = &self.family {
-                return family::ground_pair(checked, id, index);
-            }
+    pub fn family_node(&self, id: FamilyId) -> Option<FamilyNode> {
+        let Some((claim, local)) = self.family_at(id) else {
+            return None;
+        };
+        match claim.entries.get(local.0) {
+            Some(entry) => Some(entry.node),
+            None => None,
         }
-        None
+    }
+
+    pub fn ground_pair(&self, id: FamilyId, index: usize) -> Option<(usize, usize)> {
+        let Some((claim, local)) = self.family_at(id) else {
+            return None;
+        };
+        family::ground_pair(claim, local, index)
     }
 
     pub fn contains(
@@ -196,20 +299,18 @@ impl Query {
         pair: (usize, usize),
         fuel: usize,
     ) -> Option<bool> {
-        if self.exact.is_some() {
-            if let Some(checked) = &self.family {
-                return crate::family_membership::contains(
-                    self.protected.input(),
-                    checked,
-                    nodes,
-                    id,
-                    pair.0,
-                    pair.1,
-                    fuel,
-                );
-            }
-        }
-        None
+        let Some((claim, local)) = self.family_at(id) else {
+            return None;
+        };
+        crate::family_membership::contains(
+            self.protected.input(),
+            claim,
+            nodes,
+            local,
+            pair.0,
+            pair.1,
+            fuel,
+        )
     }
 
     pub fn source_node(&self, id: usize) -> Option<Node> {

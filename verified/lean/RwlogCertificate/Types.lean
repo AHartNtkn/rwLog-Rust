@@ -662,12 +662,13 @@ inductive ground.Seed where
 | Pair : Std.Usize → Std.Usize → ground.Seed
 
 /-- [rwlog_certificate::table::CheckState]
-    Source: 'certificate/src/table.rs', lines 94:0-121:1 -/
+    Source: 'certificate/src/table.rs', lines 94:0-122:1 -/
 @[discriminant isize]
 inductive table.CheckState where
 | Initial : table.CheckState
 | Fact : Std.Usize → table.CheckState
 | Row : Std.Usize → Std.Usize → table.CheckState
+| RowsDone : table.CheckState
 | Closure : Std.Usize → table.CheckState
 | Copy :
   Std.Usize →
@@ -1121,42 +1122,77 @@ inductive readback.TermStep where
 | Ready : Std.Usize → readback.TermStep
 | Malformed : readback.TermStep
 
+/-- [rwlog_certificate::publication::Slot]
+    Source: 'certificate/src/publication.rs', lines 6:0-9:1
+    Visibility: public -/
+@[discriminant isize]
+inductive publication.Slot where
+| Reference : Std.Usize → publication.Slot
+| Family : family.FamilyId → publication.Slot
+
+/-- [rwlog_certificate::publication::Segment]
+    Source: 'certificate/src/publication.rs', lines 12:0-16:1 -/
+structure publication.Segment where
+  first : Std.U128
+  «end» : Std.U128
+  origin : publication.Slot
+
+/-- [rwlog_certificate::publication::Ledger]
+    Source: 'certificate/src/publication.rs', lines 18:0-21:1
+    Visibility: public -/
+structure publication.Ledger where
+  segments : alloc.vec.Vec publication.Segment
+  length : Std.U128
+
 /-- [rwlog_certificate::query::ExactAnswer]
-    Source: 'certificate/src/query.rs', lines 12:0-15:1
+    Source: 'certificate/src/query.rs', lines 13:0-16:1
     Visibility: public -/
 @[discriminant isize]
 inductive query.ExactAnswer where
 | Span : answer.SpanReadout → query.ExactAnswer
 | Family : family.FamilyId → query.ExactAnswer
 
+/-- [rwlog_certificate::query::Offer]
+    Source: 'certificate/src/query.rs', lines 18:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive query.Offer where
+| Exact : family.FamilyClaim → query.Offer
+| Partial : table.TableClaim → query.Offer
+
 /-- [rwlog_certificate::query::PublishedFamily]
-    Source: 'certificate/src/query.rs', lines 18:0-22:1 -/
+    Source: 'certificate/src/query.rs', lines 24:0-28:1 -/
 structure query.PublishedFamily where
   root : family.FamilyId
   index : Std.Usize
   «end» : Std.Usize
 
 /-- [rwlog_certificate::query::Admission]
-    Source: 'certificate/src/query.rs', lines 24:0-27:1 -/
-structure query.Admission where
-  claim : family.FamilyClaim
-  progress : family.CheckState
+    Source: 'certificate/src/query.rs', lines 30:0-33:1 -/
+@[discriminant isize]
+inductive query.Admission where
+| Exact : family.FamilyClaim → family.CheckState → query.Admission
+| Partial : table.TableClaim → table.CheckState → query.Admission
 
 /-- [rwlog_certificate::query::Advance]
-    Source: 'certificate/src/query.rs', lines 29:0-32:1
+    Source: 'certificate/src/query.rs', lines 54:0-59:1
     Visibility: public -/
 structure query.Advance where
   report : gate.Advance
   optimizer_slots : Std.Usize
+  first : Std.U128
+  «end» : Std.U128
 
 /-- [rwlog_certificate::query::Query]
-    Source: 'certificate/src/query.rs', lines 34:0-40:1
+    Source: 'certificate/src/query.rs', lines 61:0-69:1
     Visibility: public -/
 structure query.Query where
   «protected» : gate.Query
   automaton : ground.Automaton
+  «partial» : alloc.vec.Vec family.FamilyClaim
   family : Option family.FamilyClaim
   exact : Option query.PublishedFamily
   admission : Option query.Admission
+  ledger : publication.Ledger
 
 end rwlog_certificate

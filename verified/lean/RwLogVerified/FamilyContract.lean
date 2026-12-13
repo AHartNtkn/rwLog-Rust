@@ -1,5 +1,6 @@
-import RwLogVerified.FamilyGate
+import RwLogVerified.FollowProtected
 import RwLogVerified.GroundAutomaton
+import RwLogVerified.PublicSlots
 
 /-! End-to-end semantics of the public protected and compiled family observations. -/
 namespace RwLogVerified.FamilyGate
@@ -8,8 +9,13 @@ open Aeneas Aeneas.Std Result RwLog rwlog_certificate
 open DirectReference (PublicContract publishedPairs)
 open RwLog.Optimized
 
+/-- Ground pairs represented by the partial table claims retained for publication. -/
+def partialPairs (decode : Nat → GTerm) (state : query.Query) : PRel :=
+  {point | ∃ claim ∈ state.partial.val, ∃ snapshot, claim.table = some snapshot ∧
+    point ∈ TableCertificate.unbound_pairs decode snapshot (scopeOf state).input.root}
+
 def observedPairs (spell : Nat → Sym) (decode : Nat → GTerm) (M : Interp) (state : query.Query) : PRel :=
-  publishedPairs spell state.protected M ∪
+  (publishedPairs spell state.protected M ∪ partialPairs decode state) ∪
     match state.exact, state.family with
     | some exact, some claim =>
       if exact.index < exact.end then FamilyCertificate.pairs spell decode claim.table claim.entries.val exact.root.val
@@ -20,9 +26,13 @@ private theorem compose_contract (P : Program) (root : Rel) (spell : Nat → Sym
     (decode : Nat → GTerm)
     (formed : P.WellFormed root) (started : query.Query)
     (noFamily : started.family = none) (unpublished : started.exact = none)
-    (noAdmission : started.admission = none)
+    (noAdmission : started.admission = none) (emptyPartial : started.partial.val = [])
+    (emptyProtected : started.protected.published.val = [])
+    (emptyLedger : publication.Ledger.new = .ok started.ledger)
     (old : PublicContract P root Gate.PublicRun (fun state => publishedPairs spell state P.sorts.interp)
       (fun state => state.status = .Complete) started.protected)
+    (lower : ∀ snapshot, TableScan.DerivationsAt (scopeOf started) snapshot →
+      TableCertificate.unbound_pairs decode snapshot (scopeOf started).input.root ⊆ P.pairs root)
     (exactness : ∀ claim, FamilyCertificate.CheckedPrefix (scopeOf started) claim .Accepted →
       ∃ final, final + 1 = claim.entries.val.length ∧
         FamilyCertificate.pairs spell decode claim.table claim.entries.val final = P.pairs root ∧
@@ -33,17 +43,27 @@ private theorem compose_contract (P : Program) (root : Rel) (spell : Nat → Sym
       (fun state => state.status = .ok .Complete) started := by
   have protected_run {after credits} (actual : Run started credits after) :
       ∃ used, Gate.PublicRun started.protected used after.protected := by
-    obtain ⟨_, _, ⟨used, trace, _⟩, _⟩ := actual.protected_service noFamily unpublished noAdmission
+    obtain ⟨_, _, ⟨used, trace, _⟩, _⟩ :=
+      actual.protected_service noFamily unpublished noAdmission emptyPartial
     exact ⟨used, trace⟩
   have prefix_sound {after credits} (actual : Run started credits after) :
       publishedPairs spell after.protected P.sorts.interp ⊆ P.pairs root := by
     obtain ⟨_, trace⟩ := protected_run actual
     exact old.sound trace
+  have partial_sound {after credits} (actual : Run started credits after) :
+      partialPairs decode after ⊆ P.pairs root := by
+    obtain ⟨sameScope, _, _, _⟩ := actual.protected_service noFamily unpublished noAdmission emptyPartial
+    rintro point ⟨claim, stored, snapshot, tableAt, member⟩
+    obtain ⟨checked, tableAt', valid⟩ :=
+      actual.partial_derivations noFamily unpublished noAdmission emptyPartial claim stored
+    obtain rfl := Option.some.inj (tableAt'.symm.trans tableAt)
+    rw [sameScope] at member
+    exact lower _ valid member
   have proven {after credits exact} (actual : Run started credits after) (seen : after.exact = some exact) :
       ∃ claim, after.family = some claim ∧
         (if exact.index < exact.end then FamilyCertificate.pairs spell decode claim.table claim.entries.val exact.root.val
           else ∅) = P.pairs root := by
-    obtain ⟨_, admitted, _, known⟩ := actual.protected_service noFamily unpublished noAdmission
+    obtain ⟨_, admitted, _, known⟩ := actual.protected_service noFamily unpublished noAdmission emptyPartial
     obtain ⟨claim, familyAt, rootAt, _, size, emitted, endAt⟩ := known exact seen
     obtain ⟨final, last, exactPairs, publication⟩ := exactness claim (admitted claim familyAt)
     have same : exact.root.val = final := by omega
@@ -57,19 +77,22 @@ private theorem compose_contract (P : Program) (root : Rel) (spell : Nat → Sym
       rw [ite_eq_right noSlot, ← empty, same, exactPairs]
   have sound {after credits} (actual : Run started credits after) :
       observedPairs spell decode P.sorts.interp after ⊆ P.pairs root := by
+    have retained := Set.union_subset (prefix_sound actual) (partial_sound actual)
     cases exposed : after.exact with
-    | none => simpa [observedPairs, exposed] using prefix_sound actual
+    | none => simpa [observedPairs, exposed] using retained
     | some exact =>
       obtain ⟨claim, stored, equal⟩ := proven actual exposed
       simp only [observedPairs, exposed, stored, equal]
-      exact Set.union_subset (prefix_sound actual) Set.Subset.rfl
+      exact Set.union_subset retained Set.Subset.rfl
   have honest {after credits} (actual : Run started credits after)
       (complete : after.status = .ok .Complete) : observedPairs spell decode P.sorts.interp after = P.pairs root := by
     cases exposed : after.exact with
     | none =>
       obtain ⟨_, trace⟩ := protected_run actual
       rw [protected_status exposed] at complete
-      simpa [observedPairs, exposed] using old.completeReport trace (Result.ok_injective complete)
+      have exactPairs := old.completeReport trace (Result.ok_injective complete)
+      refine Set.Subset.antisymm (sound actual) ?_
+      exact fun _ member => Or.inl (Or.inl (exactPairs.symm ▸ member))
     | some exact =>
       obtain ⟨claim, stored, equal⟩ := proven actual exposed
       apply Set.Subset.antisymm (sound actual)
@@ -79,9 +102,12 @@ private theorem compose_contract (P : Program) (root : Rel) (spell : Nat → Sym
       ∃ after spent, Run started spent after ∧
         publishedPairs spell target P.sorts.interp ⊆ observedPairs spell decode P.sorts.interp after ∧
         (target.status = .Complete → after.status = .ok .Complete) := by
-    obtain ⟨total, trace⟩ := follow_protected noFamily unpublished noAdmission ran
-    exact ⟨⟨target, started.automaton, none, none, none⟩, total, trace, by simp [observedPairs],
-      fun done => by simp [query.Query.status, core.option.Option.is_some, gate.Query.impl.status, done]⟩
+    obtain ⟨total, after, trace, protectedAt, exactAt, _, _⟩ :=
+      follow_protected noFamily unpublished noAdmission emptyPartial emptyProtected emptyLedger ran
+    refine ⟨after, total, trace, ?_, ?_⟩
+    · exact fun _ member => Or.inl (Or.inl (protectedAt.symm ▸ member))
+    · intro done
+      rw [protected_status exactAt, protectedAt, done]
   have complete (point) (member : point ∈ P.pairs root) :
       ∃ after spent, Run started spent after ∧ point ∈ observedPairs spell decode P.sorts.interp after := by
     obtain ⟨target, _, ran, seen⟩ := old.complete point member
@@ -134,6 +160,7 @@ theorem checked_family_contract {Reader : Type} {view : source.NameBytes Reader}
         (fun id => (scopeOf started).input.terms.val[id.val]?)).Pairwise SourceIndex.Before ∧
       SourceIndex.GroundLayout (scopeOf started).input.terms.val (scopeOf started).input.term_ground.val
         claims.symbols.val.length ∧
+      (∀ {credits after}, Run started credits after → ∃ slots, SlotLayout after slots) ∧
       (DirectReference.GateRoom base.protected →
         PublicContract (DirectReference.sourceProgram raw) (SourceCertificate.sourceRel root) Run
           (observedPairs spell decode (DirectReference.sourceProgram raw).sorts.interp)
@@ -179,13 +206,20 @@ theorem checked_family_contract {Reader : Type} {view : source.NameBytes Reader}
       exact GroundAutomaton.prepared_member unique names bounded tapeTerms sortsAt
         (by simpa only [Runtime.Term.deref_list] using declarationNames) opened accepted stored spelled typed read σ
   obtain rfl := created_family created
-  refine ⟨spell, decode, groundAt, ?_, ?_, ?_, fun room => compose_contract _ _ spell decode formed _ rfl rfl rfl
-    (contract room) ?_⟩
+  refine ⟨spell, decode, groundAt, ?_, ?_, ?_, ?_, fun room => compose_contract _ _ spell decode formed _ rfl rfl rfl
+    rfl checked.empty rfl (contract room) ?_ ?_⟩
   · simpa only [scopeOf, retained] using permutation
   · simpa only [scopeOf, retained] using sorted
   · have symbolCount : claims.symbols.len.val = claims.symbols.val.length := rfl
     simpa only [scopeOf, retained, Runtime.Term.deref_list, symbolCount] using
       SourceIndex.check_ground_exact checkedFlags
+  · intro _ _ trace
+    exact trace.public_slots rfl rfl rfl rfl checked.empty rfl
+  · intro snapshot verified
+    change TableCertificate.unbound_pairs decode snapshot scope.input.root ⊆ _
+    have rootAt : scope.input.root = (Gate.inputTape input claims).root := checked.root
+    rw [rootAt]
+    exact TableCertificate.lower_pairs checked.accepted groundAt checked.bodies.symm verified
   · intro claim approved
     exact FamilyCertificate.check_exact checked.accepted groundAt checked.bodies.symm checked.root approved
 

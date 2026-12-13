@@ -95,6 +95,7 @@ pub(crate) enum CheckState {
     Initial,
     Fact(usize),
     Row(usize, usize),
+    RowsDone,
     Closure(usize),
     Copy {
         demand: usize,
@@ -414,7 +415,7 @@ fn begin_closure(scope: Scope<'_>, snapshot: &TableClaim, demand: usize) -> Chec
 
 fn check_row(scope: Scope<'_>, snapshot: &TableClaim, demand: usize, index: usize) -> CheckState {
     let Some(entry) = snapshot.demands.get(demand) else {
-        return CheckState::Closure(0);
+        return CheckState::RowsDone;
     };
     if index == 0 {
         if !valid_bound(scope.input, entry.demand.left)
@@ -566,6 +567,7 @@ pub(crate) fn check_step(scope: Scope<'_>, snapshot: &TableClaim, state: CheckSt
             None => CheckState::Row(0, 0),
         },
         CheckState::Row(demand, row) => check_row(scope, snapshot, demand, row),
+        CheckState::RowsDone => CheckState::Closure(0),
         CheckState::Closure(demand) => begin_closure(scope, snapshot, demand),
         CheckState::Copy {
             demand,

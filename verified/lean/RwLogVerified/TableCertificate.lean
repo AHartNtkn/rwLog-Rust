@@ -5,7 +5,7 @@ row and a closed valuation for the demanded graph. -/
 namespace RwLogVerified.TableCertificate
 
 open Aeneas Aeneas.Std Result RwLog rwlog_certificate
-open TableScan (Pair Has Accepted selected read_vec read_slice equal_eval)
+open TableScan (Pair Has DerivationsAt Accepted selected read_vec read_slice equal_eval)
 open TableLookup (key_equal_eval)
 open SourceCertificate (SourceAt ExprAt RawProgram RawExpr SpanAt sourceRel sourceSpan returnedBind)
 open DirectReference (sourceProgram source_call_body lookup_member)
@@ -145,7 +145,7 @@ private def GroundPair (input : machine.Input) (pair : Pair) : Prop :=
     input.term_ground.val[pair.2.val]? = some true
 
 private theorem fact_ground {scope : ground.Scope} {snapshot : table.TableClaim}
-    (verified : Accepted scope snapshot) (index : Usize) (fact : table.Fact)
+    (verified : DerivationsAt scope snapshot) (index : Usize) (fact : table.Fact)
     (found : snapshot.facts.val[index.val]? = some fact) :
     GroundPair scope.input fact.pair := by
   generalize size : index.val = rank
@@ -255,10 +255,10 @@ private theorem fact_ground {scope : ground.Scope} {snapshot : table.TableClaim}
               · simp at rightOk
             | Zero | Span _ _ _ | Or _ _ | Conv _ | Call _ => simp at rightOk
 
-/-- Every retained row in an accepted table came from ground source
+/-- Every retained row with checked derivations came from ground source
 endpoints. -/
 theorem row_ground {scope : ground.Scope} {snapshot : table.TableClaim} {demand : table.DemandKey}
-    {rows : Slice table.Row} {pair : Pair} (verified : Accepted scope snapshot)
+    {rows : Slice table.Row} {pair : Pair} (verified : DerivationsAt scope snapshot)
     (selectedHere : selected snapshot demand = some rows) (present : Has rows.val pair) :
     scope.input.term_ground.val[pair.1.val]? = some true ∧
       scope.input.term_ground.val[pair.2.val]? = some true := by
@@ -272,7 +272,7 @@ private theorem instruction_at {tape : source.SourceTape} {position : Usize} {ex
 
 private theorem fact_sound {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
     {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym} {key : Nat → GTerm}
-    (sourceAt : SourceAt raw query tape) (verified : Accepted scope snapshot)
+    (sourceAt : SourceAt raw query tape) (verified : DerivationsAt scope snapshot)
     (groundAt : GroundCertificate.ScopeAt tape scope spell key (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val)
     (index : Usize) (fact : table.Fact) (found : snapshot.facts.val[index.val]? = some fact)
@@ -568,6 +568,34 @@ private theorem upper_closed {raw : RawProgram} {query : RawExpr} {tape : source
   rw [readsBody] at premise
   exact covers_source sourceAt verified groundAt bodies typed address found ⟨premise, matched⟩
 
+/-- Every retained row has a finite source derivation and matches its demand,
+even when the certificate only contains part of the table. -/
+theorem lower_restricted_pairs {raw : RawProgram} {query expr : RawExpr} {tape : source.SourceTape}
+    {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym} {key : Nat → GTerm}
+    {demand : table.DemandKey} (sourceAt : SourceAt raw query tape)
+    (groundAt : GroundCertificate.ScopeAt tape scope spell key (sourceProgram raw).sorts)
+    (bodies : tape.bodies.val = scope.input.bodies.val)
+    (typed : ExprAt tape demand.instruction expr) (checked : DerivationsAt scope snapshot) :
+    pairs key snapshot demand ⊆ {point | point ∈ (sourceProgram raw).pairs (sourceRel expr) ∧
+      Matches key demand point} := by
+  cases found : selected snapshot demand with
+  | none => simp [pairs, found]
+  | some rows =>
+    rw [pairs, found]
+    rintro point ⟨pair, ⟨row, member, rfl⟩, rfl⟩
+    obtain ⟨fact, placed, atDemand, same⟩ := (checked.rows _ _ found).2 row member
+    exact ⟨same ▸ fact_sound sourceAt checked groundAt bodies row.fact fact placed
+      (atDemand.symm ▸ typed), matching_point key (checked.matching _ _ found row member)⟩
+
+/-- A partial table can publish its checked query rows before closure. -/
+theorem lower_pairs {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
+    {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym} {key : Nat → GTerm}
+    (sourceAt : SourceAt raw query tape)
+    (groundAt : GroundCertificate.ScopeAt tape scope spell key (sourceProgram raw).sorts)
+    (bodies : tape.bodies.val = scope.input.bodies.val) (checked : DerivationsAt scope snapshot) :
+    unbound_pairs key snapshot tape.root ⊆ (sourceProgram raw).pairs (sourceRel query) :=
+  fun _ member => (lower_restricted_pairs sourceAt groundAt bodies sourceAt.queryAt checked member).1
+
 /-- Indexed closure checks establish an upper valuation for arbitrary cycles.
 Every row exposed by a table also has a finite, source-checked derivation. -/
 theorem exact_pairs {raw : RawProgram} {query expr : RawExpr} {tape : source.SourceTape}
@@ -580,21 +608,18 @@ theorem exact_pairs {raw : RawProgram} {query expr : RawExpr} {tape : source.Sou
     (verified : Accepted scope snapshot) (present : (selected snapshot demand).isSome) :
     pairs key snapshot demand = {point | point ∈ (sourceProgram raw).pairs (sourceRel expr) ∧
       Matches key demand point} := by
+  refine Set.Subset.antisymm
+    (lower_restricted_pairs sourceAt groundAt bodies typed verified.toDerivationsAt) ?_
   cases found : selected snapshot demand with
   | none => simp [found] at present
   | some rows =>
     rw [pairs, found]
-    apply Set.Subset.antisymm
-    · rintro point ⟨pair, ⟨row, member, rfl⟩, rfl⟩
-      obtain ⟨fact, placed, atDemand, same⟩ := (verified.rows _ _ found).2 row member
-      exact ⟨same ▸ fact_sound sourceAt verified groundAt bodies row.fact fact placed
-        (atDemand.symm ▸ typed), matching_point key (verified.matching _ _ found row member)⟩
-    · have model := upper_closed sourceAt verified groundAt bodies
-      have below : (sourceProgram raw).meaningAt (sourceProgram raw).sorts.interp ≤ upper raw tape snapshot key :=
-        OrderHom.lfp_le _ model
-      intro point ⟨member, matched⟩
-      exact covers_source sourceAt verified groundAt bodies typed rfl found
-        ⟨denoteAt_mono _ below _ member, matched⟩
+    have model := upper_closed sourceAt verified groundAt bodies
+    have below : (sourceProgram raw).meaningAt (sourceProgram raw).sorts.interp ≤ upper raw tape snapshot key :=
+      OrderHom.lfp_le _ model
+    intro point ⟨member, matched⟩
+    exact covers_source sourceAt verified groundAt bodies typed rfl found
+      ⟨denoteAt_mono _ below _ member, matched⟩
 
 theorem exact_unbound_pairs {raw : RawProgram} {query expr : RawExpr} {tape : source.SourceTape}
     {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym} {key : Nat → GTerm}

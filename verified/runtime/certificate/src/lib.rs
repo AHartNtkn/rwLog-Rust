@@ -7,6 +7,7 @@ pub mod gate;
 pub mod ground;
 pub mod machine;
 pub mod portfolio;
+pub mod publication;
 pub mod query;
 mod readback;
 pub mod recurrence;

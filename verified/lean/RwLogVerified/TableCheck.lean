@@ -155,16 +155,24 @@ def At (scope : ground.Scope) (snapshot : table.TableClaim) (state : table.Check
   | .Fact i => FactsPrefix scope snapshot i.val
   | .Row demand row => FactsAt scope snapshot ∧ DemandPrefix snapshot demand.val ∧
       InDemand snapshot demand.val row.val
+  | .RowsDone => FactsAt scope snapshot ∧ RowsAt snapshot
   | .Closure _ | .Copy .. | .Meet .. | .Join .. | .Accepted =>
       FactsAt scope snapshot ∧ RowsAt snapshot ∧ TableClosure.At scope snapshot state
 
 theorem initial (scope : ground.Scope) (snapshot : table.TableClaim) :
     At scope snapshot .Initial := trivial
 
+private theorem derivations_of_rows {scope : ground.Scope} {snapshot : table.TableClaim}
+    (facts : FactsAt scope snapshot) (rows : RowsAt snapshot) : TableScan.DerivationsAt scope snapshot :=
+  ⟨facts, rows.ordered, fun _ _ found => rows.lookup found, fun _ _ found => rows.matching found⟩
+
+theorem derivations {scope : ground.Scope} {snapshot : table.TableClaim}
+    (checked : At scope snapshot .RowsDone) : TableScan.DerivationsAt scope snapshot :=
+  derivations_of_rows checked.1 checked.2
+
 theorem accepted {scope : ground.Scope} {snapshot : table.TableClaim}
     (checked : At scope snapshot .Accepted) : TableScan.Accepted scope snapshot :=
-  ⟨checked.1, checked.2.1.ordered, fun _ _ found => checked.2.1.lookup found,
-    fun _ _ found => checked.2.1.matching found, checked.2.2⟩
+  ⟨derivations_of_rows checked.1 checked.2.1, checked.2.2⟩
 
 private theorem fact_step {scope : ground.Scope} {snapshot : table.TableClaim}
     {i : Usize} {after : table.CheckState} (checked : FactsPrefix scope snapshot i.val)
@@ -200,6 +208,7 @@ private theorem move_closure {scope : ground.Scope} {snapshot : table.TableClaim
   have next := TableClosure.step_preserves rows checked executed
   cases after <;> first
     | exact ⟨facts, rows, next⟩
+    | exact next.elim
     | trivial
 
 private theorem rejected {scope : ground.Scope} {snapshot : table.TableClaim} {after : table.CheckState}
@@ -224,7 +233,7 @@ private theorem row_step {scope : ground.Scope} {snapshot : table.TableClaim}
   | none =>
     simp only [entryAt] at executed
     obtain rfl := (Result.ok_injective executed).symm
-    exact ⟨facts, rows_done previous entryAt, TableClosure.initial scope snapshot⟩
+    exact ⟨facts, rows_done previous entryAt⟩
   | some entry =>
     simp only [entryAt] at executed
     obtain ⟨orderAfterFirst, rows⟩ := current entry entryAt
@@ -375,6 +384,9 @@ theorem step_preserves {scope : ground.Scope} {snapshot : table.TableClaim}
   case Row demand index =>
     exact row_step checked.1 checked.2.1 checked.2.2
       (by simpa only [table.check_step] using executed)
+  case RowsDone =>
+    obtain rfl := (Result.ok_injective executed).symm
+    exact ⟨checked.1, checked.2, TableClosure.initial scope snapshot⟩
   case Rejected => exact rejected executed
   all_goals exact move_closure checked.1 checked.2.1 checked.2.2 executed
 

@@ -54,6 +54,8 @@ enum Work {
 
 struct Request {
     first_fact: usize,
+    partial_root: Option<DemandKey>,
+    blocked: bool,
     opened: BTreeMap<DemandKey, Demand>,
     work: VecDeque<Work>,
 }
@@ -68,6 +70,12 @@ impl Request {
             }
         }
     }
+}
+
+pub(crate) enum Progress {
+    Pending,
+    Closed,
+    Blocked(Option<TableExport>),
 }
 
 pub(crate) struct Saturation {
@@ -95,12 +103,14 @@ impl Saturation {
             .is_some_and(|table| table.facts.is_empty())
     }
 
-    pub(crate) fn request(&mut self, key: DemandKey) -> Option<()> {
-        if self.current.is_some() {
+    pub(crate) fn request(&mut self, key: DemandKey, publish_partial: bool) -> Option<()> {
+        if self.current.is_some() || (publish_partial && !self.closed.is_empty()) {
             return None;
         }
         let mut request = Request {
             first_fact: self.facts.len(),
+            partial_root: publish_partial.then_some(key),
+            blocked: false,
             opened: BTreeMap::new(),
             work: VecDeque::new(),
         };
@@ -111,25 +121,45 @@ impl Saturation {
         Some(())
     }
 
-    /// Service one activation, delivery, or seal. An unsupported request
-    /// discards only its own tables and facts, leaving prior answers intact.
-    pub(crate) fn tick(&mut self, scope: Scope<'_>) -> Option<bool> {
+    /// Service one activation, delivery, or seal. A blocked leaf leaves the
+    /// positive work queue live and prevents the request from closing.
+    pub(crate) fn tick(&mut self, scope: Scope<'_>) -> Option<Progress> {
         let mut request = self.current.take()?;
         if let Some(work) = request.work.pop_front() {
             if self.service(&mut request, scope, work).is_none() {
                 self.facts.truncate(request.first_fact);
                 return None;
             }
+        } else if request.blocked {
+            let partial = self.partial(&mut request);
+            self.facts.truncate(request.first_fact);
+            return Some(Progress::Blocked(partial));
         } else if let Some((key, mut demand)) = request.opened.pop_first() {
             // Once the queue drains, every remaining table is closed. Move
             // one per credit and discard its now-settled consumer list.
             demand.consumers = Vec::new();
             self.closed.insert(key, demand);
         } else {
-            return Some(true);
+            return Some(Progress::Closed);
         }
         self.current = Some(request);
-        Some(false)
+        Some(Progress::Pending)
+    }
+
+    fn partial(&mut self, request: &mut Request) -> Option<TableExport> {
+        let root = request.partial_root?;
+        let rows = request.opened.remove(&root)?.facts;
+        if rows.is_empty() {
+            return None;
+        }
+        // The initial request owns all fact IDs. Keep the root's rows and
+        // their derivation arena, including facts from other demands.
+        Some(TableExport {
+            demands: BTreeMap::new().into_iter(),
+            facts: std::mem::take(&mut self.facts),
+            current: Some((root, rows.into_iter(), Vec::new())),
+            finished: Vec::new(),
+        })
     }
 
     fn insert(
@@ -194,7 +224,7 @@ impl Saturation {
                     self.insert(request, key, (left, right), Reason::Leaf)?
                 }
                 Seed::Empty => (),
-                Seed::Unsupported => return None,
+                Seed::Unsupported => request.blocked = true,
             },
             Instruction::Call { definition } => {
                 let body = *scope.input.bodies.get(definition)?;

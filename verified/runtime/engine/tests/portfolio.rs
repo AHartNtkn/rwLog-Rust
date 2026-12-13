@@ -197,3 +197,71 @@ fn restricted_sequence_skips_an_infinite_unrelated_branch() {
         .expect("the optimizer should publish its certified restricted table");
     assert!(matches!(answers.node(family), Some(FamilyNode::Table(_))));
 }
+
+#[test]
+fn blocked_table_offers_its_rows_before_exact_symbolic_fallback() {
+    let zero = symbol("z");
+    let seed = Expr::Span(Span {
+        l: zero.clone(),
+        r: zero,
+        c: vec![],
+    });
+    let step = Expr::Span(Span {
+        l: SourceTerm::Var(0),
+        r: SourceTerm::App(Box::new(symbol("s")), Box::new(SourceTerm::Var(0))),
+        c: vec![],
+    });
+    let body = Expr::Or(
+        Box::new(seed),
+        Box::new(Expr::Seq(Box::new(call("count")), Box::new(step))),
+    );
+    let source = SourceProgram {
+        defs: vec![("count".into(), body)],
+        ..SourceProgram::default()
+    };
+    let mut query =
+        start(source, call("count"), Default::default()).expect("valid counting program");
+    let mut partial = None;
+    let mut exact = false;
+    for _ in 0..2_000 {
+        let advance = query.advance(1);
+        let answers = query.answers();
+        for index in advance.emitted {
+            let Some(Answer::Family(id)) = answers.get(index) else {
+                continue;
+            };
+            match answers.node(id) {
+                Some(FamilyNode::Table(_)) => {
+                    assert_eq!(advance.status, EngineStatus::Pending);
+                    assert!(partial.replace((index, id)).is_none());
+                    let (left, right) = answers.ground_pair(id, 0).expect("seed pair");
+                    for term in [left, right] {
+                        let Some(Node::Sym(symbol)) = answers.source_node(term) else {
+                            panic!("expected the seed constant");
+                        };
+                        assert_eq!(query.symbol(symbol), Some("z"));
+                    }
+                    assert!(answers.ground_pair(id, 1).is_none());
+                }
+                Some(FamilyNode::Recurrence(summary, _)) => {
+                    let (earlier, id) = partial.expect("lower table arrived first");
+                    assert_eq!(answers.get(earlier), Some(Answer::Family(id)));
+                    assert_eq!(query.symbol(summary.zero), Some("z"));
+                    assert_eq!(query.symbol(summary.successor), Some("s"));
+                    assert_eq!(advance.status, EngineStatus::Complete);
+                    exact = true;
+                }
+                other => panic!("unexpected counting family: {other:?}"),
+            }
+        }
+        match advance.status {
+            EngineStatus::Pending => (),
+            EngineStatus::Complete => break,
+            EngineStatus::Failed(error) => panic!("counting failed: {error:?}"),
+        }
+    }
+    assert!(
+        exact,
+        "the blocked producer did not resume symbolic optimization"
+    );
+}

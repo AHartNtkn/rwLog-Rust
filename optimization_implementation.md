@@ -43,6 +43,9 @@ remaining backend capabilities are tracked below.
 - [x] Resume demand discovery, indexed delivery and table export across
   public advances. Resume fact, row, and closure checks over each late offer
   on the bound source before it can affect publication or completion.
+- [x] Publish accepted derivations from a partial table while the protected
+  cursor and symbolic compiler continue. Preserve earlier public slots when
+  an exact family later settles the query.
 - [x] Store and export only reached finite-table demands. Validate their
   order and resolve closure dependencies by binary search in the checker.
 - [x] Carry ground endpoint restrictions on table demands. Open a sequence's
@@ -155,7 +158,13 @@ those reservations to resume admission of a pending offer. A table-check step
 handles one fact, row, or closure obligation and can pause inside a matching
 join bucket. A step can include binary probes. A span guard window takes one
 indexed lookup regardless of its length.
-When no graph work remains, the protected reference can use the full budget.
+When a table cannot close, its checked root rows can publish as a partial
+family. Partial approval stops at the checked row checkpoint and establishes
+source soundness from the facts already retained in the certificate. The
+public ledger records protected ranges and each family in service order.
+Public answer positions use `u128`. Reference rows and family IDs retain
+their existing native address type. When no graph work remains, the
+protected reference can use the full budget.
 
 | Crate under `verified/runtime/` | Unextracted code reachable from public startup or service |
 | --- | --- |

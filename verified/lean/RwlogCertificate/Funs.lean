@@ -4122,7 +4122,7 @@ def family.empty_operand
     | source.Instruction.Call _ => ok false
 
 /-- [rwlog_certificate::table::endpoint_less]:
-    Source: 'certificate/src/table.rs', lines 168:0-174:1 -/
+    Source: 'certificate/src/table.rs', lines 169:0-175:1 -/
 def table.endpoint_less
   (left : Option Std.Usize) (right : Option Std.Usize) : Result Bool := do
   match left with
@@ -4135,7 +4135,7 @@ def table.endpoint_less
     | some right1 => ok (left1 < right1)
 
 /-- [rwlog_certificate::table::endpoint_equal]:
-    Source: 'certificate/src/table.rs', lines 160:0-166:1 -/
+    Source: 'certificate/src/table.rs', lines 161:0-167:1 -/
 def table.endpoint_equal
   (left : Option Std.Usize) (right : Option Std.Usize) : Result Bool := do
   match left with
@@ -4148,7 +4148,7 @@ def table.endpoint_equal
     | some right1 => ok (left1 = right1)
 
 /-- [rwlog_certificate::table::key_less]:
-    Source: 'certificate/src/table.rs', lines 182:0-190:1 -/
+    Source: 'certificate/src/table.rs', lines 183:0-191:1 -/
 def table.key_less
   (left : table.DemandKey) (right : table.DemandKey) : Result Bool := do
   if left.instruction != right.instruction
@@ -4160,7 +4160,7 @@ def table.key_less
     else table.endpoint_less left.left right.left
 
 /-- [rwlog_certificate::table::key_equal]:
-    Source: 'certificate/src/table.rs', lines 176:0-180:1 -/
+    Source: 'certificate/src/table.rs', lines 177:0-181:1 -/
 def table.key_equal
   (left : table.DemandKey) (right : table.DemandKey) : Result Bool := do
   if left.instruction = right.instruction
@@ -4172,7 +4172,7 @@ def table.key_equal
   else ok false
 
 /-- [rwlog_certificate::table::find_demand]: loop body 0:
-    Source: 'certificate/src/table.rs', lines 297:4-310:1 -/
+    Source: 'certificate/src/table.rs', lines 298:4-311:1 -/
 @[rust_loop_body]
 def table.find_demand_loop.body
   (demands : Slice table.DemandRows) (demand : table.DemandKey)
@@ -4197,7 +4197,7 @@ def table.find_demand_loop.body
   else ok (done none)
 
 /-- [rwlog_certificate::table::find_demand]: loop 0:
-    Source: 'certificate/src/table.rs', lines 297:4-310:1 -/
+    Source: 'certificate/src/table.rs', lines 298:4-311:1 -/
 @[rust_loop]
 def table.find_demand_loop
   (demands : Slice table.DemandRows) (demand : table.DemandKey)
@@ -4210,7 +4210,7 @@ def table.find_demand_loop
     (first, «end»)
 
 /-- [rwlog_certificate::table::find_demand]:
-    Source: 'certificate/src/table.rs', lines 294:0-310:1 -/
+    Source: 'certificate/src/table.rs', lines 295:0-311:1 -/
 def table.find_demand
   (demands : Slice table.DemandRows) (demand : table.DemandKey) :
   Result (Option Std.Usize)
@@ -4219,7 +4219,7 @@ def table.find_demand
   table.find_demand_loop demands demand 0#usize «end»
 
 /-- [rwlog_certificate::table::restricted_rows]:
-    Source: 'certificate/src/table.rs', lines 316:0-324:1 -/
+    Source: 'certificate/src/table.rs', lines 317:0-325:1 -/
 def table.restricted_rows
   (snapshot : table.TableClaim) (demand : table.DemandKey) :
   Result (Option (Slice table.Row))
@@ -4246,7 +4246,7 @@ def table.DemandKey.unbound
   ok { instruction, left := none, right := none }
 
 /-- [rwlog_certificate::table::rows]:
-    Source: 'certificate/src/table.rs', lines 312:0-314:1 -/
+    Source: 'certificate/src/table.rs', lines 313:0-315:1 -/
 def table.rows
   (snapshot : table.TableClaim) (demand : Std.Usize) :
   Result (Option (Slice table.Row))
@@ -4846,7 +4846,7 @@ def family.entry_valid
   else ok false
 
 /-- [rwlog_certificate::table::less]:
-    Source: 'certificate/src/table.rs', lines 269:0-271:1 -/
+    Source: 'certificate/src/table.rs', lines 270:0-272:1 -/
 def table.less
   (left : (Std.Usize × Std.Usize)) (right : (Std.Usize × Std.Usize)) :
   Result Bool
@@ -4860,7 +4860,7 @@ def table.less
        else ok false
 
 /-- [rwlog_certificate::table::lower_bound]: loop body 0:
-    Source: 'certificate/src/table.rs', lines 276:4-283:5 -/
+    Source: 'certificate/src/table.rs', lines 277:4-284:5 -/
 @[rust_loop_body]
 def table.lower_bound_loop.body
   (rows : Slice table.Row) (pair : (Std.Usize × Std.Usize))
@@ -4881,7 +4881,7 @@ def table.lower_bound_loop.body
   else ok (done first)
 
 /-- [rwlog_certificate::table::lower_bound]: loop 0:
-    Source: 'certificate/src/table.rs', lines 276:4-283:5 -/
+    Source: 'certificate/src/table.rs', lines 277:4-284:5 -/
 @[rust_loop]
 def table.lower_bound_loop
   (rows : Slice table.Row) (pair : (Std.Usize × Std.Usize))
@@ -4893,7 +4893,7 @@ def table.lower_bound_loop
     (first, «end»)
 
 /-- [rwlog_certificate::table::lower_bound]:
-    Source: 'certificate/src/table.rs', lines 273:0-285:1 -/
+    Source: 'certificate/src/table.rs', lines 274:0-286:1 -/
 def table.lower_bound
   (rows : Slice table.Row) (pair : (Std.Usize × Std.Usize)) :
   Result Std.Usize
@@ -4902,7 +4902,7 @@ def table.lower_bound
   table.lower_bound_loop rows pair 0#usize «end»
 
 /-- [rwlog_certificate::table::equal]:
-    Source: 'certificate/src/table.rs', lines 192:0-194:1 -/
+    Source: 'certificate/src/table.rs', lines 193:0-195:1 -/
 def table.equal
   (left : (Std.Usize × Std.Usize)) (right : (Std.Usize × Std.Usize)) :
   Result Bool
@@ -4914,7 +4914,7 @@ def table.equal
   else ok false
 
 /-- [rwlog_certificate::table::contains]:
-    Source: 'certificate/src/table.rs', lines 287:0-292:1 -/
+    Source: 'certificate/src/table.rs', lines 288:0-293:1 -/
 def table.contains
   (rows : Slice table.Row) (pair : (Std.Usize × Std.Usize)) :
   Result Bool
@@ -4937,7 +4937,7 @@ def table.DemandKey.sequence_right
   ok { self with instruction, left := (some middle) }
 
 /-- [rwlog_certificate::table::check_join]:
-    Source: 'certificate/src/table.rs', lines 512:0-555:1 -/
+    Source: 'certificate/src/table.rs', lines 513:0-556:1 -/
 def table.check_join
   (snapshot : table.TableClaim) (demand : Std.Usize) (left : Std.Usize)
   (right : Std.Usize) (row : Std.Usize)
@@ -5015,7 +5015,7 @@ def table.check_join
         else ok table.CheckState.Rejected
 
 /-- [rwlog_certificate::table::check_meet]:
-    Source: 'certificate/src/table.rs', lines 489:0-510:1 -/
+    Source: 'certificate/src/table.rs', lines 490:0-511:1 -/
 def table.check_meet
   (snapshot : table.TableClaim) (demand : Std.Usize) (first : Std.Usize)
   (second : Std.Usize) (row : Std.Usize) :
@@ -5054,7 +5054,7 @@ def table.check_meet
       ok (table.CheckState.Meet demand first second i)
 
 /-- [rwlog_certificate::table::check_copy]:
-    Source: 'certificate/src/table.rs', lines 451:0-487:1 -/
+    Source: 'certificate/src/table.rs', lines 452:0-488:1 -/
 def table.check_copy
   (snapshot : table.TableClaim) (demand : Std.Usize) (source : Std.Usize)
   (row : Std.Usize) (next : Option Std.Usize) (converse : Bool) :
@@ -5091,7 +5091,7 @@ def table.check_copy
     else ok table.CheckState.Rejected
 
 /-- [rwlog_certificate::table::is_ground]:
-    Source: 'certificate/src/table.rs', lines 130:0-132:1 -/
+    Source: 'certificate/src/table.rs', lines 131:0-133:1 -/
 def table.is_ground
   (input : machine.Input) (term : Std.Usize) : Result Bool := do
   let s := alloc.vec.Vec.deref input.term_ground
@@ -5104,7 +5104,7 @@ def table.is_ground
               else ok false
 
 /-- [rwlog_certificate::table::valid_bound]:
-    Source: 'certificate/src/table.rs', lines 134:0-139:1 -/
+    Source: 'certificate/src/table.rs', lines 135:0-140:1 -/
 def table.valid_bound
   (input : machine.Input) (bound : Option Std.Usize) : Result Bool := do
   match bound with
@@ -5112,7 +5112,7 @@ def table.valid_bound
   | some term => table.is_ground input term
 
 /-- [rwlog_certificate::table::matches_endpoint]:
-    Source: 'certificate/src/table.rs', lines 123:0-128:1 -/
+    Source: 'certificate/src/table.rs', lines 124:0-129:1 -/
 def table.matches_endpoint
   (bound : Option Std.Usize) (term : Std.Usize) : Result Bool := do
   match bound with
@@ -5133,7 +5133,7 @@ def table.DemandKey.accepts
   else ok false
 
 /-- [rwlog_certificate::table::check_row]:
-    Source: 'certificate/src/table.rs', lines 415:0-449:1 -/
+    Source: 'certificate/src/table.rs', lines 416:0-450:1 -/
 def table.check_row
   (scope : ground.Scope) (snapshot : table.TableClaim) (demand : Std.Usize)
   (index : Std.Usize) :
@@ -5144,7 +5144,7 @@ def table.check_row
     core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
       table.DemandRows) s demand
   match o with
-  | none => ok (table.CheckState.Closure 0#usize)
+  | none => ok table.CheckState.RowsDone
   | some entry =>
     if index = 0#usize
     then
@@ -5300,7 +5300,7 @@ def table.check_row
           else ok table.CheckState.Rejected
 
 /-- [rwlog_certificate::table::begin_copy]:
-    Source: 'certificate/src/table.rs', lines 326:0-342:1 -/
+    Source: 'certificate/src/table.rs', lines 327:0-343:1 -/
 def table.begin_copy
   (snapshot : table.TableClaim) (demand : Std.Usize) (source : table.DemandKey)
   (converse : Bool) :
@@ -5314,7 +5314,7 @@ def table.begin_copy
     ok (table.CheckState.Copy demand source1 0#usize none converse)
 
 /-- [rwlog_certificate::table::restricted_seed]:
-    Source: 'certificate/src/table.rs', lines 142:0-158:1
+    Source: 'certificate/src/table.rs', lines 143:0-159:1
     Visibility: public -/
 def table.restricted_seed
   (scope : ground.Scope) (key : table.DemandKey) : Result ground.Seed := do
@@ -5394,7 +5394,7 @@ def table.DemandKey.at
   ok { self with instruction }
 
 /-- [rwlog_certificate::table::begin_closure]:
-    Source: 'certificate/src/table.rs', lines 344:0-413:1 -/
+    Source: 'certificate/src/table.rs', lines 345:0-414:1 -/
 def table.begin_closure
   (scope : ground.Scope) (snapshot : table.TableClaim) (demand : Std.Usize) :
   Result table.CheckState
@@ -5491,7 +5491,7 @@ def table.begin_closure
           table.begin_copy snapshot demand dk false
 
 /-- [rwlog_certificate::table::earlier]:
-    Source: 'certificate/src/table.rs', lines 196:0-204:1 -/
+    Source: 'certificate/src/table.rs', lines 197:0-205:1 -/
 def table.earlier
   (facts : Slice table.Fact) (index : Std.Usize) (premise : Std.Usize) :
   Result (Option table.Fact)
@@ -5507,7 +5507,7 @@ def table.earlier
     | some _ => ok o
 
 /-- [rwlog_certificate::table::derived]:
-    Source: 'certificate/src/table.rs', lines 206:0-267:1 -/
+    Source: 'certificate/src/table.rs', lines 207:0-268:1 -/
 def table.derived
   (scope : ground.Scope) (facts : Slice table.Fact) (index : Std.Usize)
   (fact : table.Fact) :
@@ -5620,7 +5620,7 @@ def table.derived
   else ok false
 
 /-- [rwlog_certificate::table::check_step]:
-    Source: 'certificate/src/table.rs', lines 558:0-592:1 -/
+    Source: 'certificate/src/table.rs', lines 559:0-594:1 -/
 def table.check_step
   (scope : ground.Scope) (snapshot : table.TableClaim)
   (state : table.CheckState) :
@@ -5644,6 +5644,7 @@ def table.check_step
       else ok table.CheckState.Rejected
   | table.CheckState.Row demand row =>
     table.check_row scope snapshot demand row
+  | table.CheckState.RowsDone => ok (table.CheckState.Closure 0#usize)
   | table.CheckState.Closure demand =>
     table.begin_closure scope snapshot demand
   | table.CheckState.Copy demand source row next converse =>
@@ -5687,6 +5688,8 @@ def family.check_step
         ok (family.CheckState.TableProgress table.CheckState.Initial)
       | table.CheckState.Fact _ => ok (family.CheckState.TableProgress cs)
       | table.CheckState.Row _ _ => ok (family.CheckState.TableProgress cs)
+      | table.CheckState.RowsDone =>
+        ok (family.CheckState.TableProgress table.CheckState.RowsDone)
       | table.CheckState.Closure _ => ok (family.CheckState.TableProgress cs)
       | table.CheckState.Copy _ _ _ _ _ =>
         ok (family.CheckState.TableProgress cs)
@@ -5762,7 +5765,7 @@ def family.check
   family.check_loop scope.input scope.automaton claim state budget
 
 /-- [rwlog_certificate::table::row_at]:
-    Source: 'certificate/src/table.rs', lines 594:0-602:1 -/
+    Source: 'certificate/src/table.rs', lines 596:0-604:1 -/
 def table.row_at
   (snapshot : table.TableClaim) (demand : Std.Usize) (index : Std.Usize) :
   Result (Option (Std.Usize × Std.Usize))
@@ -10248,31 +10251,199 @@ def gate.Query.read_answer
             constraints
           })
 
+/-- [rwlog_certificate::publication::{rwlog_certificate::publication::Ledger}::new]:
+    Source: 'certificate/src/publication.rs', lines 24:4-29:5
+    Visibility: public -/
+def publication.Ledger.new : Result publication.Ledger := do
+  ok { segments := (alloc.vec.Vec.new publication.Segment), length := 0#u128 }
+
+/-- [rwlog_certificate::publication::{rwlog_certificate::publication::Ledger}::len]:
+    Source: 'certificate/src/publication.rs', lines 31:4-33:5
+    Visibility: public -/
+def publication.Ledger.len (self : publication.Ledger) : Result Std.U128 := do
+  ok self.length
+
+/-- [rwlog_certificate::publication::{rwlog_certificate::publication::Ledger}::read]: loop body 0:
+    Source: 'certificate/src/publication.rs', lines 41:8-59:5
+    Visibility: public -/
+@[rust_loop_body]
+def publication.Ledger.read_loop.body
+  (v : alloc.vec.Vec publication.Segment) (index : Std.U128)
+  (first : Std.Usize) («end» : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) (Option publication.Slot))
+  := do
+  if first < «end»
+  then
+    let i ← «end» - first
+    let i1 ← i / 2#usize
+    let middle ← first + i1
+    let segment ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        publication.Segment) v middle
+    if index < segment.first
+    then ok (cont (first, middle))
+    else
+      if index >= segment.end
+      then let first1 ← middle + 1#usize
+           ok (cont (first1, «end»))
+      else
+        match segment.origin with
+        | publication.Slot.Reference row =>
+          let i2 ← index - segment.first
+          let offset ← lift (UScalar.cast .Usize i2)
+          let i3 ← row + offset
+          ok (done (some (publication.Slot.Reference i3)))
+        | publication.Slot.Family _ => ok (done (some segment.origin))
+  else ok (done none)
+
+/-- [rwlog_certificate::publication::{rwlog_certificate::publication::Ledger}::read]: loop 0:
+    Source: 'certificate/src/publication.rs', lines 41:8-59:5
+    Visibility: public -/
+@[rust_loop]
+def publication.Ledger.read_loop
+  (v : alloc.vec.Vec publication.Segment) (index : Std.U128)
+  (first : Std.Usize) («end» : Std.Usize) :
+  Result (Option publication.Slot)
+  := do
+  loop
+    (fun (first1, end1) => publication.Ledger.read_loop.body v index first1
+      end1)
+    (first, «end»)
+
+/-- [rwlog_certificate::publication::{rwlog_certificate::publication::Ledger}::read]:
+    Source: 'certificate/src/publication.rs', lines 35:4-59:5
+    Visibility: public -/
+def publication.Ledger.read
+  (self : publication.Ledger) (index : Std.U128) :
+  Result (Option publication.Slot)
+  := do
+  if index >= self.length
+  then ok none
+  else
+    let «end» := alloc.vec.Vec.len self.segments
+    publication.Ledger.read_loop self.segments index 0#usize «end»
+
+/-- [rwlog_certificate::publication::{rwlog_certificate::publication::Ledger}::append]:
+    Source: 'certificate/src/publication.rs', lines 61:4-72:5 -/
+def publication.Ledger.append
+  (self : publication.Ledger) (origin : publication.Slot) (size : Std.U128) :
+  Result ((Option Unit) × publication.Ledger)
+  := do
+  let o ← lift (U128.checked_add self.length size)
+  match o with
+  | none => ok (none, self)
+  | some «end» =>
+    let v ←
+      alloc.vec.Vec.push self.segments
+        ({ first := self.length, «end», origin } : publication.Segment)
+    ok (some (), { segments := v, length := «end» })
+
+/-- [rwlog_certificate::publication::{rwlog_certificate::publication::Ledger}::record_reference]:
+    Source: 'certificate/src/publication.rs', lines 75:4-83:5
+    Visibility: public -/
+def publication.Ledger.record_reference
+  (self : publication.Ledger) (first : Std.Usize) («end» : Std.Usize) :
+  Result ((Option Unit) × publication.Ledger)
+  := do
+  if «end» < first
+  then ok (none, self)
+  else
+    if «end» = first
+    then ok (some (), self)
+    else
+      let i ← «end» - first
+      let i1 ← lift (UScalar.cast .U128 i)
+      publication.Ledger.append self (publication.Slot.Reference first) i1
+
+/-- [rwlog_certificate::publication::{rwlog_certificate::publication::Ledger}::record_family]:
+    Source: 'certificate/src/publication.rs', lines 86:4-88:5
+    Visibility: public -/
+def publication.Ledger.record_family
+  (self : publication.Ledger) (id : family.FamilyId) :
+  Result ((Option Unit) × publication.Ledger)
+  := do
+  publication.Ledger.append self (publication.Slot.Family id) 1#u128
+
+/-- [rwlog_certificate::query::check_rows]: loop body 0:
+    Source: 'certificate/src/query.rs', lines 41:4-52:1 -/
+@[rust_loop_body]
+def query.check_rows_loop.body
+  (i : machine.Input) (a : ground.Automaton) (snapshot : table.TableClaim)
+  (progress : table.CheckState) (slots : Std.Usize) :
+  Result (ControlFlow (table.CheckState × Std.Usize) table.CheckState)
+  := do
+  if slots > 0#usize
+  then
+    let slots1 ← slots - 1#usize
+    let progress1 ←
+      table.check_step { input := i, automaton := a } snapshot progress
+    let b ←
+      match progress1 with
+      | table.CheckState.Initial => ok false
+      | table.CheckState.Fact _ => ok false
+      | table.CheckState.Row _ _ => ok false
+      | table.CheckState.RowsDone => ok true
+      | table.CheckState.Closure _ => ok false
+      | table.CheckState.Copy _ _ _ _ _ => ok false
+      | table.CheckState.Meet _ _ _ _ => ok false
+      | table.CheckState.Join _ _ _ _ _ => ok false
+      | table.CheckState.Accepted => ok false
+      | table.CheckState.Rejected => ok true
+    if b
+    then ok (done progress1)
+    else ok (cont (progress1, slots1))
+  else ok (done progress)
+
+/-- [rwlog_certificate::query::check_rows]: loop 0:
+    Source: 'certificate/src/query.rs', lines 41:4-52:1 -/
+@[rust_loop]
+def query.check_rows_loop
+  (i : machine.Input) (a : ground.Automaton) (snapshot : table.TableClaim)
+  (progress : table.CheckState) (slots : Std.Usize) :
+  Result table.CheckState
+  := do
+  loop
+    (fun (progress1, slots1) => query.check_rows_loop.body i a snapshot
+      progress1 slots1)
+    (progress, slots)
+
+/-- [rwlog_certificate::query::check_rows]:
+    Source: 'certificate/src/query.rs', lines 35:0-52:1 -/
+@[reducible]
+def query.check_rows
+  (scope : ground.Scope) (snapshot : table.TableClaim)
+  (progress : table.CheckState) (slots : Std.Usize) :
+  Result table.CheckState
+  := do
+  query.check_rows_loop scope.input scope.automaton snapshot progress slots
+
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::new]:
-    Source: 'certificate/src/query.rs', lines 43:4-51:5
+    Source: 'certificate/src/query.rs', lines 72:4-82:5
     Visibility: public -/
 def query.Query.new (source : gate.AdmittedSource) : Result query.Query := do
+  let l ← publication.Ledger.new
   ok
     {
       «protected» := source.protected,
       automaton := source.automaton,
+      «partial» := (alloc.vec.Vec.new family.FamilyClaim),
       family := none,
       exact := none,
-      admission := none
+      admission := none,
+      ledger := l
     }
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::scope]:
-    Source: 'certificate/src/query.rs', lines 53:4-58:5
+    Source: 'certificate/src/query.rs', lines 84:4-89:5
     Visibility: public -/
 def query.Query.scope (self : query.Query) : Result ground.Scope := do
   let i ← gate.Query.input self.protected
   ok { input := i, automaton := self.automaton }
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::stage]:
-    Source: 'certificate/src/query.rs', lines 60:4-69:5 -/
+    Source: 'certificate/src/query.rs', lines 91:4-103:5 -/
 def query.Query.stage
-  (self : query.Query) (work : Std.Usize)
-  (proposal : Option family.FamilyClaim) :
+  (self : query.Query) (work : Std.Usize) (proposal : Option query.Offer) :
   Result query.Query
   := do
   if work > 0#usize
@@ -10285,20 +10456,78 @@ def query.Query.stage
       then
         match proposal with
         | none => ok self
-        | some claim =>
-          ok
-            {
-              self
-                with
-                admission :=
-                  (some { claim, progress := family.CheckState.Table })
-            }
+        | some o =>
+          match o with
+          | query.Offer.Exact claim =>
+            ok
+              {
+                self
+                  with
+                  admission :=
+                    (some
+                      (query.Admission.Exact
+                      claim
+                      family.CheckState.Table))
+              }
+          | query.Offer.Partial snapshot =>
+            ok
+              {
+                self
+                  with
+                  admission :=
+                    (some
+                      (query.Admission.Partial
+                      snapshot
+                      table.CheckState.Initial))
+              }
       else ok self
     else ok self
   else ok self
 
+/-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::publish_partial]:
+    Source: 'certificate/src/query.rs', lines 130:4-162:5 -/
+def query.Query.publish_partial
+  (self : query.Query) (snapshot : table.TableClaim) : Result query.Query := do
+  let input ← gate.Query.input self.protected
+  let o ← table.rows snapshot input.root
+  match o with
+  | none => ok self
+  | some rows =>
+    let b ← core.slice.Slice.is_empty rows
+    if b
+    then ok self
+    else
+      let width := alloc.vec.Vec.len input.instructions
+      let i := alloc.vec.Vec.len self.partial
+      let o1 ← lift (Usize.checked_add i 1#usize)
+      match o1 with
+      | none => ok self
+      | some slot =>
+        let o2 ← lift (Usize.checked_mul slot width)
+        match o2 with
+        | none => ok self
+        | some index =>
+          let entries ←
+            alloc.vec.Vec.push (alloc.vec.Vec.new family.ClaimEntry)
+              ({
+                 instruction := input.root,
+                 node := (family.FamilyNode.Table input.root),
+                 keys := { left := none, right := none },
+                 empty_from := none,
+                 empty := false
+               } : family.ClaimEntry)
+          let (o3, l) ← publication.Ledger.record_family self.ledger index
+          let b1 := core.option.Option.is_some o3
+          if b1
+          then
+            let v ←
+              alloc.vec.Vec.push self.partial
+                ({ entries, table := (some snapshot) } : family.FamilyClaim)
+            ok { self with «partial» := v, ledger := l }
+          else ok { self with ledger := l }
+
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::check_offer]:
-    Source: 'certificate/src/query.rs', lines 71:4-86:5 -/
+    Source: 'certificate/src/query.rs', lines 105:4-128:5 -/
 def query.Query.check_offer
   (self : query.Query) (slots : Std.Usize) : Result query.Query := do
   if slots = 0#usize
@@ -10308,27 +10537,100 @@ def query.Query.check_offer
     match o with
     | none => ok { self with admission := o1 }
     | some admission =>
-      let s ← query.Query.scope { self with admission := o1 }
-      let cs ← family.check s admission.claim admission.progress slots
-      match cs with
-      | family.CheckState.Table =>
-        ok
-          {
-            self
-              with
-              admission :=
-                (some { admission with progress := family.CheckState.Table })
-          }
-      | family.CheckState.TableProgress _ =>
-        ok { self with admission := (some { admission with progress := cs }) }
-      | family.CheckState.Entries _ =>
-        ok { self with admission := (some { admission with progress := cs }) }
-      | family.CheckState.Accepted =>
-        ok { self with family := (some admission.claim), admission := o1 }
-      | family.CheckState.Rejected => ok { self with admission := o1 }
+      match admission with
+      | query.Admission.Exact claim progress =>
+        let s ← query.Query.scope { self with admission := o1 }
+        let cs ← family.check s claim progress slots
+        match cs with
+        | family.CheckState.Table =>
+          ok
+            {
+              self
+                with
+                admission :=
+                  (some (query.Admission.Exact claim family.CheckState.Table))
+            }
+        | family.CheckState.TableProgress _ =>
+          ok { self with admission := (some (query.Admission.Exact claim cs)) }
+        | family.CheckState.Entries _ =>
+          ok { self with admission := (some (query.Admission.Exact claim cs)) }
+        | family.CheckState.Accepted =>
+          ok { self with family := (some claim), admission := o1 }
+        | family.CheckState.Rejected => ok { self with admission := o1 }
+      | query.Admission.Partial snapshot progress =>
+        let s ← query.Query.scope { self with admission := o1 }
+        let cs ← query.check_rows s snapshot progress slots
+        match cs with
+        | table.CheckState.Initial =>
+          ok
+            {
+              self
+                with
+                admission :=
+                  (some
+                    (query.Admission.Partial
+                    snapshot
+                    table.CheckState.Initial))
+            }
+        | table.CheckState.Fact _ =>
+          ok
+            {
+              self
+                with
+                admission := (some (query.Admission.Partial snapshot cs))
+            }
+        | table.CheckState.Row _ _ =>
+          ok
+            {
+              self
+                with
+                admission := (some (query.Admission.Partial snapshot cs))
+            }
+        | table.CheckState.RowsDone =>
+          query.Query.publish_partial { self with admission := o1 } snapshot
+        | table.CheckState.Closure _ =>
+          ok
+            {
+              self
+                with
+                admission := (some (query.Admission.Partial snapshot cs))
+            }
+        | table.CheckState.Copy _ _ _ _ _ =>
+          ok
+            {
+              self
+                with
+                admission := (some (query.Admission.Partial snapshot cs))
+            }
+        | table.CheckState.Meet _ _ _ _ =>
+          ok
+            {
+              self
+                with
+                admission := (some (query.Admission.Partial snapshot cs))
+            }
+        | table.CheckState.Join _ _ _ _ _ =>
+          ok
+            {
+              self
+                with
+                admission := (some (query.Admission.Partial snapshot cs))
+            }
+        | table.CheckState.Accepted =>
+          ok
+            {
+              self
+                with
+                admission :=
+                  (some
+                    (query.Admission.Partial
+                    snapshot
+                    table.CheckState.Accepted))
+            }
+        | table.CheckState.Rejected => ok { self with admission := o1 }
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::service]:
-    Source: 'certificate/src/query.rs', lines 112:4-142:5 -/
+    Source: 'certificate/src/query.rs', lines 205:4-235:5 -/
 def query.Query.service
   (self : query.Query) (work : Std.Usize) (graph_available : Bool) :
   Result (gate.Advance × query.Query)
@@ -10392,70 +10694,95 @@ def query.Query.service
          graph_slots := 0#usize
        }, self)
 
+/-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::record_public]:
+    Source: 'certificate/src/query.rs', lines 193:4-203:5 -/
+def query.Query.record_public
+  (self : query.Query) (active : Bool) (report : gate.Advance) :
+  Result query.Query
+  := do
+  if active
+  then
+    match self.exact with
+    | none =>
+      let (_, l) ←
+        publication.Ledger.record_reference self.ledger report.first report.end
+      ok { self with ledger := l }
+    | some exact =>
+      if exact.index < exact.end
+      then
+        let (_, l) ← publication.Ledger.record_family self.ledger exact.root
+        ok { self with ledger := l }
+      else ok self
+  else ok self
+
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::advance]:
-    Source: 'certificate/src/query.rs', lines 88:4-110:5
+    Source: 'certificate/src/query.rs', lines 164:4-191:5
     Visibility: public -/
 def query.Query.advance
   (self : query.Query) (work : Std.Usize) (graph_available : Bool)
-  (proposal : Option family.FamilyClaim) :
+  (proposal : Option query.Offer) :
   Result (query.Advance × query.Query)
   := do
+  let first ← publication.Ledger.len self.ledger
+  let active := core.option.Option.is_none self.exact
   let self1 ← query.Query.stage self work proposal
   let checking := core.option.Option.is_some self1.admission
   if graph_available
   then
     let (report, self2) ← query.Query.service self1 work true
+    let self3 ← query.Query.record_public self2 active report
     let (s, b) ←
       match report.status with
       | gate.Status.Pending => ok (gate.Status.Pending, true)
       | gate.Status.Complete => ok (gate.Status.Complete, false)
       | gate.Status.Malformed => ok (gate.Status.Malformed, false)
-    if b
-    then
-      if checking
+    let (self4, optimizer_slots) ←
+      if b
       then
-        let self3 ← query.Query.check_offer self2 report.graph_slots
-        ok
-          ({ report := { report with status := s }, optimizer_slots := 0#usize
-           }, self3)
-      else
-        ok
-          ({
-             report := { report with status := s },
-             optimizer_slots := report.graph_slots
-           }, self2)
-    else
-      ok
-        ({ report := { report with status := s }, optimizer_slots := 0#usize },
-        { self2 with admission := none })
+        if checking
+        then
+          do
+          let self5 ← query.Query.check_offer self3 report.graph_slots
+          ok (self5, 0#usize)
+        else ok (self3, report.graph_slots)
+      else ok ({ self3 with admission := none }, 0#usize)
+    let i ← publication.Ledger.len self4.ledger
+    ok
+      ({
+         report := { report with status := s },
+         optimizer_slots,
+         first,
+         «end» := i
+       }, self4)
   else
     let (report, self2) ← query.Query.service self1 work checking
+    let self3 ← query.Query.record_public self2 active report
     let (s, b) ←
       match report.status with
       | gate.Status.Pending => ok (gate.Status.Pending, true)
       | gate.Status.Complete => ok (gate.Status.Complete, false)
       | gate.Status.Malformed => ok (gate.Status.Malformed, false)
-    if b
-    then
-      if checking
+    let (self4, optimizer_slots) ←
+      if b
       then
-        let self3 ← query.Query.check_offer self2 report.graph_slots
-        ok
-          ({ report := { report with status := s }, optimizer_slots := 0#usize
-           }, self3)
-      else
-        ok
-          ({
-             report := { report with status := s },
-             optimizer_slots := report.graph_slots
-           }, self2)
-    else
-      ok
-        ({ report := { report with status := s }, optimizer_slots := 0#usize },
-        { self2 with admission := none })
+        if checking
+        then
+          do
+          let self5 ← query.Query.check_offer self3 report.graph_slots
+          ok (self5, 0#usize)
+        else ok (self3, report.graph_slots)
+      else ok ({ self3 with admission := none }, 0#usize)
+    let i ← publication.Ledger.len self4.ledger
+    ok
+      ({
+         report := { report with status := s },
+         optimizer_slots,
+         first,
+         «end» := i
+       }, self4)
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::status]:
-    Source: 'certificate/src/query.rs', lines 144:4-150:5
+    Source: 'certificate/src/query.rs', lines 237:4-243:5
     Visibility: public -/
 def query.Query.status (self : query.Query) : Result gate.Status := do
   let b := core.option.Option.is_some self.exact
@@ -10464,81 +10791,98 @@ def query.Query.status (self : query.Query) : Result gate.Status := do
   else gate.Query.impl.status self.protected
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::published_len]:
-    Source: 'certificate/src/query.rs', lines 152:4-158:5
+    Source: 'certificate/src/query.rs', lines 245:4-247:5
     Visibility: public -/
-def query.Query.published_len (self : query.Query) : Result Std.Usize := do
-  match self.exact with
-  | none => gate.Query.published_len self.protected
-  | some exact => ok exact.end
+def query.Query.published_len (self : query.Query) : Result Std.U128 := do
+  publication.Ledger.len self.ledger
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::read_answer]:
-    Source: 'certificate/src/query.rs', lines 160:4-170:5
+    Source: 'certificate/src/query.rs', lines 249:4-258:5
     Visibility: public -/
 def query.Query.read_answer
-  (self : query.Query) (index : Std.Usize) :
+  (self : query.Query) (index : Std.U128) :
   Result (Option query.ExactAnswer)
   := do
-  match self.exact with
-  | none =>
-    let o ← gate.Query.read_answer self.protected index
-    match o with
-    | none => ok none
-    | some span => ok (some (query.ExactAnswer.Span span))
-  | some exact =>
-    if index = exact.index
-    then
-      if index < exact.end
-      then ok (some (query.ExactAnswer.Family exact.root))
-      else
-        let o ← gate.Query.read_answer self.protected index
-        match o with
-        | none => ok none
-        | some span => ok (some (query.ExactAnswer.Span span))
-    else
-      let o ← gate.Query.read_answer self.protected index
-      match o with
+  let o ← publication.Ledger.read self.ledger index
+  match o with
+  | none => ok none
+  | some s =>
+    match s with
+    | publication.Slot.Reference row =>
+      let o1 ← gate.Query.read_answer self.protected row
+      match o1 with
       | none => ok none
       | some span => ok (some (query.ExactAnswer.Span span))
+    | publication.Slot.Family id => ok (some (query.ExactAnswer.Family id))
+
+/-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::family_at]:
+    Source: 'certificate/src/query.rs', lines 260:4-276:5 -/
+def query.Query.family_at
+  (self : query.Query) (id : family.FamilyId) :
+  Result (Option (family.FamilyClaim × family.FamilyId))
+  := do
+  let i ← gate.Query.input self.protected
+  let width := alloc.vec.Vec.len i.instructions
+  if width = 0#usize
+  then ok none
+  else
+    let slot ← id / width
+    if slot = 0#usize
+    then
+      let b := core.option.Option.is_some self.exact
+      if b
+      then
+        match self.family with
+        | none => ok none
+        | some claim => ok (some (claim, id))
+      else ok none
+    else
+      let s := alloc.vec.Vec.deref self.partial
+      let i1 ← slot - 1#usize
+      let o ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+          family.FamilyClaim) s i1
+      match o with
+      | none => ok none
+      | some claim => let i2 ← id % width
+                      ok (some (claim, i2))
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::family_node]:
-    Source: 'certificate/src/query.rs', lines 172:4-181:5
+    Source: 'certificate/src/query.rs', lines 278:4-286:5
     Visibility: public -/
 def query.Query.family_node
   (self : query.Query) (id : family.FamilyId) :
   Result (Option family.FamilyNode)
   := do
-  let b := core.option.Option.is_some self.exact
-  if b
-  then
-    match self.family with
+  let o ← query.Query.family_at self id
+  match o with
+  | none => ok none
+  | some p =>
+    let (claim, «local») := p
+    let s := alloc.vec.Vec.deref claim.entries
+    let o1 ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+        family.ClaimEntry) s «local»
+    match o1 with
     | none => ok none
-    | some checked =>
-      let s := alloc.vec.Vec.deref checked.entries
-      let o ←
-        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-          family.ClaimEntry) s id
-      match o with
-      | none => ok none
-      | some entry => ok (some entry.node)
-  else ok none
+    | some entry => ok (some entry.node)
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::ground_pair]:
-    Source: 'certificate/src/query.rs', lines 183:4-190:5
+    Source: 'certificate/src/query.rs', lines 288:4-293:5
     Visibility: public -/
 def query.Query.ground_pair
   (self : query.Query) (id : family.FamilyId) (index : Std.Usize) :
   Result (Option (Std.Usize × Std.Usize))
   := do
-  let b := core.option.Option.is_some self.exact
-  if b
-  then
-    match self.family with
-    | none => ok none
-    | some checked => family.ground_pair checked id index
-  else ok none
+  let o ← query.Query.family_at self id
+  match o with
+  | none => ok none
+  | some p =>
+    let (claim, «local») := p
+    family.ground_pair claim «local» index
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::contains]:
-    Source: 'certificate/src/query.rs', lines 192:4-213:5
+    Source: 'certificate/src/query.rs', lines 295:4-314:5
     Visibility: public -/
 def query.Query.contains
   (self : query.Query) (id : family.FamilyId)
@@ -10546,19 +10890,17 @@ def query.Query.contains
   (fuel : Std.Usize) :
   Result (Option Bool)
   := do
-  let b := core.option.Option.is_some self.exact
-  if b
-  then
-    match self.family with
-    | none => ok none
-    | some checked =>
-      let i ← gate.Query.input self.protected
-      let (i1, i2) := pair
-      family_membership.contains i checked nodes id i1 i2 fuel
-  else ok none
+  let o ← query.Query.family_at self id
+  match o with
+  | none => ok none
+  | some p =>
+    let (claim, «local») := p
+    let i ← gate.Query.input self.protected
+    let (i1, i2) := pair
+    family_membership.contains i claim nodes «local» i1 i2 fuel
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::source_node]:
-    Source: 'certificate/src/query.rs', lines 215:4-217:5
+    Source: 'certificate/src/query.rs', lines 316:4-318:5
     Visibility: public -/
 def query.Query.source_node
   (self : query.Query) (id : Std.Usize) :
@@ -10569,7 +10911,7 @@ def query.Query.source_node
   source_index.node_at s id
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::nodes]:
-    Source: 'certificate/src/query.rs', lines 219:4-221:5
+    Source: 'certificate/src/query.rs', lines 320:4-322:5
     Visibility: public -/
 def query.Query.nodes
   (self : query.Query) : Result (Slice rwlog_term.view.Node) := do

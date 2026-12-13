@@ -1,6 +1,7 @@
 import RwLogVerified.FamilyGate
 import RwLogVerified.RecurrenceMembership
 import RwLogVerified.FamilyTableMembership
+import RwLogVerified.PartialAdmission
 
 /-! Ground membership over the native, shared family circuit. -/
 
@@ -14,6 +15,32 @@ open family_membership
 
 abbrev Spelling := Nat → Sym
 abbrev Readback := Usize → GTerm
+
+private def FamilyReady (scope : ground.Scope) (claim : family.FamilyClaim) : Prop :=
+  FamilyCertificate.CheckedPrefix scope claim .Accepted ∨ PartialAdmission.PartialAt scope claim
+
+private theorem FamilyReady.table {scope : ground.Scope} {claim : family.FamilyClaim}
+    (checked : FamilyReady scope claim) {snapshot : table.TableClaim} (held : claim.table = some snapshot) :
+    TableScan.DerivationsAt scope snapshot := by
+  rcases checked with exactAt | partialAt
+  · exact (FamilyCertificate.checked_table exactAt held).toDerivationsAt
+  · obtain ⟨snapshotAt, actual, derivations, _, _⟩ := partialAt.table
+    cases Option.some.inj (actual.symm.trans held)
+    exact derivations
+
+private theorem FamilyReady.non_table {scope : ground.Scope} {claim : family.FamilyClaim}
+    (checked : FamilyReady scope claim) {position : Nat} {entry : family.ClaimEntry}
+    (found : claim.entries.val[position]? = some entry) (nonTable : ∀ address, entry.node ≠ .Table address) :
+    FamilyCertificate.CheckedPrefix scope claim .Accepted := by
+  rcases checked with exactAt | partialAt
+  · exact exactAt
+  · rw [partialAt.entries] at found
+    cases position with
+    | zero =>
+      have same : PartialAdmission.rootEntry scope.input.root = entry := by simpa using found
+      subst entry
+      exact (nonTable _ rfl).elim
+    | succ i => simp at found
 
 private def portValue (key : Nat → GTerm) (terms : Readback) : Port → GTerm
   | .Key id => key id.val
@@ -314,7 +341,7 @@ private theorem step_exact {nodes : Slice Node} {spell : Spelling} {terms : Read
     {claim : family.FamilyClaim} {demand : Demand} {fuel remaining : Usize} {out : Step}
     {cache after : alloc.vec.Vec Resolution}
     (groundAt : GroundCertificate.ScopeAt tape scope spell key S) (index : FamilyKeys.IndexAt scope.input)
-    (checked : FamilyCertificate.CheckedPrefix scope claim .Accepted)
+    (checked : FamilyReady scope claim)
     (ports : DemandAt scope nodes spell key terms demand)
     (cached : FamilyKeys.CacheAt scope.input nodes spell cache.val)
     (ran : step scope.input claim nodes demand cache fuel = .ok (some out, after, remaining)) :
@@ -346,7 +373,8 @@ private theorem step_exact {nodes : Slice Node} {spell : Spelling} {terms : Read
         | some right =>
           obtain ⟨settledCache, _, moreBudget, actualRight⟩ :=
             FamilyKeys.ground_key_exact index groundAt ports.2 partialCache rhs
-          obtain ⟨firstValid, secondValid⟩ := FamilyCertificate.pair_ground checked found node
+          have exactAt := checked.non_table found (by intro address; simp [node])
+          obtain ⟨firstValid, secondValid⟩ := FamilyCertificate.pair_ground exactAt found node
           obtain ⟨le, eqLeft, tail⟩ := returnedBind rest
           have leftAt := (atoms_equal_exact eqLeft).trans
             (FamilyTableMembership.matches_key groundAt actualLeft firstValid)
@@ -375,7 +403,8 @@ private theorem step_exact {nodes : Slice Node} {spell : Spelling} {terms : Read
         obtain ⟨same, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
         obtain rfl := Option.some.inj same
         obtain ⟨left, truth⟩ := recurrence_exact groundAt ports tested
-        obtain ⟨_, zeroAt⟩ := FamilyCertificate.recurrence_key groundAt checked found node
+        have exactAt := checked.non_table found (by intro address; simp [node])
+        obtain ⟨_, zeroAt⟩ := FamilyCertificate.recurrence_key groundAt exactAt found node
         exact ⟨left, cached, trivial, by
           simpa only [member, pairs, found, node, meaning, zeroAt, FamilyCertificate.recurrenceAt_symbol] using truth⟩
     | Table address =>
@@ -387,7 +416,8 @@ private theorem step_exact {nodes : Slice Node} {spell : Spelling} {terms : Read
         obtain ⟨same, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
         obtain rfl := Option.some.inj same
         obtain ⟨newCache, _, budget, exactTable⟩ :=
-          FamilyTableMembership.table_exact index groundAt checked ports.1 ports.2 cached tested
+          FamilyTableMembership.table_exact index groundAt (fun _ held => checked.table held)
+            ports.1 ports.2 cached tested
         exact ⟨budget, newCache, trivial, by
           cases held : claim.table <;>
             simpa only [member, pairs, found, node, meaning, held, point] using exactTable value rfl⟩
@@ -416,7 +446,8 @@ private theorem step_exact {nodes : Slice Node} {spell : Spelling} {terms : Read
         refine ⟨Nat.le_refl _, cached, ?_, ?_⟩
         · first
           | exact ⟨ports, ports⟩
-          | have middle := FamilyCertificate.join_ground groundAt checked found node
+          | have exactAt := checked.non_table found (by intro address; simp [node])
+            have middle := FamilyCertificate.join_ground groundAt exactAt found node
             exact ⟨⟨ports.1, ⟨middle, rfl⟩⟩, ⟨⟨middle, rfl⟩, ports.2⟩⟩
         · simp only [meaning, member, operand]
           conv_rhs => rw [pairs, found]
@@ -490,7 +521,7 @@ private theorem loop_exact {nodes : Slice Node} {spell : Spelling} {terms : Read
     {stack : rwlog_graph.lowering.Stack Branch} {trail : List Branch} {out : Bool}
     {cache : alloc.vec.Vec Resolution}
     (groundAt : GroundCertificate.ScopeAt tape scope spell key S) (index : FamilyKeys.IndexAt scope.input)
-    (checked : FamilyCertificate.CheckedPrefix scope claim .Accepted)
+    (checked : FamilyReady scope claim)
     (atDemand : DemandAt scope nodes spell key terms demand)
     (frames : StackAt stack trail)
     (ports : ∀ frame ∈ trail, DemandAt scope nodes spell key terms frame.other)
@@ -549,6 +580,19 @@ private theorem loop_exact {nodes : Slice Node} {spell : Spelling} {terms : Read
             exact (ih balance.val decreases childAt saved tailPorts nextCache suffix rfl).trans
               (exactSuffix.symm.trans relates)
 
+private theorem contains_ready {nodes : Slice Node} {spell : Spelling} {terms : Readback}
+    {scope : ground.Scope} {claim : family.FamilyClaim} {fuel root left right : Usize} {out : Bool}
+    {tape : source.SourceTape} {key : Nat → GTerm} {S : Sorts}
+    (groundAt : GroundCertificate.ScopeAt tape scope spell key S) (index : FamilyKeys.IndexAt scope.input)
+    (l : PortAt scope nodes spell key terms (.Term left)) (r : PortAt scope nodes spell key terms (.Term right))
+    (checked : FamilyReady scope claim)
+    (ran : family_membership.contains scope.input claim nodes root left right fuel = .ok (some out)) :
+    out = true ↔ (terms left, terms right) ∈ pairs spell key claim.table claim.entries.val root.val := by
+  have empty : StackAt (⟨alloc.vec.Vec.new (Option Branch), 0#usize⟩ :
+      rwlog_graph.lowering.Stack Branch) [] := ⟨rfl, [], rfl⟩
+  exact loop_exact groundAt index checked (⟨l, r⟩ : DemandAt scope nodes spell key terms
+    ⟨root, .Term left, .Term right⟩) empty (by simp) (FamilyKeys.CacheAt.empty _ _ _) ran
+
 /-- A positive or negative decision through the extracted family traversal
 agrees with the same denotation used by the query contract. -/
 theorem contains_exact {nodes : Slice Node} {spell : Spelling} {terms : Readback}
@@ -558,11 +602,8 @@ theorem contains_exact {nodes : Slice Node} {spell : Spelling} {terms : Readback
     (l : PortAt scope nodes spell key terms (.Term left)) (r : PortAt scope nodes spell key terms (.Term right))
     (checked : FamilyCertificate.CheckedPrefix scope claim .Accepted)
     (ran : family_membership.contains scope.input claim nodes root left right fuel = .ok (some out)) :
-    out = true ↔ (terms left, terms right) ∈ pairs spell key claim.table claim.entries.val root.val := by
-  have empty : StackAt (⟨alloc.vec.Vec.new (Option Branch), 0#usize⟩ :
-      rwlog_graph.lowering.Stack Branch) [] := ⟨rfl, [], rfl⟩
-  exact loop_exact groundAt index checked (⟨l, r⟩ : DemandAt scope nodes spell key terms
-    ⟨root, .Term left, .Term right⟩) empty (by simp) (FamilyKeys.CacheAt.empty _ _ _) ran
+    out = true ↔ (terms left, terms right) ∈ pairs spell key claim.table claim.entries.val root.val :=
+  contains_ready groundAt index l r (.inl checked) ran
 
 /-- A decision exposed by the public Rust answer view uses a circuit
 accepted on the original source even when it was offered after startup. -/
@@ -574,18 +615,81 @@ theorem public_contains_exact {started after : query.Query} {credits : Nat}
     (trace : FamilyGate.Run started credits after)
     (noFamily : started.family = none) (unpublished : started.exact = none)
     (noAdmission : started.admission = none)
+    (emptyPartial : started.partial.val = [])
     (groundAt : GroundCertificate.ScopeAt tape (FamilyGate.scopeOf started) spell key S)
     (index : FamilyKeys.IndexAt (FamilyGate.scopeOf started).input)
     (l : PortAt (FamilyGate.scopeOf started) nodes spell key terms (.Term left))
     (r : PortAt (FamilyGate.scopeOf started) nodes spell key terms (.Term right))
     (settled : after.exact = some exact) (stored : after.family = some claim)
+    (idBound : id.val < after.protected.reference.input.instructions.val.length)
     (ran : after.contains id nodes (left, right) fuel = .ok (some out)) :
     out = true ↔ (terms left, terms right) ∈ pairs spell key claim.table claim.entries.val id.val := by
-  obtain ⟨sameScope, certified, _, _⟩ := trace.protected_service noFamily unpublished noAdmission
+  obtain ⟨sameScope, certified, _, _⟩ :=
+    trace.protected_service noFamily unpublished noAdmission emptyPartial
   apply contains_exact groundAt index l r (certified claim stored)
   rw [← sameScope]
-  simpa [query.Query.contains, core.option.Option.is_some, settled, stored, FamilyGate.scopeOf,
-    gate.Query.input, machine.Reference.impl.input] using ran
+  simp only [query.Query.contains, FamilyGate.exact_family_at settled stored idBound, bind_ok,
+    gate.Query.input, machine.Reference.impl.input] at ran
+  exact ran
+
+/-- A partial family ID addresses its retained slot and the singleton circuit's local root. -/
+theorem partial_family_at {state : query.Query} {id : family.FamilyId} {slot : Nat}
+    {claim : family.FamilyClaim} (stored : state.partial.val[slot]? = some claim)
+    (positive : 0 < state.protected.reference.input.instructions.val.length)
+    (encoded : id.val = (slot + 1) * state.protected.reference.input.instructions.val.length) :
+    state.family_at id = .ok (some (claim, 0#usize)) := by
+  let width := state.protected.reference.input.instructions.len
+  have widthPositive : 0 < width.val := positive
+  have widthNonzero : width.val ≠ 0 := Nat.ne_of_gt widthPositive
+  have widthNotZero : width ≠ 0#usize := by scalar_tac
+  have verified : state.family_at id ⦃ found => found = some (claim, 0#usize) ⦄ := by
+    simp only [query.Query.family_at, gate.Query.input, machine.Reference.impl.input, bind_ok]
+    rw [ite_eq_right widthNotZero]
+    step with Usize.div_spec id (y := width) widthNonzero as ⟨decoded, quotient⟩
+    have slotAt : decoded.val = slot + 1 := by
+      rw [quotient, encoded]
+      exact Nat.mul_div_cancel _ widthPositive
+    have decodedNotZero : decoded ≠ 0#usize := by scalar_tac
+    rw [ite_eq_right decodedNotZero]
+    step with Usize.sub_spec (x := decoded) (y := 1#usize) (by scalar_tac) as ⟨index, shifted⟩
+    have indexAt : index.val = slot := by omega
+    simp only [TableScan.read_vec, bind_ok, indexAt, stored]
+    step with Usize.rem_spec id (y := width) widthNonzero as ⟨localId, remainder⟩
+    have localAt : localId.val = 0 := by rw [remainder, encoded]; exact Nat.mul_mod_left _ _
+    have zero : localId = 0#usize := UScalar.eq_of_val_eq localAt
+    exact congrArg (fun id : Usize => some (claim, id)) zero
+  cases returned : state.family_at id using Result.cases with
+  | ret found =>
+    rw [returned, WP.spec_ok] at verified
+    exact congrArg Result.ok verified
+  | vis effect resume => simp [returned] at verified
+  | div => simp [returned] at verified
+
+/-- Public membership for a partial family decides membership in its checked lower table. -/
+theorem public_contains_partial {state : query.Query} {nodes : Slice Node} {spell : Spelling}
+    {terms : Readback} {tape : source.SourceTape} {key : Nat → GTerm} {S : Sorts}
+    {id left right fuel : Usize} {out : Bool} {slot : Nat} {claim : family.FamilyClaim}
+    (groundAt : GroundCertificate.ScopeAt tape (FamilyGate.scopeOf state) spell key S)
+    (index : FamilyKeys.IndexAt (FamilyGate.scopeOf state).input)
+    (l : PortAt (FamilyGate.scopeOf state) nodes spell key terms (.Term left))
+    (r : PortAt (FamilyGate.scopeOf state) nodes spell key terms (.Term right))
+    (checked : PartialAdmission.PartialAt (FamilyGate.scopeOf state) claim)
+    (stored : state.partial.val[slot]? = some claim)
+    (positive : 0 < state.protected.reference.input.instructions.val.length)
+    (encoded : id.val = (slot + 1) * state.protected.reference.input.instructions.val.length)
+    (ran : state.contains id nodes (left, right) fuel = .ok (some out)) :
+    ∃ snapshot, claim.table = some snapshot ∧
+      (out = true ↔ (terms left, terms right) ∈
+        TableCertificate.unbound_pairs key snapshot (FamilyGate.scopeOf state).input.root) := by
+  obtain ⟨snapshot, held, _, _, _⟩ := checked.table
+  refine ⟨snapshot, held, ?_⟩
+  have actual : family_membership.contains (FamilyGate.scopeOf state).input claim nodes
+      0#usize left right fuel = .ok (some out) := by
+    simp only [query.Query.contains, partial_family_at stored positive encoded, bind_ok,
+      gate.Query.input, machine.Reference.impl.input] at ran
+    exact ran
+  have truth := contains_ready groundAt index l r (.inr checked) actual
+  simpa [pairs, checked.entries, PartialAdmission.rootEntry, held] using truth
 
 /-- Ground handles read through the public view retain their checked DAG children. -/
 theorem public_source_node {state : query.Query} {spell : Spelling} {id : Usize} {term : GTerm}

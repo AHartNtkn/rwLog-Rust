@@ -653,23 +653,32 @@ private def EntriesChecked (scope : ground.Scope) (claim : family.FamilyClaim) (
   ∀ {index : Usize} {entry}, index.val < limit → claim.entries.val[index.val]? = some entry →
     family.entry_valid scope claim index entry = .ok true
 
+private abbrev Fits (scope : ground.Scope) (claim : family.FamilyClaim) : Prop :=
+  claim.entries.val.length ≤ scope.input.instructions.val.length
+
 private def LastRoot (scope : ground.Scope) (claim : family.FamilyClaim) : Prop :=
   ∃ (index : Usize) (entry : family.ClaimEntry), index.val + 1 = claim.entries.val.length ∧
-    claim.entries.val[index.val]? = some entry ∧ entry.instruction = scope.input.root
+    claim.entries.val[index.val]? = some entry ∧ entry.instruction = scope.input.root ∧ Fits scope claim
 
 /-- Checks that have already succeeded for a fixed source and immutable claim. -/
 def CheckedPrefix (scope : ground.Scope) (claim : family.FamilyClaim) : family.CheckState → Prop
   | .Table | .Rejected => True
-  | .TableProgress state => 0 < claim.entries.val.length ∧
+  | .TableProgress state => 0 < claim.entries.val.length ∧ Fits scope claim ∧
       ∃ snapshot, claim.table = some snapshot ∧ TableCheck.At scope snapshot state
   | .Entries index => index.val < claim.entries.val.length ∧ TableChecked scope claim ∧
-      EntriesChecked scope claim index.val
+      EntriesChecked scope claim index.val ∧ Fits scope claim
   | .Accepted => TableChecked scope claim ∧ EntriesChecked scope claim claim.entries.val.length ∧
       LastRoot scope claim
 
 theorem checked_table {scope : ground.Scope} {claim : family.FamilyClaim} {snapshot : table.TableClaim}
     (accepted : CheckedPrefix scope claim .Accepted) (held : claim.table = some snapshot) :
     TableScan.Accepted scope snapshot := accepted.1 held
+
+theorem checked_size {scope : ground.Scope} {claim : family.FamilyClaim}
+    (accepted : CheckedPrefix scope claim .Accepted) :
+    claim.entries.val.length ≤ scope.input.instructions.val.length := by
+  obtain ⟨_, _, _, _, _, bounded⟩ := accepted.2.2
+  exact bounded
 
 private theorem checked_source_entry {scope : ground.Scope} {claim : family.FamilyClaim}
     {id : Usize} {entry : family.ClaimEntry} (accepted : CheckedPrefix scope claim .Accepted)
@@ -788,11 +797,12 @@ private theorem check_step_preserves {scope : ground.Scope} {claim : family.Fami
       CheckedPrefix scope claim after := by
     obtain rfl := (Result.ok_injective done).symm
     trivial
-  have first (notEmpty : 0 < claim.entries.val.length) (checked : TableChecked scope claim)
+  have first (notEmpty : 0 < claim.entries.val.length) (bounded : Fits scope claim)
+      (checked : TableChecked scope claim)
       (done : (.ok (.Entries 0#usize) : Result family.CheckState) = .ok after) :
       CheckedPrefix scope claim after := by
     obtain rfl := (Result.ok_injective done).symm
-    exact ⟨notEmpty, checked, fun before => (Nat.not_lt_zero _ before).elim⟩
+    exact ⟨notEmpty, checked, (fun before => (Nat.not_lt_zero _ before).elim), bounded⟩
   cases state with
   | Table =>
     by_cases empty : claim.entries.val.length = 0
@@ -802,32 +812,33 @@ private theorem check_step_preserves {scope : ground.Scope} {claim : family.Fami
         Bool.false_eq_true, ite_false] at ran
       split at ran
       · exact rejected ran
-      · cases held : claim.table with
+      · have bounded : Fits scope claim := by unfold Fits; scalar_tac
+        cases held : claim.table with
         | none =>
-          exact first (Nat.pos_of_ne_zero empty) (by simp [TableChecked, held])
+          exact first (Nat.pos_of_ne_zero empty) bounded (by simp [TableChecked, held])
             (by simpa [core.option.Option.is_some, held] using ran)
         | some snapshot =>
           have done : family.CheckState.TableProgress .Initial = after := Result.ok_injective
             (by simpa [core.option.Option.is_some, held] using ran)
           subst after
-          exact ⟨Nat.pos_of_ne_zero empty, snapshot, held, TableCheck.initial scope snapshot⟩
+          exact ⟨Nat.pos_of_ne_zero empty, bounded, snapshot, held, TableCheck.initial scope snapshot⟩
   | TableProgress state =>
-    obtain ⟨notEmpty, snapshot, held, verified⟩ := prior
+    obtain ⟨notEmpty, bounded, snapshot, held, verified⟩ := prior
     simp only [family.check_step, held] at ran
     obtain ⟨next, step, rest⟩ := returnedBind ran
     have nextAt := TableCheck.step_preserves verified step
     cases next with
     | Accepted =>
-      apply first notEmpty ?_ rest
+      apply first notEmpty bounded ?_ rest
       intro selected seen
       obtain rfl := Option.some.inj (held.symm.trans seen)
       exact TableCheck.accepted nextAt
     | Rejected => exact rejected rest
     | _ =>
       obtain rfl := (Result.ok_injective rest).symm
-      exact ⟨notEmpty, snapshot, held, nextAt⟩
+      exact ⟨notEmpty, bounded, snapshot, held, nextAt⟩
   | Entries index =>
-    obtain ⟨inside, tableAt, entriesAt⟩ := prior
+    obtain ⟨inside, tableAt, entriesAt, bounded⟩ := prior
     simp only [family.check_step, read_vec, bind_ok] at ran
     cases read : claim.entries.val[index.val]? with
     | none => exact rejected (by simpa only [read] using ran)
@@ -849,13 +860,13 @@ private theorem check_step_preserves {scope : ground.Scope} {claim : family.Fami
           · have reached : family.CheckState.Accepted = after := Result.ok_injective
                 (by simpa [last, root] using returned)
             subst after
-            exact ⟨tableAt, all ▸ extended, index, entry, all, read, root⟩
+            exact ⟨tableAt, all ▸ extended, index, entry, all, read, root, bounded⟩
           · exact rejected (by simpa [last, root] using returned)
         · have mismatch : next.val ≠ claim.entries.val.length := fun same => last (UScalar.eq_of_val_eq same)
           have reached : family.CheckState.Entries next = after := Result.ok_injective
               (by simpa [last] using returned)
           subst after
-          exact ⟨by omega, tableAt, one.symm ▸ extended⟩
+          exact ⟨by omega, tableAt, one.symm ▸ extended, bounded⟩
   | Accepted => exact (Result.ok_injective ran) ▸ prior
   | Rejected => exact (Result.ok_injective ran) ▸ prior
 
@@ -967,7 +978,7 @@ theorem check_exact {scope : ground.Scope} {tape : source.SourceTape}
       pairs spell decode claim.table claim.entries.val final = (sourceProgram raw).pairs (sourceRel query) ∧
       ∀ id : Usize, ∃ size, family.publication_size claim id = .ok size ∧
         (size = 1#usize ∨ (size = 0#usize ∧ pairs spell decode claim.table claim.entries.val id.val = ∅)) := by
-  obtain ⟨tableAt, tested, cursor, entry, last, read, instruction⟩ := accepted
+  obtain ⟨tableAt, tested, cursor, entry, last, read, instruction, _⟩ := accepted
   obtain ⟨agreed, _, cached⟩ := accepted_entries sourceAt groundAt bodies tableAt tested
     claim.entries.val.length le_rfl
   have typed : ExprAt tape entry.instruction query := by

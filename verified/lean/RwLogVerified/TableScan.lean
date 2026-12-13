@@ -215,7 +215,7 @@ def Coverage (scope : ground.Scope) (snapshot : table.TableClaim)
       ∀ x, Has a.val x → ∃ b, selected snapshot ⟨right, some x.2, demand.right⟩ = some b ∧
         ∀ y, Has b.val y → Has output.val (x.1, y.2)
 
-structure Accepted (scope : ground.Scope) (snapshot : table.TableClaim) : Prop where
+structure DerivationsAt (scope : ground.Scope) (snapshot : table.TableClaim) : Prop where
   facts : ∀ i fact, snapshot.facts.val[i.val]? = some fact →
     table.derived scope snapshot.facts.deref i fact = .ok true
   ordered : TableLookup.Sorted snapshot.demands.val
@@ -223,6 +223,9 @@ structure Accepted (scope : ground.Scope) (snapshot : table.TableClaim) : Prop w
     Sorted body.val ∧ ∀ row ∈ body.val, RowProof snapshot.facts.val demand row
   matching : ∀ demand body, selected snapshot demand = some body →
     ∀ row ∈ body.val, table.DemandKey.accepts demand row.pair = .ok true
+
+structure Accepted (scope : ground.Scope) (snapshot : table.TableClaim) : Prop
+    extends DerivationsAt scope snapshot where
   closure : ∀ demand body instruction, selected snapshot demand = some body →
     scope.input.instructions.val[demand.instruction.val]? = some instruction → Coverage scope snapshot demand body instruction
 

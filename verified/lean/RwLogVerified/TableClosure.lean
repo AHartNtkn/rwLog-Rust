@@ -546,7 +546,7 @@ theorem step_preserves {scope : ground.Scope} {snapshot : table.TableClaim}
     (rowsAt : RowsAt snapshot) {before after : table.CheckState} (prior : At scope snapshot before)
     (executed : table.check_step scope snapshot before = .ok after) : At scope snapshot after := by
   cases before with
-  | Initial | Fact _ | Row _ _ => exact prior.elim
+  | Initial | Fact _ | Row _ _ | RowsDone => exact prior.elim
   | Closure position => exact begin_closure rowsAt (position := position) prior executed
   | Copy demand source row next converse =>
     exact check_copy rowsAt (demand := demand) (source := source) (row := row) (next := next)

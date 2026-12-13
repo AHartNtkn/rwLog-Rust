@@ -1,4 +1,4 @@
-import RwLogVerified.FamilyCertificate
+import RwLogVerified.TableCertificate
 import RwLogVerified.FamilyKeys
 
 /-! Ground membership in checked native tables at source-term keys. -/
@@ -41,7 +41,7 @@ private theorem selected_exact {tape : source.SourceTape} {scope : ground.Scope}
     {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts} {snapshot : table.TableClaim}
     {address : Usize} {rows : Slice table.Row} {lterm rterm : GTerm} {left right : Option Usize}
     (scopeAt : GroundCertificate.ScopeAt tape scope spell key S)
-    (verified : TableScan.Accepted scope snapshot)
+    (verified : TableScan.DerivationsAt scope snapshot)
     (selected : TableScan.selected snapshot (TableScan.unbound address) = some rows)
     (lkey : KeyResultAt scope.input spell key lterm (some left))
     (rkey : KeyResultAt scope.input spell key rterm (some right)) :
@@ -68,7 +68,7 @@ private theorem absent_not_member {tape : source.SourceTape} {scope : ground.Sco
     {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts} {claim : family.FamilyClaim}
     {address : Usize} {lterm rterm : GTerm} {left right : Option Usize}
     (scopeAt : GroundCertificate.ScopeAt tape scope spell key S)
-    (checked : FamilyCertificate.CheckedPrefix scope claim .Accepted)
+    (checked : ∀ snapshot, claim.table = some snapshot → TableScan.DerivationsAt scope snapshot)
     (lkey : KeyResultAt scope.input spell key lterm (some left))
     (rkey : KeyResultAt scope.input spell key rterm (some right))
     (absent : left = none ∨ right = none) :
@@ -83,7 +83,7 @@ private theorem absent_not_member {tape : source.SourceTape} {scope : ground.Sco
     cases found : TableScan.selected snapshot (TableScan.unbound address) with
     | none => simp [TableCertificate.unbound_pairs, TableCertificate.pairs, found]
     | some rows =>
-      have verified := FamilyCertificate.checked_table checked held
+      have verified := checked snapshot held
       rw [selected_exact scopeAt verified found lkey rkey]
       rintro ⟨a, b, gotLeft, gotRight, _⟩
       rcases absent with absentLeft | absentRight
@@ -99,7 +99,7 @@ theorem table_exact {tape : source.SourceTape} {scope : ground.Scope}
     {nodes : Slice Node} {demand : Demand} {address fuel remaining : Usize}
     {cache updated : Vec Resolution} {out : Option Bool} {lterm rterm : GTerm}
     (index : IndexAt scope.input) (scopeAt : GroundCertificate.ScopeAt tape scope spell key S)
-    (checked : FamilyCertificate.CheckedPrefix scope claim .Accepted)
+    (checked : ∀ snapshot, claim.table = some snapshot → TableScan.DerivationsAt scope snapshot)
     (leftAt : PortAt scope.input nodes spell key demand.left lterm)
     (rightAt : PortAt scope.input nodes spell key demand.right rterm)
     (cached : CacheAt scope.input nodes spell cache.val)
@@ -158,7 +158,7 @@ theorem table_exact {tape : source.SourceTape} {scope : ground.Scope}
               apply finish returned rightCache retains room
               intro bit output
               obtain rfl := Option.some.inj output
-              have accepted := FamilyCertificate.checked_table checked held
+              have accepted := checked snapshot held
               rw [TableScan.contains_at (accepted.rows _ _ selected).1 found]
               simpa [observedPairs, held] using (selected_exact scopeAt accepted selected leftKey rightKey).symm
 
