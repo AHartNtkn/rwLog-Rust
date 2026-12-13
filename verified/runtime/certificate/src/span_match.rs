@@ -666,6 +666,125 @@ fn observe_guards(
     }
 }
 
+fn hidden_requirement(
+    automaton: &Automaton,
+    pattern: PatternArena<'_>,
+    guard: usize,
+) -> Option<(usize, usize)> {
+    let Some((argument, column)) = sort_requirement(automaton, pattern, guard) else {
+        return None;
+    };
+    match pattern_node(pattern, argument) {
+        Some(Node::Var(slot)) => Some((slot, column)),
+        _ => None,
+    }
+}
+
+fn supports_hidden_state(
+    automaton: &Automaton,
+    pattern: PatternArena<'_>,
+    guards: &[usize],
+    window: Window,
+    slot: usize,
+    state: usize,
+    fuel: &mut usize,
+) -> Option<bool> {
+    let mut index = window.first;
+    while index < window.end {
+        if !spend(fuel) {
+            return None;
+        }
+        if let Some((variable, column)) = hidden_requirement(automaton, pattern, guards[index]) {
+            if variable == slot {
+                match ground::column_member(automaton, column, state) {
+                    Some(true) => (),
+                    other => return other,
+                }
+            }
+        }
+        index += 1;
+    }
+    Some(true)
+}
+
+fn hidden_state(
+    automaton: &Automaton,
+    pattern: PatternArena<'_>,
+    guards: &[usize],
+    window: Window,
+    slot: usize,
+    fuel: &mut usize,
+) -> Option<usize> {
+    let mut state = 0;
+    while state < automaton.width {
+        if !spend(fuel) {
+            return None;
+        }
+        match supports_hidden_state(automaton, pattern, guards, window, slot, state, fuel) {
+            Some(true) => return Some(state),
+            Some(false) => state += 1,
+            None => return None,
+        }
+    }
+    None
+}
+
+fn existential_guards(
+    scope: Scope<'_>,
+    nodes: &[Node],
+    pattern: PatternArena<'_>,
+    guards: &[usize],
+    window: Window,
+    bindings: &mut Vec<Binding>,
+    fuel: &mut usize,
+) -> Option<()> {
+    if window.first > window.end || window.end > guards.len() {
+        return None;
+    }
+    let mut index = window.first;
+    while index < window.end {
+        if !spend(fuel) {
+            return None;
+        }
+        let guard = guards[index];
+        match bound_guard(scope.input, scope.automaton, nodes, pattern, guard, bindings, fuel) {
+            Some(true) => (),
+            Some(false) => return None,
+            None => {
+                let Some((slot, _)) = hidden_requirement(scope.automaton, pattern, guard) else {
+                    return None;
+                };
+                let Some(None) = lookup_binding(bindings, slot, None, fuel) else {
+                    return None;
+                };
+                if hidden_state(scope.automaton, pattern, guards, window, slot, fuel).is_none() {
+                    return None;
+                }
+            }
+        }
+        index += 1;
+    }
+    Some(())
+}
+
+fn membership_guards(
+    scope: Scope<'_>,
+    nodes: &[Node],
+    pattern: PatternArena<'_>,
+    guards: &[usize],
+    window: Window,
+    bindings: &mut Vec<Binding>,
+    fuel: &mut usize,
+) -> Option<bool> {
+    match observe_guards(scope, nodes, pattern, guards, window, bindings, fuel) {
+        Some(answer) => Some(answer),
+        None => match existential_guards(scope, nodes, pattern, guards, window, bindings, fuel) {
+            Some(()) => Some(true),
+            None => None,
+        },
+    }
+}
+
 fn source_guards(
     scope: Scope<'_>,
     nodes: &[Node],
@@ -675,7 +794,7 @@ fn source_guards(
 ) -> Option<bool> {
     match ground::guards_hold(scope, window) {
         Some(result) => Some(result),
-        None => observe_guards(
+        None => membership_guards(
             scope,
             nodes,
             PatternArena::Source(&scope.input.terms),
@@ -742,7 +861,7 @@ pub(crate) fn contains_generated(
         &mut bindings,
         fuel,
     ) {
-        Some(true) => observe_guards(
+        Some(true) => membership_guards(
             scope,
             nodes,
             pattern,

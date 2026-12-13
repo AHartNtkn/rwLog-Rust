@@ -10910,12 +10910,33 @@ def family_membership.ground_table
               let b ← table.contains rows (left1, right1)
               ok (some b, cache2, fuel2)
 
-/-- [rwlog_certificate::span_match::rejected_state]: loop body 0:
-    Source: 'certificate/src/span_match.rs', lines 562:4-576:5 -/
-@[rust_loop_body]
-def span_match.rejected_state_loop.body
+/-- [rwlog_certificate::span_match::hidden_requirement]:
+    Source: 'certificate/src/span_match.rs', lines 669:0-681:1 -/
+def span_match.hidden_requirement
   (automaton : ground.Automaton) (pattern : span_match.PatternArena)
-  (guards : Slice Std.Usize) (i : Std.Usize) (argument : Std.Usize)
+  (guard : Std.Usize) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  let o ← span_match.sort_requirement automaton pattern guard
+  match o with
+  | none => ok none
+  | some p =>
+    let (argument, column) := p
+    let o1 ← span_match.pattern_node pattern argument
+    match o1 with
+    | none => ok none
+    | some n =>
+      match n with
+      | rwlog_term.view.Node.Var slot => ok (some (slot, column))
+      | rwlog_term.view.Node.Sym _ => ok none
+      | rwlog_term.view.Node.App _ _ => ok none
+
+/-- [rwlog_certificate::span_match::supports_hidden_state]: loop body 0:
+    Source: 'certificate/src/span_match.rs', lines 693:4-708:1 -/
+@[rust_loop_body]
+def span_match.supports_hidden_state_loop.body
+  (automaton : ground.Automaton) (pattern : span_match.PatternArena)
+  (guards : Slice Std.Usize) (i : Std.Usize) (slot : Std.Usize)
   (state : Std.Usize) (fuel : Std.Usize) (index : Std.Usize) :
   Result (ControlFlow (Std.Usize × Std.Usize) ((Option Bool) × Std.Usize))
   := do
@@ -10925,179 +10946,106 @@ def span_match.rejected_state_loop.body
     if b
     then
       let i1 ← Slice.index_usize guards index
-      let o ← span_match.sort_requirement automaton pattern i1
+      let o ← span_match.hidden_requirement automaton pattern i1
       match o with
       | none => let index1 ← index + 1#usize
                 ok (cont (fuel1, index1))
       | some p =>
-        let (guarded, column) := p
-        if guarded = argument
+        let («variable», column) := p
+        if «variable» = slot
         then
           let o1 ← ground.column_member automaton column state
-          let (fuel2, b1) ←
-            match o1 with
-            | none => ok (fuel1, false)
-            | some b2 =>
-              do
-              let b3 ← if b2
-                         then ok false
-                         else ok true
-              ok (fuel1, b3)
-          if b1
-          then ok (done (some true, fuel2))
-          else let index1 ← index + 1#usize
-               ok (cont (fuel2, index1))
+          match o1 with
+          | none => ok (done (none, fuel1))
+          | some b1 =>
+            if b1
+            then let index1 ← index + 1#usize
+                 ok (cont (fuel1, index1))
+            else ok (done (o1, fuel1))
         else let index1 ← index + 1#usize
              ok (cont (fuel1, index1))
     else ok (done (none, fuel1))
-  else ok (done (some false, fuel))
+  else ok (done (some true, fuel))
 
-/-- [rwlog_certificate::span_match::rejected_state]: loop 0:
-    Source: 'certificate/src/span_match.rs', lines 562:4-576:5 -/
+/-- [rwlog_certificate::span_match::supports_hidden_state]: loop 0:
+    Source: 'certificate/src/span_match.rs', lines 693:4-708:1 -/
 @[rust_loop]
-def span_match.rejected_state_loop
+def span_match.supports_hidden_state_loop
   (automaton : ground.Automaton) (pattern : span_match.PatternArena)
-  (guards : Slice Std.Usize) (i : Std.Usize) (argument : Std.Usize)
+  (guards : Slice Std.Usize) (i : Std.Usize) (slot : Std.Usize)
   (state : Std.Usize) (fuel : Std.Usize) (index : Std.Usize) :
   Result ((Option Bool) × Std.Usize)
   := do
   loop
-    (fun (fuel1, index1) => span_match.rejected_state_loop.body automaton
-      pattern guards i argument state fuel1 index1)
+    (fun (fuel1, index1) => span_match.supports_hidden_state_loop.body
+      automaton pattern guards i slot state fuel1 index1)
     (fuel, index)
 
-/-- [rwlog_certificate::span_match::rejected_state]:
-    Source: 'certificate/src/span_match.rs', lines 551:0-578:1 -/
+/-- [rwlog_certificate::span_match::supports_hidden_state]:
+    Source: 'certificate/src/span_match.rs', lines 683:0-708:1 -/
 @[reducible]
-def span_match.rejected_state
+def span_match.supports_hidden_state
   (automaton : ground.Automaton) (pattern : span_match.PatternArena)
-  (guards : Slice Std.Usize) (window : source.Window) (argument : Std.Usize)
+  (guards : Slice Std.Usize) (window : source.Window) (slot : Std.Usize)
   (state : Std.Usize) (fuel : Std.Usize) :
   Result ((Option Bool) × Std.Usize)
   := do
-  span_match.rejected_state_loop automaton pattern guards window.end argument
-    state fuel window.first
+  span_match.supports_hidden_state_loop automaton pattern guards window.end
+    slot state fuel window.first
 
-/-- [rwlog_certificate::span_match::rejected_argument]: loop body 0:
-    Source: 'certificate/src/span_match.rs', lines 594:4-606:5 -/
+/-- [rwlog_certificate::span_match::hidden_state]: loop body 0:
+    Source: 'certificate/src/span_match.rs', lines 719:4-730:1 -/
 @[rust_loop_body]
-def span_match.rejected_argument_loop.body
+def span_match.hidden_state_loop.body
   (automaton : ground.Automaton) (pattern : span_match.PatternArena)
-  (guards : Slice Std.Usize) (window : source.Window) (argument : Std.Usize)
-  (limit : Std.Usize) (fuel : Std.Usize) (state : Std.Usize) :
-  Result (ControlFlow (Std.Usize × Std.Usize) ((Option Bool) × Std.Usize))
+  (guards : Slice Std.Usize) (window : source.Window) (slot : Std.Usize)
+  (fuel : Std.Usize) (state : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) ((Option Std.Usize) ×
+    Std.Usize))
   := do
-  if state < limit
+  if state < automaton.width
   then
     let (b, fuel1) ← span_match.spend fuel
     if b
     then
       let (o, fuel2) ←
-        span_match.rejected_state automaton pattern guards window argument
+        span_match.supports_hidden_state automaton pattern guards window slot
           state fuel1
       match o with
       | none => ok (done (none, fuel2))
       | some b1 =>
         if b1
-        then let state1 ← state + 1#usize
+        then ok (done (some state, fuel2))
+        else let state1 ← state + 1#usize
              ok (cont (fuel2, state1))
-        else ok (done (o, fuel2))
-    else ok (done (none, fuel1))
-  else ok (done (some true, fuel))
-
-/-- [rwlog_certificate::span_match::rejected_argument]: loop 0:
-    Source: 'certificate/src/span_match.rs', lines 594:4-606:5 -/
-@[rust_loop]
-def span_match.rejected_argument_loop
-  (automaton : ground.Automaton) (pattern : span_match.PatternArena)
-  (guards : Slice Std.Usize) (window : source.Window) (argument : Std.Usize)
-  (fuel : Std.Usize) (limit : Std.Usize) (state : Std.Usize) :
-  Result ((Option Bool) × Std.Usize)
-  := do
-  loop
-    (fun (fuel1, state1) => span_match.rejected_argument_loop.body automaton
-      pattern guards window argument limit fuel1 state1)
-    (fuel, state)
-
-/-- [rwlog_certificate::span_match::rejected_argument]:
-    Source: 'certificate/src/span_match.rs', lines 580:0-608:1 -/
-def span_match.rejected_argument
-  (automaton : ground.Automaton) (pattern : span_match.PatternArena)
-  (guards : Slice Std.Usize) (window : source.Window) (argument : Std.Usize)
-  (column : Std.Usize) (fuel : Std.Usize) :
-  Result ((Option Bool) × Std.Usize)
-  := do
-  let o ← ground.column_size automaton column
-  match o with
-  | none => ok (none, fuel)
-  | some limit =>
-    span_match.rejected_argument_loop automaton pattern guards window argument
-      fuel limit 0#usize
-
-/-- [rwlog_certificate::span_match::contradictory_sorts]: loop body 0:
-    Source: 'certificate/src/span_match.rs', lines 623:4-638:5 -/
-@[rust_loop_body]
-def span_match.contradictory_sorts_loop.body
-  (automaton : ground.Automaton) (pattern : span_match.PatternArena)
-  (guards : Slice Std.Usize) (index : Std.Usize) (i : Std.Usize)
-  (fuel : Std.Usize) (index1 : Std.Usize) :
-  Result (ControlFlow (Std.Usize × Std.Usize) ((Option Unit) × Std.Usize))
-  := do
-  if index1 < i
-  then
-    let (b, fuel1) ← span_match.spend fuel
-    if b
-    then
-      let i1 ← Slice.index_usize guards index1
-      let o ← span_match.sort_requirement automaton pattern i1
-      match o with
-      | none => let index2 ← index1 + 1#usize
-                ok (cont (fuel1, index2))
-      | some p =>
-        let (argument, column) := p
-        let (o1, fuel2) ←
-          span_match.rejected_argument automaton pattern guards
-            { first := index, «end» := i } argument column fuel1
-        match o1 with
-        | none => ok (done (none, fuel2))
-        | some b1 =>
-          if b1
-          then ok (done (some (), fuel2))
-          else let index2 ← index1 + 1#usize
-               ok (cont (fuel2, index2))
     else ok (done (none, fuel1))
   else ok (done (none, fuel))
 
-/-- [rwlog_certificate::span_match::contradictory_sorts]: loop 0:
-    Source: 'certificate/src/span_match.rs', lines 623:4-638:5 -/
+/-- [rwlog_certificate::span_match::hidden_state]: loop 0:
+    Source: 'certificate/src/span_match.rs', lines 719:4-730:1 -/
 @[rust_loop]
-def span_match.contradictory_sorts_loop
+def span_match.hidden_state_loop
   (automaton : ground.Automaton) (pattern : span_match.PatternArena)
-  (guards : Slice Std.Usize) (index : Std.Usize) (i : Std.Usize)
-  (fuel : Std.Usize) (index1 : Std.Usize) :
-  Result ((Option Unit) × Std.Usize)
+  (guards : Slice Std.Usize) (window : source.Window) (slot : Std.Usize)
+  (fuel : Std.Usize) (state : Std.Usize) :
+  Result ((Option Std.Usize) × Std.Usize)
   := do
   loop
-    (fun (fuel1, index2) => span_match.contradictory_sorts_loop.body automaton
-      pattern guards index i fuel1 index2)
-    (fuel, index1)
+    (fun (fuel1, state1) => span_match.hidden_state_loop.body automaton pattern
+      guards window slot fuel1 state1)
+    (fuel, state)
 
-/-- [rwlog_certificate::span_match::contradictory_sorts]:
-    Source: 'certificate/src/span_match.rs', lines 611:0-640:1 -/
-def span_match.contradictory_sorts
+/-- [rwlog_certificate::span_match::hidden_state]:
+    Source: 'certificate/src/span_match.rs', lines 710:0-730:1 -/
+@[reducible]
+def span_match.hidden_state
   (automaton : ground.Automaton) (pattern : span_match.PatternArena)
-  (guards : Slice Std.Usize) (window : source.Window) (fuel : Std.Usize) :
-  Result ((Option Unit) × Std.Usize)
+  (guards : Slice Std.Usize) (window : source.Window) (slot : Std.Usize)
+  (fuel : Std.Usize) :
+  Result ((Option Std.Usize) × Std.Usize)
   := do
-  if window.first > window.end
-  then ok (none, fuel)
-  else
-    let i := Slice.len guards
-    if window.end > i
-    then ok (none, fuel)
-    else
-      span_match.contradictory_sorts_loop automaton pattern guards window.first
-        window.end fuel window.first
+  span_match.hidden_state_loop automaton pattern guards window slot fuel
+    0#usize
 
 /-- [rwlog_certificate::span_match::cached_state]:
     Source: 'certificate/src/span_match.rs', lines 358:0-369:1 -/
@@ -11606,6 +11554,284 @@ def span_match.bound_guard
                   | some equal => ok (some (¬ equal), bindings1, fuel1)
               | rwlog_term.view.Node.App _ _ => ok (none, bindings, fuel)
 
+/-- [rwlog_certificate::span_match::existential_guards]: loop body 0:
+    Source: 'certificate/src/span_match.rs', lines 745:4-768:1 -/
+@[rust_loop_body]
+def span_match.existential_guards_loop.body
+  (i : machine.Input) (a : ground.Automaton)
+  (nodes : Slice rwlog_term.view.Node) (pattern : span_match.PatternArena)
+  (guards : Slice Std.Usize) (index : Std.Usize) (i1 : Std.Usize)
+  (bindings : alloc.vec.Vec span_match.Binding) (fuel : Std.Usize)
+  (index1 : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec span_match.Binding) × Std.Usize ×
+    Std.Usize) ((Option Unit) × (alloc.vec.Vec span_match.Binding) ×
+    Std.Usize))
+  := do
+  if index1 < i1
+  then
+    let (b, fuel1) ← span_match.spend fuel
+    if b
+    then
+      let guard ← Slice.index_usize guards index1
+      let (o, bindings1, fuel2) ←
+        span_match.bound_guard i a nodes pattern guard bindings fuel1
+      match o with
+      | none =>
+        let o1 ← span_match.hidden_requirement a pattern guard
+        match o1 with
+        | none => ok (done (none, bindings1, fuel2))
+        | some p =>
+          let (slot, _) := p
+          let (o2, bindings2, fuel3) ←
+            span_match.lookup_binding bindings1 slot none fuel2
+          match o2 with
+          | none => ok (done (none, bindings2, fuel3))
+          | some o3 =>
+            match o3 with
+            | none =>
+              let (o4, fuel4) ←
+                span_match.hidden_state a pattern guards
+                  { first := index, «end» := i1 } slot fuel3
+              let b1 := core.option.Option.is_none o4
+              if b1
+              then ok (done (none, bindings2, fuel4))
+              else
+                let index2 ← index1 + 1#usize
+                ok (cont (bindings2, fuel4, index2))
+            | some _ => ok (done (none, bindings2, fuel3))
+      | some b1 =>
+        if b1
+        then
+          let index2 ← index1 + 1#usize
+          ok (cont (bindings1, fuel2, index2))
+        else ok (done (none, bindings1, fuel2))
+    else ok (done (none, bindings, fuel1))
+  else ok (done (some (), bindings, fuel))
+
+/-- [rwlog_certificate::span_match::existential_guards]: loop 0:
+    Source: 'certificate/src/span_match.rs', lines 745:4-768:1 -/
+@[rust_loop]
+def span_match.existential_guards_loop
+  (i : machine.Input) (a : ground.Automaton)
+  (nodes : Slice rwlog_term.view.Node) (pattern : span_match.PatternArena)
+  (guards : Slice Std.Usize) (index : Std.Usize) (i1 : Std.Usize)
+  (bindings : alloc.vec.Vec span_match.Binding) (fuel : Std.Usize)
+  (index1 : Std.Usize) :
+  Result ((Option Unit) × (alloc.vec.Vec span_match.Binding) × Std.Usize)
+  := do
+  loop
+    (fun (bindings1, fuel1, index2) => span_match.existential_guards_loop.body
+      i a nodes pattern guards index i1 bindings1 fuel1 index2)
+    (bindings, fuel, index1)
+
+/-- [rwlog_certificate::span_match::existential_guards]:
+    Source: 'certificate/src/span_match.rs', lines 732:0-768:1 -/
+def span_match.existential_guards
+  (scope : ground.Scope) (nodes : Slice rwlog_term.view.Node)
+  (pattern : span_match.PatternArena) (guards : Slice Std.Usize)
+  (window : source.Window) (bindings : alloc.vec.Vec span_match.Binding)
+  (fuel : Std.Usize) :
+  Result ((Option Unit) × (alloc.vec.Vec span_match.Binding) × Std.Usize)
+  := do
+  if window.first > window.end
+  then ok (none, bindings, fuel)
+  else
+    let i := Slice.len guards
+    if window.end > i
+    then ok (none, bindings, fuel)
+    else
+      span_match.existential_guards_loop scope.input scope.automaton nodes
+        pattern guards window.first window.end bindings fuel window.first
+
+/-- [rwlog_certificate::span_match::rejected_state]: loop body 0:
+    Source: 'certificate/src/span_match.rs', lines 562:4-576:5 -/
+@[rust_loop_body]
+def span_match.rejected_state_loop.body
+  (automaton : ground.Automaton) (pattern : span_match.PatternArena)
+  (guards : Slice Std.Usize) (i : Std.Usize) (argument : Std.Usize)
+  (state : Std.Usize) (fuel : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) ((Option Bool) × Std.Usize))
+  := do
+  if index < i
+  then
+    let (b, fuel1) ← span_match.spend fuel
+    if b
+    then
+      let i1 ← Slice.index_usize guards index
+      let o ← span_match.sort_requirement automaton pattern i1
+      match o with
+      | none => let index1 ← index + 1#usize
+                ok (cont (fuel1, index1))
+      | some p =>
+        let (guarded, column) := p
+        if guarded = argument
+        then
+          let o1 ← ground.column_member automaton column state
+          let (fuel2, b1) ←
+            match o1 with
+            | none => ok (fuel1, false)
+            | some b2 =>
+              do
+              let b3 ← if b2
+                         then ok false
+                         else ok true
+              ok (fuel1, b3)
+          if b1
+          then ok (done (some true, fuel2))
+          else let index1 ← index + 1#usize
+               ok (cont (fuel2, index1))
+        else let index1 ← index + 1#usize
+             ok (cont (fuel1, index1))
+    else ok (done (none, fuel1))
+  else ok (done (some false, fuel))
+
+/-- [rwlog_certificate::span_match::rejected_state]: loop 0:
+    Source: 'certificate/src/span_match.rs', lines 562:4-576:5 -/
+@[rust_loop]
+def span_match.rejected_state_loop
+  (automaton : ground.Automaton) (pattern : span_match.PatternArena)
+  (guards : Slice Std.Usize) (i : Std.Usize) (argument : Std.Usize)
+  (state : Std.Usize) (fuel : Std.Usize) (index : Std.Usize) :
+  Result ((Option Bool) × Std.Usize)
+  := do
+  loop
+    (fun (fuel1, index1) => span_match.rejected_state_loop.body automaton
+      pattern guards i argument state fuel1 index1)
+    (fuel, index)
+
+/-- [rwlog_certificate::span_match::rejected_state]:
+    Source: 'certificate/src/span_match.rs', lines 551:0-578:1 -/
+@[reducible]
+def span_match.rejected_state
+  (automaton : ground.Automaton) (pattern : span_match.PatternArena)
+  (guards : Slice Std.Usize) (window : source.Window) (argument : Std.Usize)
+  (state : Std.Usize) (fuel : Std.Usize) :
+  Result ((Option Bool) × Std.Usize)
+  := do
+  span_match.rejected_state_loop automaton pattern guards window.end argument
+    state fuel window.first
+
+/-- [rwlog_certificate::span_match::rejected_argument]: loop body 0:
+    Source: 'certificate/src/span_match.rs', lines 594:4-606:5 -/
+@[rust_loop_body]
+def span_match.rejected_argument_loop.body
+  (automaton : ground.Automaton) (pattern : span_match.PatternArena)
+  (guards : Slice Std.Usize) (window : source.Window) (argument : Std.Usize)
+  (limit : Std.Usize) (fuel : Std.Usize) (state : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) ((Option Bool) × Std.Usize))
+  := do
+  if state < limit
+  then
+    let (b, fuel1) ← span_match.spend fuel
+    if b
+    then
+      let (o, fuel2) ←
+        span_match.rejected_state automaton pattern guards window argument
+          state fuel1
+      match o with
+      | none => ok (done (none, fuel2))
+      | some b1 =>
+        if b1
+        then let state1 ← state + 1#usize
+             ok (cont (fuel2, state1))
+        else ok (done (o, fuel2))
+    else ok (done (none, fuel1))
+  else ok (done (some true, fuel))
+
+/-- [rwlog_certificate::span_match::rejected_argument]: loop 0:
+    Source: 'certificate/src/span_match.rs', lines 594:4-606:5 -/
+@[rust_loop]
+def span_match.rejected_argument_loop
+  (automaton : ground.Automaton) (pattern : span_match.PatternArena)
+  (guards : Slice Std.Usize) (window : source.Window) (argument : Std.Usize)
+  (fuel : Std.Usize) (limit : Std.Usize) (state : Std.Usize) :
+  Result ((Option Bool) × Std.Usize)
+  := do
+  loop
+    (fun (fuel1, state1) => span_match.rejected_argument_loop.body automaton
+      pattern guards window argument limit fuel1 state1)
+    (fuel, state)
+
+/-- [rwlog_certificate::span_match::rejected_argument]:
+    Source: 'certificate/src/span_match.rs', lines 580:0-608:1 -/
+def span_match.rejected_argument
+  (automaton : ground.Automaton) (pattern : span_match.PatternArena)
+  (guards : Slice Std.Usize) (window : source.Window) (argument : Std.Usize)
+  (column : Std.Usize) (fuel : Std.Usize) :
+  Result ((Option Bool) × Std.Usize)
+  := do
+  let o ← ground.column_size automaton column
+  match o with
+  | none => ok (none, fuel)
+  | some limit =>
+    span_match.rejected_argument_loop automaton pattern guards window argument
+      fuel limit 0#usize
+
+/-- [rwlog_certificate::span_match::contradictory_sorts]: loop body 0:
+    Source: 'certificate/src/span_match.rs', lines 623:4-638:5 -/
+@[rust_loop_body]
+def span_match.contradictory_sorts_loop.body
+  (automaton : ground.Automaton) (pattern : span_match.PatternArena)
+  (guards : Slice Std.Usize) (index : Std.Usize) (i : Std.Usize)
+  (fuel : Std.Usize) (index1 : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) ((Option Unit) × Std.Usize))
+  := do
+  if index1 < i
+  then
+    let (b, fuel1) ← span_match.spend fuel
+    if b
+    then
+      let i1 ← Slice.index_usize guards index1
+      let o ← span_match.sort_requirement automaton pattern i1
+      match o with
+      | none => let index2 ← index1 + 1#usize
+                ok (cont (fuel1, index2))
+      | some p =>
+        let (argument, column) := p
+        let (o1, fuel2) ←
+          span_match.rejected_argument automaton pattern guards
+            { first := index, «end» := i } argument column fuel1
+        match o1 with
+        | none => ok (done (none, fuel2))
+        | some b1 =>
+          if b1
+          then ok (done (some (), fuel2))
+          else let index2 ← index1 + 1#usize
+               ok (cont (fuel2, index2))
+    else ok (done (none, fuel1))
+  else ok (done (none, fuel))
+
+/-- [rwlog_certificate::span_match::contradictory_sorts]: loop 0:
+    Source: 'certificate/src/span_match.rs', lines 623:4-638:5 -/
+@[rust_loop]
+def span_match.contradictory_sorts_loop
+  (automaton : ground.Automaton) (pattern : span_match.PatternArena)
+  (guards : Slice Std.Usize) (index : Std.Usize) (i : Std.Usize)
+  (fuel : Std.Usize) (index1 : Std.Usize) :
+  Result ((Option Unit) × Std.Usize)
+  := do
+  loop
+    (fun (fuel1, index2) => span_match.contradictory_sorts_loop.body automaton
+      pattern guards index i fuel1 index2)
+    (fuel, index1)
+
+/-- [rwlog_certificate::span_match::contradictory_sorts]:
+    Source: 'certificate/src/span_match.rs', lines 611:0-640:1 -/
+def span_match.contradictory_sorts
+  (automaton : ground.Automaton) (pattern : span_match.PatternArena)
+  (guards : Slice Std.Usize) (window : source.Window) (fuel : Std.Usize) :
+  Result ((Option Unit) × Std.Usize)
+  := do
+  if window.first > window.end
+  then ok (none, fuel)
+  else
+    let i := Slice.len guards
+    if window.end > i
+    then ok (none, fuel)
+    else
+      span_match.contradictory_sorts_loop automaton pattern guards window.first
+        window.end fuel window.first
+
 /-- [rwlog_certificate::span_match::bound_guards]: loop body 0:
     Source: 'certificate/src/span_match.rs', lines 505:4-529:1 -/
 @[rust_loop_body]
@@ -11699,6 +11925,27 @@ def span_match.observe_guards
     match o1 with
     | none => ok (none, bindings1, fuel2)
     | some _ => ok (some false, bindings1, fuel2)
+  | some _ => ok (o, bindings1, fuel1)
+
+/-- [rwlog_certificate::span_match::membership_guards]:
+    Source: 'certificate/src/span_match.rs', lines 770:0-786:1 -/
+def span_match.membership_guards
+  (scope : ground.Scope) (nodes : Slice rwlog_term.view.Node)
+  (pattern : span_match.PatternArena) (guards : Slice Std.Usize)
+  (window : source.Window) (bindings : alloc.vec.Vec span_match.Binding)
+  (fuel : Std.Usize) :
+  Result ((Option Bool) × (alloc.vec.Vec span_match.Binding) × Std.Usize)
+  := do
+  let (o, bindings1, fuel1) ←
+    span_match.observe_guards scope nodes pattern guards window bindings fuel
+  match o with
+  | none =>
+    let (o1, bindings2, fuel2) ←
+      span_match.existential_guards scope nodes pattern guards window bindings1
+        fuel1
+    match o1 with
+    | none => ok (none, bindings2, fuel2)
+    | some _ => ok (some true, bindings2, fuel2)
   | some _ => ok (o, bindings1, fuel1)
 
 /-- [rwlog_certificate::span_match::match_ports]: loop body 0:
@@ -11853,7 +12100,7 @@ def span_match.match_ports
   span_match.match_ports_loop stack1 input nodes patterns bindings fuel
 
 /-- [rwlog_certificate::span_match::contains_generated]:
-    Source: 'certificate/src/span_match.rs', lines 723:0-759:1 -/
+    Source: 'certificate/src/span_match.rs', lines 842:0-878:1 -/
 def span_match.contains_generated
   (scope : ground.Scope) (nodes : Slice rwlog_term.view.Node)
   (patterns : Slice rwlog_term.view.Node) (guards : Slice Std.Usize)
@@ -11872,7 +12119,7 @@ def span_match.contains_generated
     if b1
     then
       let (o1, _, fuel2) ←
-        span_match.observe_guards scope nodes
+        span_match.membership_guards scope nodes
           (span_match.PatternArena.Generated patterns) guards
           { first := row.first_guard, «end» := row.end_guard } bindings1
           fuel1
@@ -11992,7 +12239,7 @@ def family_membership.nested
   else ok none
 
 /-- [rwlog_certificate::span_match::source_guards]:
-    Source: 'certificate/src/span_match.rs', lines 669:0-688:1 -/
+    Source: 'certificate/src/span_match.rs', lines 788:0-807:1 -/
 def span_match.source_guards
   (scope : ground.Scope) (nodes : Slice rwlog_term.view.Node)
   (window : source.Window) (bindings : alloc.vec.Vec span_match.Binding)
@@ -12004,12 +12251,12 @@ def span_match.source_guards
   | none =>
     let s := alloc.vec.Vec.deref scope.input.terms
     let s1 := alloc.vec.Vec.deref scope.input.guards
-    span_match.observe_guards scope nodes (span_match.PatternArena.Source s) s1
-      window bindings fuel
+    span_match.membership_guards scope nodes (span_match.PatternArena.Source s)
+      s1 window bindings fuel
   | some _ => ok (o, bindings, fuel)
 
 /-- [rwlog_certificate::span_match::contains]:
-    Source: 'certificate/src/span_match.rs', lines 690:0-721:1 -/
+    Source: 'certificate/src/span_match.rs', lines 809:0-840:1 -/
 def span_match.contains
   (scope : ground.Scope) (nodes : Slice rwlog_term.view.Node)
   (instruction : Std.Usize) (left : family_membership.Port)

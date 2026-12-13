@@ -1,4 +1,4 @@
-import RwLogVerified.SpanGuards
+import RwLogVerified.SpanGuardMembership
 import RwLogVerified.DirectReference.ReadSpanFinish
 
 /-! Budgeted ground observations of checked scoped rows. -/
@@ -54,22 +54,23 @@ theorem generated_observation {nodes : Slice Node} {spell : Nat → Sym}
       obtain ⟨⟨accepted, _, _⟩, guarded, returned⟩ := returnedBind rest
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
       obtain ⟨environment, atEnv, groundEnv, exactEndpoints⟩ := matching
-      obtain ⟨σ, valuation⟩ := SpanEndpoints.extends_exists groundEnv
+      obtain ⟨_, valuation⟩ := SpanEndpoints.extends_exists groundEnv
       have windowAt : SpanGuards.WindowAt (.Generated patterns.deref) tape spell guards.deref
           ⟨row.first_guard, row.end_guard⟩ span.c := by
         refine ⟨typed.guardCount, by simpa only [deref_list] using typed.guardBound, ?_⟩
         intro i pat expected
         obtain ⟨id, stored, term⟩ := typed.guardAt i pat expected
         exact ⟨id, by simpa only [deref_list] using stored, .generated term⟩
-      obtain ⟨budget, correct⟩ := SpanGuards.window_observation groundAt machineAt windowAt atEnv valuation guarded
+      obtain ⟨budget, correct⟩ :=
+        SpanGuardMembership.window_observation groundAt machineAt windowAt atEnv valuation guarded
       refine ⟨budget.trans leftover, fun out decided => ⟨?_, ?_⟩⟩
       · intro trueAt
-        obtain ⟨_, l, r⟩ := (exactEndpoints σ).mp valuation
-        exact ⟨σ, l.symm, r.symm, (correct out decided).mp trueAt⟩
+        obtain ⟨witness, realized, holds⟩ := (correct out decided).mp trueAt
+        obtain ⟨_, l, r⟩ := (exactEndpoints witness).mp realized
+        exact ⟨witness, l.symm, r.symm, holds⟩
       · rintro ⟨witness, l, r, holds⟩
         have extended := (exactEndpoints witness).mpr ⟨by intro _ _ h; simp at h, l.symm, r.symm⟩
-        have observed := SpanGuards.window_observation groundAt machineAt windowAt atEnv extended guarded
-        exact (observed.2 out decided).mpr holds
+        exact (correct out decided).mpr ⟨witness, extended, holds⟩
 
 theorem generated_exact {nodes : Slice Node} {spell : Nat → Sym}
     {scope : ground.Scope} {tape : source.SourceTape} {key : Nat → GTerm} {S : Sorts}

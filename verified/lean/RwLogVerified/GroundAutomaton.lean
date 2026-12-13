@@ -42,6 +42,7 @@ structure ModelAt (tape : source.SourceTape) (automaton : ground.Automaton)
     ∀ term, ∃ state, state.val < automaton.width.val ∧ stateAt state term
   singleton : ∀ {state left right}, ground.singleton_state automaton state = .ok true →
     stateAt state left → stateAt state right → left = right
+  inhabited : ∀ {state : Usize}, state.val < automaton.width.val → ∃ value, stateAt state value
 
 def AutomatonAt (tape : source.SourceTape) (automaton : ground.Automaton)
     (spell : Nat → Sym) (S : Sorts) : Prop :=
@@ -408,7 +409,7 @@ theorem empty_model {input : machine.Input} {tape : source.SourceTape}
   unfold ground.empty at empty
   obtain ⟨_, _, returned⟩ := returnedBind empty
   obtain rfl := (Result.ok_injective returned).symm
-  refine ⟨fun _ _ => False, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
+  refine ⟨fun _ _ => False, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
   · intro term raw state typed ran
     simp [ground.source_state, read_vec, alloc.vec.Vec.new] at ran
   · intro term value state typed ran
@@ -431,6 +432,8 @@ theorem empty_model {input : machine.Input} {tape : source.SourceTape}
     simp [ground.sort_column, read_vec, alloc.vec.Vec.new] at ran
   · intro state left right _ impossible _
     exact impossible.elim
+  · intro state inside
+    exact (Nat.not_lt_zero state.val inside).elim
 
 theorem prepared_model {input : machine.Input} {tape : source.SourceTape}
     {declarations : Slice GroundIndex.RawDeclaration} {count : Usize}
@@ -449,6 +452,7 @@ theorem prepared_model {input : machine.Input} {tape : source.SourceTape}
       declarations.val.map (fun row => row.1.val))
     (witness : owned.view accepting = .ok certificate)
     (accepted : SortWellFormedNative.CertificateAt nm encoded certificate limits)
+    (inhabited : SortWellFormedNative.InhabitedRows certificate.cardinalities.val)
     (prepared : ground.prepare input declarations count owned = .ok automaton) :
     AutomatonAt tape automaton spell S := by
   obtain ⟨largest, checked, grades⟩ := accepted
@@ -485,7 +489,7 @@ theorem prepared_model {input : machine.Input} {tape : source.SourceTape}
     intro p s t knownAt sourceAt
     exact cached_states rootStates applications width stateRun knownAt sourceAt
   let model := TreeAutomataNative.model nm machine checked.valid
-  refine ⟨fun state term => state.val = (model.run term).val, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
+  refine ⟨fun state term => state.val = (model.run term).val, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
   · intro term raw state typed ran σ
     have read := GroundMember.source_state_at ran
     obtain ⟨value, meaning, evaluated⟩ := cache read typed
@@ -573,5 +577,29 @@ theorem prepared_model {input : machine.Input} {tape : source.SourceTape}
         rw [cardinalitiesAt]
         simp [TreeCardinalityNative.gradeAt, found, one]
       exact same_singleton_fiber grades nativeGrade leftAt rightAt
+  · intro state inside
+    change state.val < owned.shapes.len.val at inside
+    let indexed : TreeAutomataNative.State machine := ⟨state.val, width ▸ inside⟩
+    have inRows : indexed.val < certificate.cardinalities.val.length := grades.1.symm ▸ indexed.isLt
+    have live : TreeCardinalityNative.gradeAt certificate.cardinalities.val indexed.val ≠ .Empty := by
+      simpa [TreeCardinalityNative.gradeAt, List.getElem?_eq_getElem inRows] using
+        inhabited _ (List.getElem_mem inRows)
+    obtain ⟨value, evaluated⟩ : ∃ value, model.run value = indexed := by
+      let fiber := RwLog.Optimized.TreeAutomata.CardinalityCertificate.fiber model indexed
+      change fiber.Nonempty
+      have exactGrade := grades.2 indexed
+      unfold TreeCardinalityNative.stateGrades at exactGrade
+      generalize gradeAt : TreeCardinalityNative.gradeAt certificate.cardinalities.val indexed.val =
+        grade at live exactGrade
+      cases grade with
+      | Empty => exact (live rfl).elim
+      | One =>
+        obtain ⟨value, unique⟩ := exactGrade
+        change fiber = {value} at unique
+        rw [unique]
+        exact Set.singleton_nonempty _
+      | FiniteMany => exact ⟨_, exactGrade.2.choose_spec.1⟩
+      | Infinite => exact (show fiber.Infinite from exactGrade).nonempty
+    exact ⟨value, (congrArg Fin.val evaluated).symm⟩
 
 end RwLogVerified.GroundAutomaton

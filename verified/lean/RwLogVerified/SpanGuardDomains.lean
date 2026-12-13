@@ -1,0 +1,150 @@
+import RwLogVerified.SpanGuards
+
+/-! A checked hidden-slot witness belongs to every sort required of that slot. -/
+namespace RwLogVerified.SpanGuardDomains
+
+open Aeneas Aeneas.Std Result ControlFlow RwLog rwlog_certificate
+open SourceCertificate (returnedBind)
+open SpanEndpoints (PatternAt)
+open SpanGuards (ScanAt ScanStep metered_scan next_scan spend_exact stop_scan)
+open span_match (PatternArena)
+
+theorem hidden_requirement_at {pattern tape scope spell key S stateAt handle pat slot column}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (model : GroundAutomaton.ModelAt tape scope.automaton spell S stateAt)
+    (typed : PatternAt tape spell pattern handle pat)
+    (ran : span_match.hidden_requirement scope.automaton pattern handle = .ok (some (slot, column))) :
+    ∃ (code : Usize) (label : Sym), tape.symbols.val[code.val]? = some label ∧
+      ground.sort_column scope.automaton code = .ok (some column) ∧
+      pat = (Term.sym label).app (.var slot.val) := by
+  unfold span_match.hidden_requirement at ran
+  obtain ⟨required, recognized, done⟩ := returnedBind ran
+  cases required with
+  | none => simp at done
+  | some required =>
+    obtain ⟨argument, advertised⟩ := required
+    obtain ⟨code, label, _, argAt, spelling, columnAt, shape⟩ :=
+      SpanGuards.sort_requirement_at known model typed recognized
+    obtain ⟨node, read, head⟩ := SpanEndpoints.pattern_head known argAt
+    obtain ⟨actual, observed, done⟩ := returnedBind done
+    obtain rfl := Result.ok_injective (observed.symm.trans read)
+    cases head with
+    | var foundSlot =>
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (Result.ok_injective done))
+      exact ⟨code, label, spelling, columnAt, shape⟩
+    | sym _ | app _ _ => simp at done
+
+private def SupportsFrom (automaton : ground.Automaton) (pattern : PatternArena) (guards : Slice Usize)
+    (first endPos slot state : Usize) : Prop :=
+  ∀ (i handle column : Usize), first.val ≤ i.val → i.val < endPos.val →
+    guards.val[i.val]? = some handle →
+    span_match.hidden_requirement automaton pattern handle = .ok (some (slot, column)) →
+    ground.column_member automaton column state = .ok (some true)
+
+/-- Every recognized sort on the slot accepts the selected automaton state. -/
+def Supports (automaton : ground.Automaton) (pattern : PatternArena) (guards : Slice Usize)
+    (window : source.Window) (slot state : Usize) : Prop :=
+  SupportsFrom automaton pattern guards window.first window.end slot state
+
+theorem supports_hidden_state_checked {automaton : ground.Automaton} {pattern : PatternArena}
+    {guards : Slice Usize} {window : source.Window} {slot state fuel left : Usize} {out : Option Bool}
+    (ran : span_match.supports_hidden_state automaton pattern guards window slot state fuel = .ok (out, left)) :
+    left.val ≤ fuel.val ∧ (out = some true → Supports automaton pattern guards window slot state) := by
+  let meaning (i : Usize) (verdict : Option Bool) :=
+    verdict = some true → SupportsFrom automaton pattern guards i window.end slot state
+  unfold span_match.supports_hidden_state span_match.supports_hidden_state_loop at ran
+  suffices checked : ScanAt meaning (fuel, window.first) (out, left) from checked
+  refine metered_scan (valid := fun _ => True) ?_ trivial ran
+  rintro ⟨start, i⟩ _ event executed
+  simp only [span_match.supports_hidden_state_loop.body] at executed
+  split at executed
+  · obtain ⟨⟨paid, balance⟩, charge, working⟩ := returnedBind executed
+    have used := spend_exact charge
+    cases paid with
+    | false => exact stop_scan used.1 (by simp [meaning]) working
+    | true =>
+      obtain ⟨handle, read, working⟩ := returnedBind working
+      obtain ⟨requirement, recognized, working⟩ := returnedBind working
+      have advance
+          (current : ∀ column, span_match.hidden_requirement automaton pattern handle = .ok (some (slot, column)) →
+            ground.column_member automaton column state = .ok (some true))
+          (stepped : (do let next ← i + 1#usize; ok (cont (balance, next))) = .ok event) :
+          ScanStep (fun _ => True) meaning (start, i) event := by
+        refine next_scan (used.2 rfl) (by intros; trivial) ?_ stepped
+        intro next added verdict later accepted j guard column fromStart beforeEnd loaded requires
+        change next.val = i.val + 1 at added
+        change i.val ≤ j.val at fromStart
+        have indexed := TableScan.row_read read
+        by_cases same : j = i
+        · subst j
+          obtain rfl := Option.some.inj (loaded.symm.trans indexed)
+          exact current column requires
+        · have different : j.val ≠ i.val := fun eq => same (UScalar.eq_of_val_eq eq)
+          exact later accepted j guard column (by omega) beforeEnd loaded requires
+      cases requirement with
+      | none =>
+        refine advance ?_ working
+        intro column requires
+        rw [recognized] at requires
+        cases Result.ok_injective requires
+      | some requirement =>
+        obtain ⟨guarded, column⟩ := requirement
+        change (if guarded = slot then _ else _) = Result.ok event at working
+        by_cases same : guarded = slot
+        · subst guarded
+          rw [ite_eq_left (show slot = slot from rfl)] at working
+          obtain ⟨bit, found, working⟩ := returnedBind working
+          cases bit with
+          | none => exact stop_scan used.1 (by simp [meaning]) working
+          | some bit =>
+            cases bit with
+            | false => exact stop_scan used.1 (by simp [meaning]) working
+            | true =>
+              refine advance ?_ working
+              intro wanted requires
+              obtain rfl := (Prod.mk.inj (Option.some.inj (Result.ok_injective (recognized.symm.trans requires)))).2
+              exact found
+        · rw [ite_eq_right same] at working
+          refine advance ?_ working
+          intro wanted requires
+          exact (same (Prod.mk.inj (Option.some.inj (Result.ok_injective (recognized.symm.trans requires)))).1).elim
+  · rename_i outside
+    refine stop_scan le_rfl ?_ executed
+    intro _ j _ _ fromStart beforeEnd _ _
+    exact (outside (fromStart.trans_lt beforeEnd)).elim
+
+theorem hidden_state_checked {automaton : ground.Automaton} {pattern : PatternArena}
+    {guards : Slice Usize} {window : source.Window} {slot fuel left : Usize} {out : Option Usize}
+    (ran : span_match.hidden_state automaton pattern guards window slot fuel = .ok (out, left)) :
+    left.val ≤ fuel.val ∧
+      (∀ state, out = some state → state.val < automaton.width.val ∧ Supports automaton pattern guards window slot state) := by
+  let meaning (_ : Usize) (verdict : Option Usize) := ∀ state, verdict = some state →
+    state.val < automaton.width.val ∧ Supports automaton pattern guards window slot state
+  unfold span_match.hidden_state span_match.hidden_state_loop at ran
+  suffices checked : ScanAt meaning (fuel, 0#usize) (out, left) from checked
+  refine metered_scan (valid := fun _ => True) ?_ trivial ran
+  rintro ⟨start, state⟩ _ event executed
+  simp only [span_match.hidden_state_loop.body] at executed
+  split at executed
+  · rename_i within
+    obtain ⟨⟨paid, balance⟩, charge, working⟩ := returnedBind executed
+    have used := spend_exact charge
+    cases paid with
+    | false => exact stop_scan used.1 (by simp [meaning]) working
+    | true =>
+      obtain ⟨⟨answer, rest⟩, checked, working⟩ := returnedBind working
+      obtain ⟨remaining, supports⟩ := supports_hidden_state_checked checked
+      have spent := remaining.trans_lt (used.2 rfl)
+      cases answer with
+      | none => exact stop_scan spent.le (by simp [meaning]) working
+      | some bit =>
+        cases bit with
+        | false => exact next_scan spent (by intros; trivial) (fun _ _ _ proof => proof) working
+        | true =>
+          refine stop_scan spent.le ?_ working
+          intro found read
+          obtain rfl := Option.some.inj read
+          exact ⟨within, supports rfl⟩
+  · exact stop_scan le_rfl (by simp [meaning]) executed
+
+end RwLogVerified.SpanGuardDomains

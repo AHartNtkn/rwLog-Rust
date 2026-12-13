@@ -130,6 +130,9 @@ remaining backend capabilities are tracked below.
   singleton automaton state. Reuse the joint sort search and its cached states.
 - [x] Replay omitted source leaves through the same resumable guard reducer
   used for fused rows, including leaves inside recursive demands.
+- [x] Decide positive membership when the remaining guards are unary sorts
+  on hidden variables. For each variable, find one inhabited automaton state
+  that satisfies all its sort guards while preserving endpoint bindings.
 - [x] Generate startup cardinality witnesses through a dependency worklist.
   Charge the indexed production traversal and bound coverage search by the
   ordered pairs that may fail its first candidate.

@@ -5,7 +5,7 @@ import RwLogVerified.FamilyTableMembership
 import RwLogVerified.PartialAdmission
 import RwLogVerified.GroundAutomaton
 import RwLogVerified.SpanEndpoints
-import RwLogVerified.SpanGuards
+import RwLogVerified.SpanGuardMembership
 import RwLogVerified.SpanObservation
 
 /-! Ground membership over the native, shared family circuit. -/
@@ -425,16 +425,17 @@ private theorem span_exact {nodes : Slice Node} {spell : Spelling}
       obtain ⟨⟨accepted, final, balance⟩, guarded, result⟩ := returnedBind rest
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective result)
       obtain ⟨environment, atEnv, groundEnv, exactEndpoints⟩ := matching
-      obtain ⟨σ, valuation⟩ := SpanEndpoints.extends_exists groundEnv
+      obtain ⟨_, valuation⟩ := SpanEndpoints.extends_exists groundEnv
       have ⟨budget, correct⟩ :=
-        SpanGuards.guards_exact groundAt machineAt typed atEnv valuation guarded
+        SpanGuardMembership.guards_exact groundAt machineAt typed atEnv valuation guarded
       refine ⟨budget.trans leftover, ⟨?_, ?_⟩⟩
       · intro trueAt
-        obtain ⟨_, l, r⟩ := (exactEndpoints σ).mp valuation
-        exact ⟨σ, l.symm, r.symm, correct.mp trueAt⟩
+        obtain ⟨witness, realized, holds⟩ := correct.mp trueAt
+        obtain ⟨_, l, r⟩ := (exactEndpoints witness).mp realized
+        exact ⟨witness, l.symm, r.symm, holds⟩
       · rintro ⟨witness, l, r, holds⟩
         have extended := (exactEndpoints witness).mpr ⟨by intro _ _ h; simp at h, l.symm, r.symm⟩
-        exact (SpanGuards.guards_exact groundAt machineAt typed atEnv extended guarded).2.mpr holds
+        exact correct.mpr ⟨witness, extended, holds⟩
 
 private theorem step_exact {nodes : Slice Node} {spell : Spelling} {terms : Readback}
     {scope : ground.Scope} {tape : source.SourceTape} {key : Nat → GTerm} {S : Sorts}

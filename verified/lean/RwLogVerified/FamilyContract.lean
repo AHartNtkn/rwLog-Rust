@@ -200,7 +200,7 @@ theorem checked_family_contract {Reader : Type} {view : source.NameBytes Reader}
   have modelAt : GroundAutomaton.AutomatonAt (Gate.inputTape input claims) scope.automaton spell
       (DirectReference.sourceProgram raw).sorts := by
     rcases installed with ⟨emptyDecl, emptyMachine⟩ | ⟨owned, column, certificate, limits,
-      _, _, opened, stored, accepted, _⟩
+      _, _, opened, stored, accepted, inhabited⟩
     · have noSorts : (DirectReference.sourceProgram raw).sorts = [] := by
         simpa [Runtime.Sorts.SortDecision.SortsAt, Runtime.Term.deref_list, emptyDecl] using sortsAt.symm
       exact GroundAutomaton.empty_model emptyMachine noSorts
@@ -209,7 +209,7 @@ theorem checked_family_contract {Reader : Type} {view : source.NameBytes Reader}
         rw [count]
         rfl
       exact GroundAutomaton.prepared_model unique names checked.input.spells layout bounded tapeTerms sortsAt
-        (by simpa only [Runtime.Term.deref_list] using declarationNames) opened accepted stored
+        (by simpa only [Runtime.Term.deref_list] using declarationNames) opened accepted inhabited stored
   have groundAt : GroundCertificate.ScopeAt (Gate.inputTape input claims) scope spell decode
       (DirectReference.sourceProgram raw).sorts := by
     refine ⟨checked.input.instructions.symm, terms, layout, checked.input.guards.symm,

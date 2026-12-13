@@ -115,7 +115,7 @@ private theorem head_at {pattern tape scope nodes spell key S σ port value}
         · exact (view_eq (left := lhs) (right := ⟨lhs.term, 0#usize⟩) rfl lhsOffset) ▸ left
         · exact (view_eq (left := rhs) (right := ⟨rhs.term, 0#usize⟩) rfl rhsOffset) ▸ right
 
-private theorem spend_exact {fuel remaining : Usize} {used : Bool}
+theorem spend_exact {fuel remaining : Usize} {used : Bool}
     (ran : span_match.spend fuel = .ok (used, remaining)) :
     remaining.val ≤ fuel.val ∧ (used = true → remaining.val < fuel.val) := by
   have counted := SpanBindings.spend_exact ran
@@ -719,7 +719,7 @@ private theorem uniform_exact {automaton : ground.Automaton} {column fuel remain
           obtain ⟨rfl, rfl⟩ := finish
           exact ⟨left.trans less, by simp⟩
 
-private theorem guard_exact {pattern tape scope nodes spell key S σ env}
+theorem guard_exact {pattern tape scope nodes spell key S σ env}
     {stateAt : Usize → GTerm → Prop} {position : Usize} {pat : Pat}
     {bindings after : Vec Binding} {fuel remaining : Usize} {out : Option Bool}
     (known : GroundCertificate.ScopeAt tape scope spell key S)
@@ -868,7 +868,7 @@ private theorem guards_loop_exact {pattern tape scope nodes spell key S σ env s
     (typed : WindowAt pattern tape spell handles window guards)
     (within : window.first.val ≤ index.val)
     (ran : span_match.bound_guards_loop scope.input scope.automaton nodes pattern handles window.end bindings fuel index unresolved = .ok (out, after, remaining)) :
-    remaining.val ≤ fuel.val ∧
+    remaining.val ≤ fuel.val ∧ SpanBindings.At after env ∧
       GuardSuffix (GuardAt guards window.first.val σ S) index.val window.end.val unresolved out := by
   generalize creditsEq : fuel.val = credits
   induction credits using Nat.strong_induction_on generalizing index bindings fuel unresolved with
@@ -889,8 +889,8 @@ private theorem guards_loop_exact {pattern tape scope nodes spell key S σ env s
       cases paid with
       | false =>
         obtain rfl := (Result.ok_injective pending).symm
-        obtain ⟨rfl, _, rfl⟩ := Prod.mk.inj (Result.ok_injective rest).symm
-        exact ⟨creditsLeft.1, trivial⟩
+        obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective rest).symm
+        exact ⟨creditsLeft.1, bound, trivial⟩
       | true =>
         obtain ⟨id, selected, pending⟩ := returnedBind pending
         have checkedIndex := Slice.index_usize_spec handles index inside
@@ -907,7 +907,7 @@ private theorem guards_loop_exact {pattern tape scope nodes spell key S σ env s
             (advanced : (do
               let nextIndex ← index + 1#usize
               ok (cont (nextBindings, nextFuel, nextIndex, flag))) = .ok tick) :
-            remaining.val ≤ fuel.val ∧
+            remaining.val ≤ fuel.val ∧ SpanBindings.At after env ∧
               GuardSuffix (GuardAt guards window.first.val σ S) (index.val + 1) window.end.val flag out := by
           obtain ⟨nextIndex, increased, resumed⟩ := returnedBind advanced
           obtain rfl := (Result.ok_injective resumed).symm
@@ -915,58 +915,58 @@ private theorem guards_loop_exact {pattern tape scope nodes spell key S σ env s
           rw [increased, Result.match.ok] at exactIndex
           have offset := exactIndex.2.1
           change nextIndex.val = index.val + 1 at offset
-          obtain ⟨usedMore, later⟩ :=
+          obtain ⟨usedMore, kept, later⟩ :=
             ih nextFuel.val (creditsEq ▸ smaller) nextBound (by omega) rest rfl
           rw [offset] at later
-          exact ⟨usedMore.trans smaller.le, later⟩
+          exact ⟨usedMore.trans smaller.le, kept, later⟩
         cases verdict with
         | none =>
-          have later := successor true pending
-          refine ⟨later.1, ?_⟩
+          obtain ⟨budget, kept, later⟩ := successor true pending
+          refine ⟨budget, kept, ?_⟩
           cases out with
           | none => trivial
           | some answer =>
             refine ⟨?_, ?_⟩
             · intro yes
-              cases (later.2.1 yes).1
+              cases (later.1 yes).1
             · intro no
-              obtain ⟨j, lo, hi, rejected⟩ := later.2.2 no
+              obtain ⟨j, lo, hi, rejected⟩ := later.2 no
               exact ⟨j, by omega, hi, rejected⟩
         | some verdict =>
           cases verdict with
           | false =>
             obtain rfl := (Result.ok_injective pending).symm
-            obtain ⟨rfl, _, rfl⟩ := Prod.mk.inj (Result.ok_injective rest).symm
-            exact ⟨smaller.le, by simp, fun _ => ⟨index.val, Nat.le_refl _, before',
+            obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective rest).symm
+            exact ⟨smaller.le, nextBound, by simp, fun _ => ⟨index.val, Nat.le_refl _, before',
               fun yes => Bool.false_ne_true ((decided false rfl).mpr yes)⟩⟩
           | true =>
-            have later := successor unresolved pending
-            refine ⟨later.1, ?_⟩
+            obtain ⟨budget, kept, later⟩ := successor unresolved pending
+            refine ⟨budget, kept, ?_⟩
             cases out with
             | none => trivial
             | some answer =>
               refine ⟨?_, ?_⟩
               · intro yes
-                obtain ⟨cleared, all⟩ := later.2.1 yes
+                obtain ⟨cleared, all⟩ := later.1 yes
                 refine ⟨cleared, fun j lo hi => ?_⟩
                 by_cases first : j = index.val
                 · subst j
                   exact (decided true rfl).mp rfl
                 · exact all j (by omega) hi
               · intro no
-                obtain ⟨j, lo, hi, rejected⟩ := later.2.2 no
+                obtain ⟨j, lo, hi, rejected⟩ := later.2 no
                 exact ⟨j, by omega, hi, rejected⟩
     · rename_i exhausted
       have exhausted' : ¬ index.val < window.end.val := exhausted
       cases unresolved with
       | false =>
         obtain rfl := (Result.ok_injective checked).symm
-        obtain ⟨rfl, _, rfl⟩ := Prod.mk.inj (Result.ok_injective rest).symm
-        exact ⟨Nat.le_refl _, fun _ => ⟨rfl, by intros; omega⟩, by simp⟩
+        obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective rest).symm
+        exact ⟨Nat.le_refl _, bound, fun _ => ⟨rfl, by intros; omega⟩, by simp⟩
       | true =>
         obtain rfl := (Result.ok_injective checked).symm
-        obtain ⟨rfl, _, rfl⟩ := Prod.mk.inj (Result.ok_injective rest).symm
-        exact ⟨Nat.le_refl _, trivial⟩
+        obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective rest).symm
+        exact ⟨Nat.le_refl _, bound, trivial⟩
 
 /-- A guard window respects its budget even if it cannot reach a decision. -/
 private theorem bound_window_observation {pattern tape scope nodes spell key S σ env handles}
@@ -979,7 +979,7 @@ private theorem bound_window_observation {pattern tape scope nodes spell key S �
     (realizes : Realizes scope nodes spell key env σ)
     (ran : span_match.bound_guards scope.input scope.automaton nodes pattern handles window bindings fuel =
       .ok (result, after, remaining)) :
-    remaining.val ≤ fuel.val ∧
+    remaining.val ≤ fuel.val ∧ SpanBindings.At after env ∧
       ∀ out, result = some out → (out = true ↔ ∀ c ∈ guards, c.bind σ ∈ S.interp) := by
   obtain ⟨stateAt, model⟩ := automaton
   have width := typed.count
@@ -987,8 +987,8 @@ private theorem bound_window_observation {pattern tape scope nodes spell key S �
   unfold span_match.bound_guards at ran
   rw [ite_eq_right (show ¬ window.end < window.first from by exact Nat.not_lt_of_ge ordered)] at ran
   rw [ite_eq_right (show ¬ handles.len < window.end from by exact Nat.not_lt_of_ge typed.bound)] at ran
-  obtain ⟨used, exactAt⟩ := guards_loop_exact known model realizes bound typed (Nat.le_refl _) ran
-  refine ⟨used, ?_⟩
+  obtain ⟨used, kept, exactAt⟩ := guards_loop_exact known model realizes bound typed (Nat.le_refl _) ran
+  refine ⟨used, kept, ?_⟩
   intro out decided
   subst result
   constructor
@@ -1008,24 +1008,29 @@ private theorem bound_window_observation {pattern tape scope nodes spell key S �
       intro pat read
       exact permitted pat (List.mem_of_getElem? read)
 
-private abbrev ScanCursor := Usize × Usize
+abbrev ScanCursor := Usize × Usize
 
-private def ScanAt {α : Type} (meaning : Usize → Option α → Prop)
+def ScanAt {α : Type} (meaning : Usize → Option α → Prop)
     (start : ScanCursor) (answer : Option α × Usize) : Prop :=
   answer.2.val ≤ start.1.val ∧ meaning start.2 answer.1
 
-private def ScanStep {α : Type} (valid : Usize → Prop) (meaning : Usize → Option α → Prop)
+def ScanStep {α : Type} (valid : Usize → Prop) (meaning : Usize → Option α → Prop)
     (start : ScanCursor) : ControlFlow ScanCursor (Option α × Usize) → Prop
   | .done answer => ScanAt meaning start answer
   | .cont next =>
     next.1.val < start.1.val ∧ valid next.2 ∧ ∀ answer, ScanAt meaning next answer → ScanAt meaning start answer
 
-private theorem metered_scan {α : Type} {body : ScanCursor → Result (ControlFlow ScanCursor (Option α × Usize))}
-    {valid : Usize → Prop} {meaning : Usize → Option α → Prop}
-    (progress : ∀ current, valid current.2 → ∀ event, body current = .ok event → ScanStep valid meaning current event)
-    {start : ScanCursor} {answer : Option α × Usize} (eligible : valid start.2)
-    (ran : loop body start = .ok answer) : ScanAt meaning start answer := by
-  generalize rank : start.1.val = credits
+/-- Induct on the remaining credits of an extracted loop with a checked continuation. -/
+theorem metered_loop {cursor output : Type} {body : cursor → Result (ControlFlow cursor output)}
+    {fuel : cursor → Nat} {valid : cursor → Prop} {meaning : cursor → output → Prop}
+    (progress : ∀ current, valid current → ∀ event, body current = .ok event →
+      match event with
+      | .done answer => meaning current answer
+      | .cont next => fuel next < fuel current ∧ valid next ∧
+          ∀ answer, meaning next answer → meaning current answer)
+    {start : cursor} {answer : output} (eligible : valid start)
+    (ran : loop body start = .ok answer) : meaning start answer := by
+  generalize rank : fuel start = credits
   induction credits using Nat.strong_induction_on generalizing start with
   | h credits ih =>
     rw [loop.eq_1] at ran
@@ -1036,9 +1041,19 @@ private theorem metered_scan {α : Type} {body : ScanCursor → Result (ControlF
       obtain rfl := (Result.ok_injective rest).symm
       exact checked
     | cont next =>
-      exact checked.2.2 answer (ih next.1.val (rank ▸ checked.1) checked.2.1 rest rfl)
+      exact checked.2.2 answer (ih (fuel next) (rank ▸ checked.1) checked.2.1 rest rfl)
 
-private theorem stop_scan {α : Type} {valid : Usize → Prop} {meaning : Usize → Option α → Prop}
+theorem metered_scan {α : Type} {body : ScanCursor → Result (ControlFlow ScanCursor (Option α × Usize))}
+    {valid : Usize → Prop} {meaning : Usize → Option α → Prop}
+    (progress : ∀ current, valid current.2 → ∀ event, body current = .ok event → ScanStep valid meaning current event)
+    {start : ScanCursor} {answer : Option α × Usize} (eligible : valid start.2)
+    (ran : loop body start = .ok answer) : ScanAt meaning start answer := by
+  refine metered_loop (fuel := fun cursor => cursor.1.val) (valid := fun cursor => valid cursor.2)
+    (meaning := ScanAt meaning) ?_ eligible ran
+  intro current validAt event stepped
+  cases event <;> exact progress current validAt _ stepped
+
+theorem stop_scan {α : Type} {valid : Usize → Prop} {meaning : Usize → Option α → Prop}
     {start : ScanCursor} {event : ControlFlow ScanCursor (Option α × Usize)}
     {result : Option α} {left : Usize}
     (spent : left.val ≤ start.1.val) (proved : meaning start.2 result)
@@ -1047,7 +1062,7 @@ private theorem stop_scan {α : Type} {valid : Usize → Prop} {meaning : Usize 
   obtain rfl := (Result.ok_injective ran).symm
   exact ⟨spent, proved⟩
 
-private theorem next_scan {α : Type} {valid : Usize → Prop} {meaning : Usize → Option α → Prop}
+theorem next_scan {α : Type} {valid : Usize → Prop} {meaning : Usize → Option α → Prop}
     {start : ScanCursor} {event : ControlFlow ScanCursor (Option α × Usize)} {left : Usize}
     (spent : left.val < start.1.val)
     (validNext : ∀ i, i.val = start.2.val + 1 → valid i)
@@ -1340,7 +1355,7 @@ private theorem contradictory_sorts_exact {pattern tape scope spell key S σ sta
             exact refuted rfl
   · exact stop_scan le_rfl (by simp [meaning]) executed
 
-/-- The native observation respects its budget and every verdict is exact. -/
+/-- The native observation preserves bindings and every returned verdict is exact. -/
 theorem window_observation {pattern tape scope nodes spell key S σ env handles}
     {bindings after : Vec Binding} {fuel remaining : Usize} {result : Option Bool}
     {guards : List Pat} {window : source.Window}
@@ -1351,45 +1366,30 @@ theorem window_observation {pattern tape scope nodes spell key S σ env handles}
     (realizes : Realizes scope nodes spell key env σ)
     (ran : span_match.observe_guards scope nodes pattern handles window bindings fuel =
       .ok (result, after, remaining)) :
-    remaining.val ≤ fuel.val ∧
+    remaining.val ≤ fuel.val ∧ SpanBindings.At after env ∧
       ∀ out, result = some out → (out = true ↔ ∀ c ∈ guards, c.bind σ ∈ S.interp) := by
   unfold span_match.observe_guards at ran
   obtain ⟨⟨verdict, next, balance⟩, tested, working⟩ := returnedBind ran
-  have prior := bound_window_observation known automaton typed bound realizes tested
+  obtain ⟨observed, kept, exactAt⟩ := bound_window_observation known automaton typed bound realizes tested
   cases verdict with
   | some answer =>
-    obtain ⟨rfl, _, rfl⟩ := Prod.mk.inj (Result.ok_injective working)
-    exact prior
+    obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective working)
+    exact ⟨observed, kept, exactAt⟩
   | none =>
     obtain ⟨⟨contradiction, left⟩, refuted, finished⟩ := returnedBind working
     obtain ⟨stateAt, model⟩ := automaton
     have checked := contradictory_sorts_exact (σ := σ) known model typed refuted
     cases contradiction with
     | none =>
-      obtain ⟨rfl, _, rfl⟩ := Prod.mk.inj (Result.ok_injective finished)
-      exact ⟨checked.1.trans prior.1, by simp⟩
+      obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective finished)
+      exact ⟨checked.1.trans observed, kept, by simp⟩
     | some witness =>
       cases witness
-      obtain ⟨rfl, _, rfl⟩ := Prod.mk.inj (Result.ok_injective finished)
-      refine ⟨checked.1.trans prior.1, ?_⟩
+      obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective finished)
+      refine ⟨checked.1.trans observed, kept, ?_⟩
       intro answer returned
       obtain rfl := (Option.some.inj returned).symm
       simp [checked.2 rfl]
-
-/-- A returned Boolean is exact for every assignment extending the bindings. -/
-theorem window_exact {pattern tape scope nodes spell key S σ env handles}
-    {bindings after : Vec Binding} {fuel remaining : Usize} {out : Bool}
-    {guards : List Pat} {window : source.Window}
-    (known : GroundCertificate.ScopeAt tape scope spell key S)
-    (automaton : GroundAutomaton.AutomatonAt tape scope.automaton spell S)
-    (typed : WindowAt pattern tape spell handles window guards)
-    (bound : SpanBindings.At bindings env)
-    (realizes : Realizes scope nodes spell key env σ)
-    (ran : span_match.observe_guards scope nodes pattern handles window bindings fuel =
-      .ok (some out, after, remaining)) :
-    remaining.val ≤ fuel.val ∧ (out = true ↔ ∀ c ∈ guards, c.bind σ ∈ S.interp) := by
-  obtain ⟨budget, decided⟩ := window_observation known automaton typed bound realizes ran
-  exact ⟨budget, decided out rfl⟩
 
 theorem source_window_at {tape scope spell key S}
     {span : SourceCertificate.RawSpan} {left right : Usize} {window : source.Window}
@@ -1413,27 +1413,6 @@ theorem source_window_at {tape scope spell key S}
   obtain ⟨id, stored, shape⟩ := typed.terms i raw (Nat.zero_le _) selected
   exact ⟨id, by simpa only [deref_list, ← known.guards] using stored,
     .source (by simp only [deref_list, known.terms]) shape⟩
-
-theorem guards_exact {tape scope nodes spell key S σ env}
-    {bindings after : Vec Binding} {fuel remaining : Usize} {out : Bool}
-    {span : SourceCertificate.RawSpan} {left right : Usize} {window : source.Window}
-    (known : GroundCertificate.ScopeAt tape scope spell key S)
-    (automaton : GroundAutomaton.AutomatonAt tape scope.automaton spell S)
-    (typed : SourceCertificate.SpanAt tape span left right window)
-    (bound : SpanBindings.At bindings env)
-    (realizes : Realizes scope nodes spell key env σ)
-    (ran : span_match.source_guards scope nodes window bindings fuel = .ok (some out, after, remaining)) :
-    remaining.val ≤ fuel.val ∧ (out = true ↔
-      ∀ c ∈ (SourceCertificate.sourceSpan span).c, c.bind σ ∈ S.interp) := by
-  unfold span_match.source_guards at ran
-  obtain ⟨prior, cached, resumed⟩ := returnedBind ran
-  cases prior with
-  | some verdict =>
-    obtain ⟨same, _, rfl⟩ := Prod.mk.inj (Result.ok_injective resumed)
-    cases Option.some.inj same
-    exact ⟨Nat.le_refl _, GroundCertificate.guards_correct known typed cached σ⟩
-  | none =>
-    exact window_exact known automaton (source_window_at known typed) bound realizes resumed
 
 private theorem decoded_node {nodes : Slice Node} {spell : Nat → Sym} {width : Nat}
     {view : Runtime.Term.View} {pat : Pat} {node : Node}
