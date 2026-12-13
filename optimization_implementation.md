@@ -68,8 +68,10 @@ remaining backend capabilities are tracked below.
 - [x] Resume cardinality and emptiness observations across budgets on
   published family circuits. Count distinct pairs when checked column
   restrictions justify sums or products, and report unknown otherwise.
+- [x] Materialize a checked family descriptor without copying its source
+  terms, span guards, or table rows. Read finite table pairs by index.
 - [ ] Extend exact family operations to additional symbolic formats and
-  support restriction, projection and enumeration.
+  support restriction, projection and ground enumeration of composite families.
 
 ## Executable verification boundary
 
@@ -123,6 +125,9 @@ entries to their checked denotation. `public_root_contains` derives that typing
 from the public trace and relates membership to the original query.
 `FamilyCount.advance_exact` relates the resumable counts to the distinct
 ground pairs denoted by each circuit and bounds work by the requested budget.
+`FamilyViews.public_span` ties borrowed span endpoints and ordered guards
+to the typed source. `FamilyViews.rows_enumerate` relates indexed table reads
+to the table's exact relation.
 
 `lean/RwLog/Trusted/` defines the source denotation.
 `lean/RwLog/Optimized/Epoch{Reference,Trace,Laws,Symbolic}.lean` contains the
@@ -157,6 +162,10 @@ without a decision leaves membership undecided.
 per credit. It shares child counts, distinguishes infinite results, and only
 adds counts for disjoint union operands. Counts for unsupported spans and
 overlapping finite operands can remain unknown.
+`AnswerFamily::materialize` returns a borrowed view of one circuit
+descriptor. Span endpoints and guards are source DAG handles, and table
+views read the existing sorted rows. Compound nodes retain links to their
+operands in the same family.
 `AnswerFamily::ground_pair` returns source handles for singletons and tables.
 `AnswerFamily::source_node` reads their nodes from the checked source DAG.
 When a conjunction or composition has a checked empty operand, the circuit

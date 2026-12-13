@@ -798,6 +798,29 @@ inductive span_match.Task where
 | Match : Std.Usize → family_membership.Port → span_match.Task
 | Equal : family_membership.Port → family_membership.Port → span_match.Task
 
+/-- [rwlog_certificate::family_view::SymbolicSpan]
+    Source: 'certificate/src/family_view.rs', lines 11:0-15:1
+    Visibility: public -/
+structure family_view.SymbolicSpan where
+  left : Std.Usize
+  right : Std.Usize
+  guards : Slice Std.Usize
+
+/-- [rwlog_certificate::family_view::GroundRows]
+    Source: 'certificate/src/family_view.rs', lines 19:0-21:1
+    Visibility: public -/
+structure family_view.GroundRows where
+  rows : Slice table.Row
+
+/-- [rwlog_certificate::family_view::FamilyView]
+    Source: 'certificate/src/family_view.rs', lines 42:0-46:1
+    Visibility: public -/
+@[discriminant isize]
+inductive family_view.FamilyView where
+| Span : family_view.SymbolicSpan → family_view.FamilyView
+| Table : family_view.GroundRows → family_view.FamilyView
+| Circuit : family.FamilyNode → family_view.FamilyView
+
 /-- [rwlog_certificate::gate::Status]
     Source: 'certificate/src/gate.rs', lines 17:0-21:1
     Visibility: public -/
@@ -1184,7 +1207,7 @@ structure publication.Ledger where
   length : Std.U128
 
 /-- [rwlog_certificate::query::ExactAnswer]
-    Source: 'certificate/src/query.rs', lines 13:0-16:1
+    Source: 'certificate/src/query.rs', lines 14:0-17:1
     Visibility: public -/
 @[discriminant isize]
 inductive query.ExactAnswer where
@@ -1192,7 +1215,7 @@ inductive query.ExactAnswer where
 | Family : family.FamilyId → query.ExactAnswer
 
 /-- [rwlog_certificate::query::Offer]
-    Source: 'certificate/src/query.rs', lines 18:0-21:1
+    Source: 'certificate/src/query.rs', lines 19:0-22:1
     Visibility: public -/
 @[discriminant isize]
 inductive query.Offer where
@@ -1200,21 +1223,21 @@ inductive query.Offer where
 | Partial : table.TableClaim → query.Offer
 
 /-- [rwlog_certificate::query::PublishedFamily]
-    Source: 'certificate/src/query.rs', lines 24:0-28:1 -/
+    Source: 'certificate/src/query.rs', lines 25:0-29:1 -/
 structure query.PublishedFamily where
   root : family.FamilyId
   index : Std.Usize
   «end» : Std.Usize
 
 /-- [rwlog_certificate::query::Admission]
-    Source: 'certificate/src/query.rs', lines 30:0-33:1 -/
+    Source: 'certificate/src/query.rs', lines 31:0-34:1 -/
 @[discriminant isize]
 inductive query.Admission where
 | Exact : family.FamilyClaim → family.CheckState → query.Admission
 | Partial : table.TableClaim → table.CheckState → query.Admission
 
 /-- [rwlog_certificate::query::Advance]
-    Source: 'certificate/src/query.rs', lines 54:0-59:1
+    Source: 'certificate/src/query.rs', lines 55:0-60:1
     Visibility: public -/
 structure query.Advance where
   report : gate.Advance
@@ -1223,7 +1246,7 @@ structure query.Advance where
   «end» : Std.U128
 
 /-- [rwlog_certificate::query::Query]
-    Source: 'certificate/src/query.rs', lines 61:0-69:1
+    Source: 'certificate/src/query.rs', lines 62:0-70:1
     Visibility: public -/
 structure query.Query where
   «protected» : gate.Query

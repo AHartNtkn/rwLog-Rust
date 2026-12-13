@@ -879,6 +879,24 @@ theorem pair_ground {scope : ground.Scope} {claim : family.FamilyClaim} {id left
     scope.input.term_ground.val[left.val]? = some true ∧ scope.input.term_ground.val[right.val]? = some true :=
   GroundCertificate.pair_flags (pair_seed node (entry_receipts (checked_source_entry accepted found)).1)
 
+theorem table_source {scope : ground.Scope} {claim : family.FamilyClaim} {id demand : Usize}
+    {entry : family.ClaimEntry} (accepted : CheckedPrefix scope claim .Accepted)
+    (found : claim.entries.val[id.val]? = some entry) (node : entry.node = .Table demand) :
+    ∃ snapshot rows, claim.table = some snapshot ∧ table.rows snapshot demand = .ok (some rows) := by
+  have checked := (entry_receipts (checked_source_entry accepted found)).1
+  simp only [family.source_valid, node, read_vec, bind_ok] at checked
+  cases held : claim.table with
+  | none => simp [held] at checked
+  | some snapshot =>
+    simp only [held] at checked
+    split at checked
+    · rw [TableScan.rows_eval, bind_ok] at checked
+      cases stored : TableScan.selected snapshot (TableScan.unbound demand) with
+      | none => simp [stored] at checked
+      | some rows => exact ⟨snapshot, rows, rfl,
+          (TableScan.rows_eval _ _).trans (congrArg Result.ok stored)⟩
+    · simp at checked
+
 theorem span_source {scope : ground.Scope} {claim : family.FamilyClaim} {id address : Usize}
     {entry : family.ClaimEntry} (accepted : CheckedPrefix scope claim .Accepted)
     (found : claim.entries.val[id.val]? = some entry) (node : entry.node = .Span address) :

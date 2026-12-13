@@ -7,6 +7,7 @@ mod validation;
 
 pub use rwlog_certificate::family::{FamilyId, FamilyNode};
 pub use rwlog_certificate::family_cardinality::{Cardinality, FamilyCount};
+pub use rwlog_certificate::family_view::{FamilyView, GroundRows, SymbolicSpan};
 pub use rwlog_certificate::query::ExactAnswer as Answer;
 pub use rwlog_graph::{
     Expr, SourceProgram, SourceSortCase, SourceSortDef, SourceSortDefault, SourceTerm, Span,
@@ -164,6 +165,12 @@ impl<'query> AnswerFamily<'query> {
     /// Read a source DAG descriptor for a term returned by a ground family.
     pub fn source_node(&self, id: TermId) -> Option<Node> {
         self.checked.source_node(id)
+    }
+
+    /// Borrow one checked descriptor, including its span guards or table rows.
+    /// Each read uses one credit. Circuit links address the same answer view.
+    pub fn materialize(&self, id: FamilyId, work: usize) -> Option<FamilyView<'query>> {
+        self.checked.materialize(id, work)
     }
 
     /// Decide membership in a compiled family for a pair of ground terms.
