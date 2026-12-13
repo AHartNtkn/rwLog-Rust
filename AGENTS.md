@@ -7,7 +7,7 @@ The goal of this repository is a **single, high-performance, Lean-verified Rust 
 ## 1. Verify the Live Public Entry Point First
 
 - **Work top-down from the public Rust API (`start` / `advance`), not bottom-up.**
-  Establish an end-to-end correctness theorem on the actual public entry point—covering soundness, completeness, symbolic coverage, honest completion, and preservation of reference termination—even on a minimal runtime core, and keep that theorem closed on every change.
+  Establish an end-to-end correctness theorem on the actual public entry point—covering soundness, completeness, symbolic coverage, honest completion, and preservation of reference termination—even on a minimal runtime core, and keep that theorem closed on every change. Prove liveness properties (completeness, symbolic coverage, and termination preservation) **universally** over arbitrary untrusted optimizer offers, budgets, and schedules, not existentially by disabling optimization.
 - **No unverified integration gaps.** Internal datatype lemmas, abstract proofs over opaque traits, and standalone leaf checkers do not verify the engine until they are connected to the live public entry point.
 - **Integrate every change behind the verified boundary.** New optimizations, representations, and backends must connect directly into the verified public path as they are built.
 
@@ -25,6 +25,9 @@ Every component that affects public outputs or completion must be verified—eit
 - **Certificate-gate complex or `std`-heavy fast paths when direct extraction is impractical:**
   - Indexed joins, hash-based tables, learning/replay, specialized solvers, and concurrent execution may live outside extraction **only if** they cannot directly publish answers or declare completion.
   - Every answer, compact answer family, pruning, or completion claim produced by unextracted code must be validated by the directly extracted gatekeeper and checker before taking effect.
+- **Keep the extracted checking surface compact, reusable, and budgeted:**
+  - Reuse existing verified kernels and prefer small, general, composable checkers over adding new extracted modules or duplicating proof stacks per backend.
+  - Make certificate validation budgeted and resumable so large untrusted offers cannot starve protected progress or violate per-call work bounds, and discard transient derivation witnesses once verification succeeds.
 - **Do not invert the boundary:**
   - Do not bolt runtime proof-tape generation onto a small reference/fallback lane that is cleaner and faster to verify directly.
   - Do not leave unextracted fast paths ungated.
@@ -49,6 +52,7 @@ Every component that affects public outputs or completion must be verified—eit
 ## 5. Build Shared Core Architecture and Preserve Performance
 
 - **Core architecture before leaf features:** Build the shared foundations required by `optimization_specification.md`—a single hint-free public API with automatic internal dispatch, compositional subexpressions, compact/polymorphic answer representations, sublinear indexed lookups, structural sharing on fork, and pluggable solver interfaces—before adding specialized leaf optimizations.
+- **Generalize core representations before polishing narrow fragments:** Establish the general first-order model required by the spec (dynamic term arenas, symbolic spans and constraints, multi-variable relational interfaces, and parameterized demands) rather than building deep stacks of verified operations over artificially restricted subsets that must later be re-proved.
 - **Keep hot paths fast:** Core lookup structures must meet their asymptotic complexity requirements (sublinear/indexed, not linear scans). Do not attach heavy verification bookkeeping or provenance tracking to hot runtime state; keep any runtime certificates compact and allocation-free to check.
 
 ---
