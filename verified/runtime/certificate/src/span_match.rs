@@ -108,6 +108,24 @@ enum Task {
     Equal(Port, Port),
 }
 
+enum Comparison {
+    Equal,
+    Different,
+    Children((Port, Port), (Port, Port)),
+}
+
+fn compare_heads(left: Port, right: Port, a: Node, b: Node) -> Option<Comparison> {
+    match (a, b) {
+        (Node::Var(_), _) | (_, Node::Var(_)) => None,
+        (Node::Sym(a), Node::Sym(b)) if a == b => Some(Comparison::Equal),
+        (Node::App(f, a), Node::App(g, b)) => Some(Comparison::Children(
+            (child(left, f), child(right, g)),
+            (child(left, a), child(right, b)),
+        )),
+        _ => Some(Comparison::Different),
+    }
+}
+
 fn match_ports(
     input: &Input,
     nodes: &[Node],
@@ -163,15 +181,76 @@ fn match_ports(
                 let Some(b) = port_node(input, nodes, right) else {
                     return None;
                 };
-                match (a, b) {
-                    (Node::Var(_), _) | (_, Node::Var(_)) => return None,
-                    (Node::Sym(a), Node::Sym(b)) if a == b => (),
-                    (Node::App(f, a), Node::App(g, b)) => {
-                        stack_push(&mut stack, Task::Equal(child(left, a), child(right, b)));
-                        stack_push(&mut stack, Task::Equal(child(left, f), child(right, g)));
+                match compare_heads(left, right, a, b) {
+                    None => return None,
+                    Some(Comparison::Equal) => (),
+                    Some(Comparison::Different) => return Some(false),
+                    Some(Comparison::Children(functions, arguments)) => {
+                        stack_push(&mut stack, Task::Equal(arguments.0, arguments.1));
+                        stack_push(&mut stack, Task::Equal(functions.0, functions.1));
                     }
-                    _ => return Some(false),
                 }
+            }
+        }
+    }
+    Some(true)
+}
+
+fn bound_head(
+    input: &Input,
+    nodes: &[Node],
+    port: Port,
+    bindings: &mut Vec<Binding>,
+    fuel: &mut usize,
+) -> Option<(Port, Node)> {
+    match port_node(input, nodes, port) {
+        Some(Node::Var(slot)) => {
+            let Some(Some(bound)) = lookup_binding(bindings, slot, None, fuel) else {
+                return None;
+            };
+            let Some(head) = port_node(input, nodes, bound) else {
+                return None;
+            };
+            Some((bound, head))
+        }
+        Some(head) => Some((port, head)),
+        None => None,
+    }
+}
+
+fn bound_equal(
+    input: &Input,
+    nodes: &[Node],
+    left: Port,
+    right: Port,
+    bindings: &mut Vec<Binding>,
+    fuel: &mut usize,
+) -> Option<bool> {
+    let mut stack = Stack {
+        slots: Vec::new(),
+        used: 0,
+    };
+    stack_push(&mut stack, (left, right));
+    while let Some((left, right)) = stack_pop(&mut stack) {
+        if !spend(fuel) {
+            return None;
+        }
+        if same_port(left, right) {
+            continue;
+        }
+        let Some((left, a)) = bound_head(input, nodes, left, bindings, fuel) else {
+            return None;
+        };
+        let Some((right, b)) = bound_head(input, nodes, right, bindings, fuel) else {
+            return None;
+        };
+        match compare_heads(left, right, a, b) {
+            None => return None,
+            Some(Comparison::Equal) => (),
+            Some(Comparison::Different) => return Some(false),
+            Some(Comparison::Children(functions, arguments)) => {
+                stack_push(&mut stack, arguments);
+                stack_push(&mut stack, functions);
             }
         }
     }
@@ -256,7 +335,21 @@ fn bound_guard(
         return None;
     };
     let Some(name) = ground::symbol(scope.input, function) else {
-        return None;
+        let Some((left, right)) = ground::disequality_arguments(scope.input, function, argument)
+        else {
+            return None;
+        };
+        let Some(equal) = bound_equal(
+            scope.input,
+            nodes,
+            Port::Key(left),
+            Port::Key(right),
+            bindings,
+            fuel,
+        ) else {
+            return None;
+        };
+        return Some(!equal);
     };
     let Some(column) = ground::sort_column(scope.automaton, name) else {
         return Some(false);

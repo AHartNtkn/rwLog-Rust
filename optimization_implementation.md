@@ -68,8 +68,9 @@ remaining backend capabilities are tracked below.
 - [x] Match both endpoints of a symbolic span through one set of scoped
   bindings. Decide unary sort guards on bound compound terms using the
   checked sort automaton.
-- [ ] Decide disequality after matching symbolic endpoints and solve
-  constraints on variables left free by both endpoints.
+- [x] Decide disequality on compound terms after matching symbolic endpoints.
+  Compare borrowed DAG views through the same slot bindings and fuel budget.
+- [ ] Solve residual constraints on variables left free by both endpoints.
 - [x] Resume cardinality and emptiness observations across budgets on
   published family circuits. Count distinct pairs when checked column
   restrictions justify sums or products, and report unknown otherwise.
@@ -169,8 +170,9 @@ Startup verifies the optional builtin `!=` ID against the original UTF-8
 spelling. The guard cache decides ground disequality on canonical handles.
 For symbolic spans, the checker matches both endpoints against borrowed DAG
 views. Repeated variables must agree structurally. The same automaton decides
-unary guards once their arguments are bound. Exhausted fuel or a guard
-without a decision leaves membership undecided.
+unary guards once their arguments are bound. Disequality reuses the binding
+index and structural head comparison without substituting into new terms.
+Exhausted fuel or a guard without a decision leaves membership undecided.
 `AnswerFamily::cardinality` starts an observation with one circuit entry
 per credit. It shares child counts, distinguishes infinite results, and only
 adds counts for disjoint union operands. Counts for unsupported spans and

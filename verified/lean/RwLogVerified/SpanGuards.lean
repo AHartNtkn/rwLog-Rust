@@ -2,6 +2,7 @@ import RwLogVerified.FamilyKeys
 import RwLogVerified.GroundAutomaton
 import RwLogVerified.RecurrenceMembership
 import RwLogVerified.SpanBindings
+import RwLogVerified.SpanEndpoints
 
 /-! Exact decisions for the extracted guarded-span membership traversal. -/
 namespace RwLogVerified.SpanGuards
@@ -34,6 +35,47 @@ private theorem realized_view {tape scope nodes spell key S env σ slot port}
   cases port with
   | Term id => exact .external typed
   | Key id => exact .key (typed.2 ▸ (known.keys id.val).mp typed.1)
+
+private theorem raw_unique {symbols records id a b}
+    (first : TermAt symbols records id a) (second : TermAt symbols records id b) : a = b := by
+  induction first generalizing b with
+  | var read =>
+    cases second with
+    | var other =>
+      cases Option.some.inj (read.symm.trans other)
+      rfl
+    | sym other _ | app other _ _ _ _ => cases Option.some.inj (read.symm.trans other)
+  | sym read named =>
+    cases second with
+    | var other | app other _ _ _ _ => cases Option.some.inj (read.symm.trans other)
+    | sym other label =>
+      cases Option.some.inj (read.symm.trans other)
+      cases Option.some.inj (named.symm.trans label)
+      rfl
+  | app read _ _ _ _ ihLeft ihRight =>
+    cases second with
+    | var other | sym other _ => cases Option.some.inj (read.symm.trans other)
+    | app other _ _ left right =>
+      cases Option.some.inj (read.symm.trans other)
+      rw [ihLeft left, ihRight right]
+
+private theorem view_unique {tape scope nodes spell key S σ port a b}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (first : ViewAt tape scope nodes spell σ port a)
+    (second : ViewAt tape scope nodes spell σ port b) : a = b := by
+  cases first with
+  | raw lhs =>
+    cases second with
+    | raw rhs => rw [raw_unique lhs rhs]
+    | key rhs => exact GroundCertificate.ground_pattern known.spells lhs (known.terms.symm ▸ rhs) σ
+  | key lhs =>
+    cases second with
+    | raw rhs => exact (GroundCertificate.ground_pattern known.spells rhs (known.terms.symm ▸ lhs) σ).symm
+    | key rhs => exact SourceIndex.GroundAt.functional lhs rhs
+  | external lhs =>
+    cases second with
+    | external rhs =>
+      exact SpanEndpoints.port_unique (input := scope.input) (key := key) (port := .Term _) lhs rhs
 
 private def child (port : Port) (id : Usize) : Port :=
   match port with
@@ -112,6 +154,247 @@ private theorem spend_exact {fuel remaining : Usize} {used : Bool}
   cases used with
   | false => exact ⟨by simpa using counted.symm.le, by simp⟩
   | true => exact ⟨by simp at counted; omega, by simp at counted; omega⟩
+
+private theorem bound_head_exact {tape scope nodes spell key S σ env port value}
+    {bindings after : Vec Binding} {fuel balance : Usize} {result : Option (Port × Node)}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (realizes : Realizes scope nodes spell key env σ) (bound : SpanBindings.At bindings env)
+    (typed : ViewAt tape scope nodes spell σ port value)
+    (ran : span_match.bound_head scope.input nodes port bindings fuel = .ok (result, after, balance)) :
+    balance.val ≤ fuel.val ∧ SpanBindings.At after env ∧
+      ∀ p node, result = some (p, node) → HeadAt tape scope nodes spell σ p value node := by
+  obtain ⟨node, read, head⟩ := head_at known typed
+  unfold span_match.bound_head at ran
+  rw [read, bind_ok] at ran
+  cases node with
+  | Sym _ | App _ _ =>
+    obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective ran)
+    exact ⟨Nat.le_refl _, bound, by rintro p node eq; cases Option.some.inj eq; exact head⟩
+  | Var slot =>
+    obtain ⟨⟨previous, next, remaining⟩, lookup, rest⟩ := returnedBind ran
+    obtain ⟨used, atNext, exactSlot⟩ := SpanBindings.lookup_read bound lookup
+    cases previous with
+    | none =>
+      obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective rest)
+      exact ⟨used, atNext, by simp⟩
+    | some found =>
+      cases found with
+      | none =>
+        obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective rest)
+        exact ⟨used, atNext, by simp⟩
+      | some selected =>
+        change value = σ slot.val at head
+        have observed := realized_view known realizes (exactSlot _ rfl).symm
+        obtain ⟨actual, readBound, headBound⟩ := head_at known (head ▸ observed)
+        obtain ⟨seen, readSelected, rest⟩ := returnedBind rest
+        obtain rfl := Result.ok_injective (readSelected.symm.trans readBound)
+        obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective rest)
+        exact ⟨used, atNext, by rintro p node eq; cases Option.some.inj eq; exact headBound⟩
+
+private def PortPair := Port × Port
+
+private def PairAt (tape : source.SourceTape) (scope : ground.Scope) (nodes : Slice Node)
+    (spell : Nat → Sym) (σ : Nat → GTerm) (ports : PortPair) (equal : Prop) : Prop :=
+  ∃ a b, ViewAt tape scope nodes spell σ ports.1 a ∧ ViewAt tape scope nodes spell σ ports.2 b ∧
+    (a = b ↔ equal)
+
+private inductive PairsAt (tape : source.SourceTape) (scope : ground.Scope) (nodes : Slice Node)
+    (spell : Nat → Sym) (σ : Nat → GTerm) : List PortPair → Prop → Prop where
+  | nil : PairsAt tape scope nodes spell σ [] True
+  | cons {ports equal rest holds} (pair : PairAt tape scope nodes spell σ ports equal)
+      (tail : PairsAt tape scope nodes spell σ rest holds) :
+      PairsAt tape scope nodes spell σ (ports :: rest) (equal ∧ holds)
+
+private def ComparisonAt (tape : source.SourceTape) (scope : ground.Scope) (nodes : Slice Node)
+    (spell : Nat → Sym) (σ : Nat → GTerm) (a b : GTerm) : Option span_match.Comparison → Prop
+  | none => True
+  | some .Equal => a = b
+  | some .Different => a ≠ b
+  | some (.Children functions arguments) => ∃ sameFunction sameArgument,
+      PairAt tape scope nodes spell σ functions sameFunction ∧
+      PairAt tape scope nodes spell σ arguments sameArgument ∧
+      (a = b ↔ sameFunction ∧ sameArgument)
+
+private theorem comparison_exact {tape scope nodes spell σ left right a b first second result}
+    (distinct : Function.Injective spell)
+    (lhs : HeadAt tape scope nodes spell σ left a first)
+    (rhs : HeadAt tape scope nodes spell σ right b second)
+    (ran : span_match.compare_heads left right first second = .ok result) :
+    ComparisonAt tape scope nodes spell σ a b result := by
+  cases first <;> cases second <;> simp only [span_match.compare_heads, child_eq, bind_ok] at ran
+  all_goals try (obtain rfl := (Result.ok_injective ran).symm; trivial)
+  · rename_i l r
+    change a = .sym (spell l.val) at lhs
+    change b = .sym (spell r.val) at rhs
+    split at ran
+    · rename_i same
+      obtain rfl := (Result.ok_injective ran).symm
+      exact lhs.trans (same ▸ rhs.symm)
+    · rename_i other
+      obtain rfl := (Result.ok_injective ran).symm
+      intro eq
+      exact other (UScalar.eq_of_val_eq (distinct (Term.sym.inj (lhs.symm.trans (eq.trans rhs)))))
+  · obtain rfl := (Result.ok_injective ran).symm
+    obtain ⟨b₁, b₂, rfl, _, _⟩ := rhs
+    rw [lhs]
+    intro impossible
+    cases impossible
+  · obtain rfl := (Result.ok_injective ran).symm
+    obtain ⟨a₁, a₂, rfl, _, _⟩ := lhs
+    rw [rhs]
+    intro impossible
+    cases impossible
+  · obtain rfl := (Result.ok_injective ran).symm
+    obtain ⟨a₁, a₂, rfl, lhs₁, lhs₂⟩ := lhs
+    obtain ⟨b₁, b₂, rfl, rhs₁, rhs₂⟩ := rhs
+    exact ⟨a₁ = b₁, a₂ = b₂, ⟨_, _, lhs₁, rhs₁, Iff.rfl⟩,
+      ⟨_, _, lhs₂, rhs₂, Iff.rfl⟩, Iff.of_eq (Term.app.injEq ..)⟩
+
+private abbrev EqualityCursor := rwlog_graph.lowering.Stack PortPair × Vec Binding × Usize
+
+private abbrev EqualityOutput := Option Bool × Vec Binding × Usize
+
+private def EqualityFinished (env : Nat → Option Port) (holds : Prop) (fuel : Usize)
+    (out : EqualityOutput) : Prop :=
+  out.2.2.val ≤ fuel.val ∧ SpanBindings.At out.2.1 env ∧
+    ∀ answer, out.1 = some answer → (answer = true ↔ holds)
+
+private def EqualityContinues (tape : source.SourceTape) (scope : ground.Scope) (nodes : Slice Node)
+    (spell : Nat → Sym) (σ : Nat → GTerm) (env : Nat → Option Port)
+    (holds : Prop) (cursor : EqualityCursor) : Prop :=
+  SpanBindings.At cursor.2.1 env ∧ ∃ pending required,
+    StackAt cursor.1 pending ∧ PairsAt tape scope nodes spell σ pending required ∧ (required ↔ holds)
+
+private def EqualityProgress (tape : source.SourceTape) (scope : ground.Scope) (nodes : Slice Node)
+    (spell : Nat → Sym) (σ : Nat → GTerm) (env : Nat → Option Port) (holds : Prop) (fuel : Usize) :
+    ControlFlow EqualityCursor EqualityOutput → Prop
+  | .done out => EqualityFinished env holds fuel out
+  | .cont more => more.2.2.val < fuel.val ∧ EqualityContinues tape scope nodes spell σ env holds more
+
+private theorem equality_step {tape scope nodes spell key S σ env required}
+    {stack : rwlog_graph.lowering.Stack PortPair} {bindings : Vec Binding} {fuel : Usize}
+    {pending : List PortPair} {out : ControlFlow EqualityCursor EqualityOutput}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (realizes : Realizes scope nodes spell key env σ) (bound : SpanBindings.At bindings env)
+    (atStack : StackAt stack pending) (atPairs : PairsAt tape scope nodes spell σ pending required)
+    (ran : span_match.bound_equal_loop.body scope.input nodes stack bindings fuel = .ok out) :
+    EqualityProgress tape scope nodes spell σ env required fuel out := by
+  unfold span_match.bound_equal_loop.body at ran
+  obtain ⟨⟨item, dropped⟩, popped, rest⟩ := returnedBind ran
+  obtain ⟨top, tail⟩ := stack_pop_sound atStack popped
+  cases atPairs with
+  | nil =>
+    change item = none at top
+    subst item
+    obtain rfl := (Result.ok_injective rest).symm
+    exact ⟨Nat.le_refl _, bound, by simp⟩
+  | @cons ports equal pending holds pair atTail =>
+    change item = some ports at top
+    subst item
+    obtain ⟨left, right⟩ := ports
+    obtain ⟨a, b, lhs, rhs, meaning⟩ := pair
+    obtain ⟨⟨used, remaining⟩, paid, branch⟩ := returnedBind rest
+    obtain ⟨budget, decreases⟩ := spend_exact paid
+    cases used with
+    | false =>
+      obtain rfl := (Result.ok_injective branch).symm
+      exact ⟨budget, bound, by simp⟩
+    | true =>
+      have smaller := decreases rfl
+      obtain ⟨same, compared, further⟩ := returnedBind branch
+      cases same with
+      | true =>
+        have samePort : left = right := by
+          cases left <;> cases right <;> simp_all [span_match.same_port]
+        subst right
+        have agrees := meaning.mp (view_unique known lhs rhs)
+        obtain rfl := (Result.ok_injective further).symm
+        exact ⟨smaller, bound, _, holds, tail, atTail, by simp [agrees]⟩
+      | false =>
+        obtain ⟨⟨first, after, balance⟩, readLeft, next⟩ := returnedBind further
+        obtain ⟨leftFuel, leftBound, leftHead⟩ := bound_head_exact known realizes bound lhs readLeft
+        have leftSmaller := Nat.lt_of_le_of_lt leftFuel smaller
+        cases first with
+        | none =>
+          obtain rfl := (Result.ok_injective next).symm
+          exact ⟨leftSmaller.le, leftBound, by simp⟩
+        | some actualLeft =>
+          obtain ⟨leftPort, leftNode⟩ := actualLeft
+          obtain ⟨⟨second, final, credit⟩, readRight, next⟩ := returnedBind next
+          obtain ⟨rightFuel, finalBound, rightHead⟩ := bound_head_exact known realizes leftBound rhs readRight
+          have rightSmaller := Nat.lt_of_le_of_lt rightFuel leftSmaller
+          cases second with
+          | none =>
+            obtain rfl := (Result.ok_injective next).symm
+            exact ⟨rightSmaller.le, finalBound, by simp⟩
+          | some actualRight =>
+            obtain ⟨rightPort, rightNode⟩ := actualRight
+            obtain ⟨result, checked, next⟩ := returnedBind next
+            have exactResult := comparison_exact known.distinct (leftHead _ _ rfl) (rightHead _ _ rfl) checked
+            cases result with
+            | none =>
+              obtain rfl := (Result.ok_injective next).symm
+              exact ⟨rightSmaller.le, finalBound, by simp⟩
+            | some decision =>
+              cases decision with
+              | Equal =>
+                obtain rfl := (Result.ok_injective next).symm
+                exact ⟨rightSmaller, finalBound, _, holds, tail, atTail, by simp [meaning.mp exactResult]⟩
+              | Different =>
+                obtain rfl := (Result.ok_injective next).symm
+                have unequal : ¬ equal := fun eq => exactResult (meaning.mpr eq)
+                exact ⟨rightSmaller.le, finalBound, by simp [unequal]⟩
+              | Children functions arguments =>
+                obtain ⟨sameFunction, sameArgument, atFunction, atArgument, compound⟩ := exactResult
+                obtain ⟨withArg, pushedArg, next⟩ := returnedBind next
+                obtain ⟨withBoth, pushedFn, done⟩ := returnedBind next
+                obtain rfl := (Result.ok_injective done).symm
+                refine ⟨rightSmaller, finalBound, _, _,
+                  stack_push_sound (stack_push_sound tail pushedArg) pushedFn,
+                  .cons atFunction (.cons atArgument atTail), ?_⟩
+                rw [← and_assoc, ← compound, meaning]
+
+private theorem equality_loop {tape scope nodes spell key S σ env holds}
+    {cursor : EqualityCursor} {out : EqualityOutput}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (realizes : Realizes scope nodes spell key env σ)
+    (entered : EqualityContinues tape scope nodes spell σ env holds cursor)
+    (ran : span_match.bound_equal_loop cursor.1 scope.input nodes cursor.2.1 cursor.2.2 = .ok out) :
+    EqualityFinished env holds cursor.2.2 out := by
+  generalize fuelEq : cursor.2.2.val = credits
+  induction credits using Nat.strong_induction_on generalizing cursor holds with
+  | h credits ih =>
+    obtain ⟨stack, bindings, fuel⟩ := cursor
+    obtain ⟨bound, pending, required, atStack, atPairs, exactRequired⟩ := entered
+    unfold span_match.bound_equal_loop at ran
+    rw [loop.eq_1] at ran
+    obtain ⟨step, checked, rest⟩ := returnedBind ran
+    have progress := equality_step known realizes bound atStack atPairs checked
+    cases step with
+    | done finished =>
+      obtain rfl := (Result.ok_injective rest).symm
+      obtain ⟨balance, atBindings, verdict⟩ := progress
+      exact ⟨balance, atBindings, fun _ detected => (verdict _ detected).trans exactRequired⟩
+    | cont next =>
+      obtain ⟨used, continues⟩ := progress
+      obtain ⟨balance, atBindings, verdict⟩ :=
+        ih next.2.2.val (fuelEq ▸ used) continues rest rfl
+      exact ⟨balance.trans used.le, atBindings, fun _ detected => (verdict _ detected).trans exactRequired⟩
+
+private theorem equality_exact {tape scope nodes spell key S σ env left right a b}
+    {bindings : Vec Binding} {fuel : Usize} {out : EqualityOutput}
+    (known : GroundCertificate.ScopeAt tape scope spell key S)
+    (realizes : Realizes scope nodes spell key env σ) (bound : SpanBindings.At bindings env)
+    (lhs : ViewAt tape scope nodes spell σ left a) (rhs : ViewAt tape scope nodes spell σ right b)
+    (ran : span_match.bound_equal scope.input nodes left right bindings fuel = .ok out) :
+    EqualityFinished env (a = b) fuel out := by
+  unfold span_match.bound_equal at ran
+  obtain ⟨stack, pushed, compared⟩ := returnedBind ran
+  have empty : StackAt (⟨Vec.new (Option PortPair), 0#usize⟩ : rwlog_graph.lowering.Stack PortPair) [] :=
+    ⟨rfl, [], rfl⟩
+  exact equality_loop (cursor := (stack, bindings, fuel)) known realizes
+    ⟨bound, _, _, stack_push_sound empty pushed, .cons ⟨a, b, lhs, rhs, Iff.rfl⟩ .nil,
+      Iff.of_eq (and_true _)⟩ compared
 
 
 private inductive FramesAt (tape : source.SourceTape) (scope : ground.Scope) (nodes : Slice Node)
@@ -374,8 +657,28 @@ private theorem guard_exact {tape scope nodes spell key S σ env}
     obtain ⟨nameAt, found, branch⟩ := returnedBind rest
     cases nameAt with
     | none =>
-      obtain ⟨rfl, rfl, rfl⟩ := unchanged none branch
-      exact ⟨Nat.le_refl _, bound, by simp⟩
+      obtain ⟨operands, parsed, decision⟩ := returnedBind branch
+      cases operands with
+      | none =>
+        obtain ⟨rfl, rfl, rfl⟩ := unchanged none decision
+        exact ⟨Nat.le_refl _, bound, by simp⟩
+      | some pair =>
+        obtain ⟨left, right⟩ := pair
+        obtain ⟨leftTerm, rfl, atLeft, rfl⟩ :=
+          GroundCertificate.disequality_arguments_exact known lhs parsed
+        obtain ⟨⟨result, next, balance⟩, compared, final⟩ := returnedBind decision
+        have checked := equality_exact known realizes bound (.raw atLeft) (.raw rhs) compared
+        obtain ⟨used, atNext, exactResult⟩ := checked
+        cases result with
+        | none =>
+          obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective final)
+          exact ⟨used, atNext, by simp⟩
+        | some same =>
+          obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective final)
+          refine ⟨used, atNext, ?_⟩
+          rintro answer detected
+          obtain rfl := (Option.some.inj detected).symm
+          simpa [rawPattern, Term.bind, Sorts.interp, Sorts.Holds] using not_congr (exactResult same rfl)
     | some nameCode =>
       obtain ⟨label, rfl, spelled⟩ :=
         RecurrenceCertificate.symbol_at lhs (known.terms.symm ▸ GroundCertificate.symbol_read found)

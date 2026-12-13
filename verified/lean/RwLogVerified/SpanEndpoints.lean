@@ -368,7 +368,8 @@ private theorem step_exact {tape : source.SourceTape} {input : machine.Input} {n
         | false =>
           obtain ⟨l, inspectedL, exactL⟩ := port_node sourceAt leftAt
           obtain ⟨r, inspectedR, exactR⟩ := port_node sourceAt rightAt
-          simp only [Bool.false_eq_true, ite_false, inspectedL, inspectedR, bind_ok] at dispatched
+          simp only [Bool.false_eq_true, ite_false, inspectedL, inspectedR, bind_ok,
+            span_match.compare_heads] at dispatched
           cases exactL with
           | sym lCode =>
             cases exactR with
@@ -378,10 +379,12 @@ private theorem step_exact {tape : source.SourceTape} {input : machine.Input} {n
               · exact reject (by simpa [equal] using dispatched) (by
                   intro σ incompatible
                   exact equal (UScalar.eq_of_val_eq (sourceAt.distinct (Term.sym.inj incompatible))))
-            | app _ _ => exact reject dispatched (by intro σ impossible; cases impossible)
+            | app _ _ =>
+              exact reject (by simpa only [bind_ok] using dispatched) (by intro σ impossible; cases impossible)
           | @app lf la _ _ firstL secondL =>
             cases exactR with
-            | sym _ => exact reject dispatched (by intro σ impossible; cases impossible)
+            | sym _ =>
+              exact reject (by simpa only [bind_ok] using dispatched) (by intro σ impossible; cases impossible)
             | @app rf ra _ _ firstR secondR =>
               simp only [child_eval, bind_ok] at dispatched
               obtain ⟨stack2, pushed, rest⟩ := returnedBind dispatched

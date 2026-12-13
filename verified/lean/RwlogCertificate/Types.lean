@@ -804,7 +804,7 @@ inductive family_membership.Step where
 | Value : Bool → family_membership.Step
 
 /-- [rwlog_certificate::span_match::StateTask]
-    Source: 'certificate/src/span_match.rs', lines 182:0-185:1 -/
+    Source: 'certificate/src/span_match.rs', lines 261:0-264:1 -/
 @[discriminant isize]
 inductive span_match.StateTask where
 | Argument : family_membership.Port → span_match.StateTask
@@ -816,6 +816,17 @@ structure span_match.Binding where
   even : Std.Usize
   odd : Std.Usize
   value : Option family_membership.Port
+
+/-- [rwlog_certificate::span_match::Comparison]
+    Source: 'certificate/src/span_match.rs', lines 111:0-115:1 -/
+@[discriminant isize]
+inductive span_match.Comparison where
+| Equal : span_match.Comparison
+| Different : span_match.Comparison
+| Children :
+  (family_membership.Port × family_membership.Port) →
+  (family_membership.Port × family_membership.Port) →
+  span_match.Comparison
 
 /-- [rwlog_certificate::span_match::Task]
     Source: 'certificate/src/span_match.rs', lines 106:0-109:1 -/
