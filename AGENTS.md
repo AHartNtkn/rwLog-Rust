@@ -13,30 +13,24 @@ The goal of this repository is a **single, high-performance, Lean-verified Rust 
 
 ---
 
-## 2. Match the Verification Strategy to the Property
+## 2. Verify the Actual Algorithms Directly in Stock Aeneas
 
-Every component that affects public outputs or completion must be verified—either by **direct extraction** into Lean or by **gating its results through a directly extracted checker**:
-
-- **Directly extract liveness, gating, and checking logic:**
-  - The public entry / query gatekeeper (startup, dispatch, publication, and completion gating).
-  - Any fallback or completeness-preserving execution lane needed to guarantee completeness, symbolic coverage, honest completion, and termination preservation—runtime soundness checks alone cannot establish liveness or completeness.
-  - Certificate and exact-family checkers, plus small pure decision kernels (such as sort admissibility).
-  - Write directly extracted Rust in a clean, flat, Aeneas-friendly subset (slices, `Vec`, integer indices, explicit structs/enums, straightforward ownership).
-- **Certificate-gate complex or `std`-heavy fast paths when direct extraction is impractical:**
-  - Indexed joins, hash-based tables, learning/replay, specialized solvers, and concurrent execution may live outside extraction **only if** they cannot directly publish answers or declare completion.
-  - Every answer, compact answer family, pruning, or completion claim produced by unextracted code must be validated by the directly extracted gatekeeper and checker before taking effect.
-- **Keep the extracted checking surface compact, reusable, and budgeted:**
-  - Reuse existing verified kernels and prefer small, general, composable checkers over adding new extracted modules or duplicating proof stacks per backend.
-  - Make certificate validation budgeted and resumable so large untrusted offers cannot starve protected progress or violate per-call work bounds, and discard transient derivation witnesses once verification succeeds.
-- **Do not invert the boundary:**
-  - Do not bolt runtime proof-tape generation onto a small reference/fallback lane that is cleaner and faster to verify directly.
-  - Do not leave unextracted fast paths ungated.
+- **Directly extract and verify every algorithm whose correctness, termination, fragment completeness, or resource bound is required by `optimization_specification.md`:**
+  - This includes the public entry / query orchestrator, scheduling and fairness logic, the protected reference lane, demand-driven tabling, indexed joins, constraint solving, learning/replay, compilation, and specialized fragment solvers (M01–M22, F01–F12).
+  - Certificate-gating alone can prove soundness, not fragment completeness, termination, or complexity bounds. Reserve certificate-gating strictly for optional untrusted heuristics or genuinely external oracles (never as a substitute for verifying required algorithms), and keep any certificate checking budgeted, resumable, and witness-free after validation.
+- **Build our own extractable sublinear containers with a clean swappable boundary:**
+  - Implement reusable, safe, `Vec`/index-backed sublinear data structures in the stock-Aeneas-friendly subset (radix tries, arena B-trees, flat open-addressed index tables, ring-buffer deques, union-find) rather than depending on unextractable `std::collections` internals.
+  - Expose minimal container traits (`get`, `insert`, `remove`, `len`, etc.) so our directly extracted, Lean-verified containers are the default verified production implementation—with zero unverified gap—while allowing `unsafe`/fast container implementations to be swapped in behind the same boundary if profiling ever requires it.
+  - Extract and verify the actual engine and algorithm code directly (not just standalone checkers or proofs over opaque callback traits).
+- **Keep verified extractions modular and non-redundant:**
+  - Partition verified crates/units into clean, non-overlapping extractions rather than growing one monolithic generated file.
+  - Reuse verified kernels and containers across modules, and delete superseded special-case code and proofs as general mechanisms replace them.
 
 ---
 
 ## 3. Keep the TCB Minimal and the Toolchain Stock
 
-- **Use stock Charon and Aeneas** with deterministic, reproducible extraction. Do not patch extractor sources, post-process generated Lean files, or hand-model Rust `std` collection internals in Lean. If a function needs direct extraction, simplify its Rust implementation rather than bending the toolchain.
+- **Use stock Charon and Aeneas** with deterministic, reproducible extraction. Do not patch extractor sources, post-process generated Lean files, or hand-model Rust `std` collection internals in Lean. Write directly verified code using clean flat Rust and our own extractable containers rather than bending the toolchain.
 - **Zero `sorry`s and zero custom `axiom`s** across the repository, checked by axiom audits (`#print axioms`).
 - **One clean extraction per verified unit.** Delete superseded code, extractions, and proof layers in the same change rather than maintaining parallel stacks.
 
