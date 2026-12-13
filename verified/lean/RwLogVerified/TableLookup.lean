@@ -6,40 +6,51 @@ namespace RwLogVerified.TableLookup
 open Aeneas Aeneas.Std Result ControlFlow rwlog_certificate
 open Runtime.Term (deref_list slice_get_list)
 
-deriving instance DecidableEq for table.DemandKey
+deriving instance DecidableEq for table.Endpoint, table.DemandKey
 
 abbrev unbound (instruction : Usize) : table.DemandKey := ⟨instruction, none, none⟩
 
-private def EndpointBefore : Option Usize → Option Usize → Prop
+private def EndpointBefore : Option table.Endpoint → Option table.Endpoint → Prop
   | none, some _ => True
-  | some a, some b => a.val < b.val
+  | some (.Ground a), some (.Ground b) => a.val < b.val
+  | some (.Ground _), some (.Projected _ _) => True
+  | some (.Projected a ar), some (.Projected b br) =>
+    a.val < b.val ∨ (a = b ∧ ar = false ∧ br = true)
   | _, _ => False
 
-private instance (a b : Option Usize) : Decidable (EndpointBefore a b) := by
-  cases a <;> cases b <;> unfold EndpointBefore <;> infer_instance
+private instance (a b : Option table.Endpoint) : Decidable (EndpointBefore a b) := by
+  cases a <;> cases b <;> (try casesm* table.Endpoint) <;> unfold EndpointBefore <;> infer_instance
 
-private theorem endpoint_before_trans {a b c : Option Usize}
+private theorem endpoint_before_trans {a b c : Option table.Endpoint}
     (first : EndpointBefore a b) (second : EndpointBefore b c) : EndpointBefore a c := by
-  cases a <;> cases b <;> cases c <;> simp_all [EndpointBefore]
-  omega
+  cases a <;> cases b <;> cases c <;> (try casesm* table.Endpoint) <;> simp_all [EndpointBefore]
+  · omega
+  · rcases first with smaller | ⟨same, _, middle⟩ <;> rcases second with larger | ⟨equal, middle', _⟩
+    · exact .inl (smaller.trans larger)
+    · exact .inl (equal ▸ smaller)
+    · exact .inl (same.symm ▸ larger)
+    · exact (Bool.false_ne_true (middle'.symm.trans middle)).elim
 
-private theorem endpoint_before_irrefl (a : Option Usize) : ¬ EndpointBefore a a := by
-  cases a <;> simp [EndpointBefore]
+private theorem endpoint_before_irrefl (a : Option table.Endpoint) : ¬ EndpointBefore a a := by
+  cases a <;> (try casesm* table.Endpoint) <;> (try casesm* Bool) <;> simp [EndpointBefore]
 
-private theorem endpoint_trichotomy (a b : Option Usize) :
+private theorem endpoint_trichotomy (a b : Option table.Endpoint) :
     EndpointBefore a b ∨ a = b ∨ EndpointBefore b a := by
-  cases a with
-  | none => cases b <;> simp [EndpointBefore]
-  | some x =>
-    cases b with
-    | none => simp [EndpointBefore]
-    | some y =>
-      rcases lt_trichotomy x.val y.val with less | equal | greater
-      · exact .inl less
-      · exact .inr (.inl (congrArg some (UScalar.eq_of_val_eq equal)))
-      · exact .inr (.inr greater)
+  cases a <;> cases b <;> (try casesm* table.Endpoint) <;> try (solve | simp [EndpointBefore])
+  · rename_i x y
+    rcases lt_trichotomy x.val y.val with less | equal | greater
+    · exact .inl less
+    · exact .inr (.inl (congrArg (fun id => some (table.Endpoint.Ground id)) (UScalar.eq_of_val_eq equal)))
+    · exact .inr (.inr greater)
+  · rename_i x xr y yr
+    rcases lt_trichotomy x.val y.val with less | equal | greater
+    · exact .inl (.inl less)
+    · have same : x = y := UScalar.eq_of_val_eq equal
+      subst y
+      cases xr <;> cases yr <;> simp [EndpointBefore]
+    · exact .inr (.inr (.inl greater))
 
-/-- Lexicographic order of the instruction and both optional ground restrictions. -/
+/-- Lexicographic order of the instruction and both optional endpoint restrictions. -/
 def Before (a b : table.DemandKey) : Prop :=
   a.instruction.val < b.instruction.val ∨ (a.instruction = b.instruction ∧
     (EndpointBefore a.left b.left ∨ (a.left = b.left ∧ EndpointBefore a.right b.right)))
@@ -78,13 +89,19 @@ private theorem key_trichotomy (a b : table.DemandKey) : Before a b ∨ a = b �
     · exact .inr (.inr (.inr ⟨instruction.symm, .inl left⟩))
   · exact .inr (.inr (.inl greater))
 
-private theorem endpoint_equal_eval (a b : Option Usize) :
+private theorem endpoint_equal_eval (a b : Option table.Endpoint) :
     table.endpoint_equal a b = .ok (decide (a = b)) := by
-  cases a <;> cases b <;> simp [table.endpoint_equal]
+  cases a <;> cases b <;> (try casesm* table.Endpoint) <;> simp [table.endpoint_equal]
+  rename_i lhs _ rhs _
+  by_cases same : lhs = rhs <;> simp [same]
 
-private theorem endpoint_less_eval (a b : Option Usize) :
+private theorem endpoint_less_eval (a b : Option table.Endpoint) :
     table.endpoint_less a b = .ok (decide (EndpointBefore a b)) := by
-  cases a <;> cases b <;> simp [table.endpoint_less, EndpointBefore]
+  cases a <;> cases b <;> (try casesm* table.Endpoint) <;> simp [table.endpoint_less, EndpointBefore]
+  rename_i lhs lr rhs rr
+  by_cases smaller : lhs.val < rhs.val
+  · simp [smaller]
+  · by_cases same : lhs = rhs <;> cases lr <;> cases rr <;> simp [smaller, same]
 
 theorem key_equal_eval (a b : table.DemandKey) : table.key_equal a b = .ok (decide (a = b)) := by
   obtain ⟨ai, al, ar⟩ := a

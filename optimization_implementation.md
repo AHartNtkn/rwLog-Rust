@@ -51,7 +51,11 @@ remaining backend capabilities are tracked below.
 - [x] Close recursive tables containing symbolic meets and compositions.
   Replay each required product with the shared unifier, checking the
   offered row or a refutation before accepting closure.
-- [ ] Propagate general symbolic endpoint patterns through demand lookup.
+- [x] Carry projected symbolic endpoints through sequence demands and
+  recursive calls. Check projection coverage in both join directions and
+  prune constructor conflicts against the projected span.
+- [ ] Propagate deeper pattern mismatches and residual constraints into
+  demand pruning.
 - [x] Replay symbolic meet and sequence derivations for partial tables in
   the same checker used for finite closure. Share the replay arena across
   facts and use constructor buckets to select symbolic meet candidates.
@@ -253,8 +257,11 @@ the smaller candidate group during a meet. Native snapshots pack reachable
 canonical terms and guard windows while retaining span addresses. A
 nonclosing table can offer a preview and let the circuit compiler try the
 same query. The table remains available if that attempt cannot finish.
-General pattern specialization remains open. The public ledger records
-protected ranges and each family in service order.
+A sequence demand can restrict its inner operand to the projection of a
+scoped row. The checked projection retains the row's variable scope and
+guards. Constructor conflicts can close a branch at its source span.
+Join direction still favors ground restrictions and known finite seeds.
+The public ledger records protected ranges and each family in service order.
 Public answer positions use `u128`. Reference rows and family IDs retain
 their existing native address type. When no graph work remains, the
 protected reference can use the full budget.

@@ -296,7 +296,8 @@ def sequenceStart (demand : table.DemandKey) (instruction : Usize) (reverse : Bo
 
 def sequenceFollow (demand : table.DemandKey) (instruction : Usize) (first : Pair)
     (reverse : Bool) : table.DemandKey :=
-  if reverse then ⟨instruction, demand.left, some first.1⟩ else ⟨instruction, some first.2, demand.right⟩
+  if reverse then ⟨instruction, demand.left, some (.Ground first.1)⟩
+  else ⟨instruction, some (.Ground first.2), demand.right⟩
 
 def sequencePair (first second : Pair) (reverse : Bool) : Pair :=
   if reverse then (second.1, first.2) else (first.1, second.2)
@@ -306,8 +307,10 @@ theorem sequence_start_eval (demand : table.DemandKey) (instruction : Usize) (re
   cases reverse <;> rfl
 
 theorem sequence_follow_eval (demand : table.DemandKey) (instruction : Usize) (first : Pair) (reverse : Bool) :
-    table.DemandKey.sequence_follow demand instruction first reverse = .ok (sequenceFollow demand instruction first reverse) := by
-  cases reverse <;> rfl
+    table.DemandKey.sequence_follow demand instruction (.Ground first) reverse =
+      .ok (sequenceFollow demand instruction first reverse) := by
+  cases first
+  cases reverse <;> simp [table.DemandKey.sequence_follow, sequenceFollow]
 
 theorem sequence_pair_eval (first second : Pair) (reverse : Bool) :
     table.sequence_pair first second reverse = .ok (sequencePair first second reverse) := by
@@ -388,22 +391,23 @@ def sequenceTarget (demand : table.DemandKey) (instruction : Usize) (outer : tab
     (reverse : Bool) : table.DemandKey :=
   match outer with
   | .Ground pair => sequenceFollow demand instruction pair reverse
-  | .Span _ _ => sequenceStart demand instruction (!reverse)
+  | .Span span flipped =>
+    if reverse then ⟨instruction, demand.left, some (.Projected span flipped)⟩
+    else ⟨instruction, some (.Projected span (!flipped)), demand.right⟩
 
 theorem sequence_target_eval (demand : table.DemandKey) (instruction : Usize)
     (outer : table.RowValue) (reverse : Bool) :
-    (match outer with
-      | .Ground pair => table.DemandKey.sequence_follow demand instruction pair reverse
-      | .Span _ _ => table.DemandKey.sequence_broad demand instruction reverse) =
+    table.DemandKey.sequence_follow demand instruction outer reverse =
       .ok (sequenceTarget demand instruction outer reverse) := by
   cases outer with
   | Ground pair => exact sequence_follow_eval demand instruction pair reverse
-  | Span _ _ => cases reverse <;> rfl
+  | Span span flipped =>
+    cases reverse <;> cases flipped <;> simp [table.DemandKey.sequence_follow, sequenceTarget]
 
 def Coverage (scope : ground.Scope) (snapshot : table.TableClaim)
     (demand : table.DemandKey) (output : Slice table.Row) : source.Instruction → Prop
   | .Zero => True
-  | .Span _ _ _ => ∃ seed, table.restricted_seed scope demand = .ok seed ∧ match seed with
+  | .Span _ _ _ => ∃ seed, table.restricted_seed scope snapshot.arena demand = .ok seed ∧ match seed with
     | .Unsupported => ∃ span, HasValue output.val (.Span span false)
     | .Empty => True
     | .Pair a b => Has output.val (a, b)

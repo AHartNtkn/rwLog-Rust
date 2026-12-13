@@ -207,6 +207,84 @@ fn restricted_sequence_skips_an_infinite_unrelated_branch() {
 }
 
 #[test]
+fn projected_symbolic_demands_offer_exact_tables_in_both_directions() {
+    let span = |l, r| Expr::Span(Span { l, r, c: vec![] });
+    let app = |name, arg| SourceTerm::App(Box::new(symbol(name)), Box::new(arg));
+    let seq = |left, right| Expr::Seq(Box::new(left), Box::new(right));
+    let union = |left, right| Expr::Or(Box::new(left), Box::new(right));
+    let conv = |expr| Expr::Conv(Box::new(expr));
+    let x = SourceTerm::Var(0);
+
+    let grow = union(
+        span(symbol("b"), symbol("b")),
+        seq(call("grow"), span(x.clone(), app("h", x.clone()))),
+    );
+    let fixed = app("f", symbol("a"));
+    let p = union(
+        call("p"),
+        union(
+            span(fixed.clone(), fixed),
+            seq(span(app("g", x.clone()), symbol("b")), call("grow")),
+        ),
+    );
+    let source = SourceProgram {
+        defs: vec![("grow".into(), grow), ("p".into(), p)],
+        ..SourceProgram::default()
+    };
+    let pattern = app("f", x);
+    let roots = [
+        seq(conv(span(pattern.clone(), symbol("a"))), call("p")),
+        seq(
+            seq(conv(call("p")), conv(span(symbol("a"), pattern))),
+            span(symbol("a"), symbol("a")),
+        ),
+    ];
+    for root in roots {
+        let mut query =
+            start(source.clone(), root, Default::default()).expect("well-formed source");
+        let finished = (0..3_000)
+            .map(|_| query.advance(1))
+            .find(|advance| advance.status != EngineStatus::Pending)
+            .expect("the native producer should close the projected demand");
+        assert_eq!(finished.status, EngineStatus::Complete);
+        let answers = query.answers();
+        assert!(finished.emitted.into_iter().any(|index| {
+            let Some(Answer::Family(id)) = answers.get(index) else {
+                return false;
+            };
+            matches!(answers.node(id), Some(FamilyNode::Table(_)))
+        }));
+    }
+}
+
+#[test]
+fn unbound_projection_preserves_the_finite_seed_join_direction() {
+    let span = |l, r| Expr::Span(Span { l, r, c: vec![] });
+    let seq = |left, right| Expr::Seq(Box::new(left), Box::new(right));
+    let x = SourceTerm::Var(0);
+    let step = span(
+        x.clone(),
+        SourceTerm::App(Box::new(symbol("h")), Box::new(x.clone())),
+    );
+    let grow = Expr::Or(
+        Box::new(span(symbol("b"), symbol("b"))),
+        Box::new(seq(call("grow"), step)),
+    );
+    let source = SourceProgram {
+        defs: vec![("grow".into(), grow)],
+        ..SourceProgram::default()
+    };
+    let finite_first = seq(span(symbol("a"), symbol("a")), call("grow"));
+    let root = seq(span(symbol("a"), x), Expr::Conv(Box::new(finite_first)));
+    let mut query = start(source, root, Default::default()).expect("well-formed source");
+    let finished = (0..3_000)
+        .map(|_| query.advance(1))
+        .find(|advance| advance.status != EngineStatus::Pending)
+        .expect("the native producer should select the finite seed and close the empty demand");
+    assert_eq!(finished.status, EngineStatus::Complete);
+}
+
+#[test]
 fn blocked_table_offers_its_rows_before_exact_symbolic_fallback() {
     let zero = symbol("z");
     let seed = Expr::Span(Span {

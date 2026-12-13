@@ -30,7 +30,7 @@ theorem earlier_of_read {facts : alloc.vec.Vec table.Fact} {index premise : Usiz
 inductive Rule (scope : ground.Scope) (facts : alloc.vec.Vec table.Fact) (index : Usize)
     (fact : table.Fact) : source.Instruction → Prop where
   | leaf {instruction : source.Instruction} {a b : Usize}
-      (tested : table.restricted_seed scope fact.demand = .ok (.Pair a b))
+      (tested : table.restricted_seed scope none fact.demand = .ok (.Pair a b))
       (value : fact.value = .Ground (a, b)) : Rule scope facts index fact instruction
   | disjunction {a b premise : Usize} {previous : table.Fact}
       (earlier : Earlier facts index premise previous)

@@ -551,29 +551,31 @@ impl Saturation {
         };
         match *scope.input.instructions.get(key.instruction)? {
             Instruction::Zero => (),
-            Instruction::Span { .. } => match restricted_seed(scope, key) {
-                Seed::Pair(left, right) => self.insert(
-                    request,
-                    scope.input,
-                    key,
-                    RowValue::Ground((left, right)),
-                    Reason::Leaf,
-                )?,
-                Seed::Empty => (),
-                Seed::Unsupported => {
-                    let work = SpanWork::source(
+            Instruction::Span { .. } => {
+                match restricted_seed(scope, Some(&self.spans.arena), key) {
+                    Seed::Pair(left, right) => self.insert(
+                        request,
                         scope.input,
-                        key.instruction,
-                        self.spans.arena.guards.len(),
-                    )?;
-                    request.work.push_front(Work::Span {
-                        demand: key,
-                        work,
-                        reason: Reason::Leaf,
-                        product: None,
-                    });
+                        key,
+                        RowValue::Ground((left, right)),
+                        Reason::Leaf,
+                    )?,
+                    Seed::Empty => (),
+                    Seed::Unsupported => {
+                        let work = SpanWork::source(
+                            scope.input,
+                            key.instruction,
+                            self.spans.arena.guards.len(),
+                        )?;
+                        request.work.push_front(Work::Span {
+                            demand: key,
+                            work,
+                            reason: Reason::Leaf,
+                            product: None,
+                        });
+                    }
                 }
-            },
+            }
             Instruction::Call { definition } => {
                 let body = *scope.input.bodies.get(definition)?;
                 self.subscribe(request, key.at(body), copy(false));
@@ -889,10 +891,7 @@ impl Saturation {
                 Some(())
             }
             Route::SequenceOuter { inner, reverse } => {
-                let source = match fact.value.ground() {
-                    Some(pair) => demand.sequence_follow(inner, pair, reverse),
-                    None => demand.sequence_broad(inner, reverse),
-                };
+                let source = demand.sequence_follow(inner, fact.value, reverse);
                 self.subscribe(
                     request,
                     source,

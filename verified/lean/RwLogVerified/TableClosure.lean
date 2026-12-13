@@ -445,19 +445,8 @@ private theorem check_join {scope : ground.Scope} {snapshot : table.TableClaim} 
             simpa [sequencePair] using present
     cases bucket with
     | none =>
-      simp only [demand_index stored, bind_ok] at called
-      obtain ⟨fast, testedGround, continuation⟩ := returnedBind called
-      obtain ⟨key, computed, continuation⟩ := returnedBind continuation
-      have targetAt : (match fast with
-          | none => table.DemandKey.sequence_broad output.demand inner reverse
-          | some pair => table.DemandKey.sequence_follow output.demand inner pair reverse) =
-          .ok (sequenceTarget output.demand inner sourceRow.value reverse) := by
-        cases value : sourceRow.value <;>
-          simp only [value, table.RowValue.ground, Result.ok.injEq] at testedGround <;>
-          subst fast <;>
-          simpa only [value] using sequence_target_eval output.demand inner sourceRow.value reverse
-      obtain rfl := Result.ok_injective (targetAt.symm.trans computed)
-      obtain ⟨lookup, located, next⟩ := returnedBind continuation
+      simp only [demand_index stored, sequence_target_eval, bind_ok] at called
+      obtain ⟨lookup, located, next⟩ := returnedBind called
       cases lookup with
       | none =>
         obtain rfl := (Result.ok_injective next).symm
@@ -466,7 +455,7 @@ private theorem check_join {scope : ground.Scope} {snapshot : table.TableClaim} 
         obtain ⟨rhs, readAt, matched⟩ := TableLookup.find_entry_at located
         apply stepBucket (cursor := 0#usize) readAt matched (Checked.empty _ _)
         simp only [demand_index readAt, sequence_pair_eval, bind_ok] at next
-        cases reverse <;> simp [testedGround, bind_tc_eq] at next ⊢ <;>
+        cases reverse <;> simp [bind_tc_eq] at next ⊢ <;>
           with_unfolding_all exact next
     | some cursor =>
       obtain ⟨source, position⟩ := cursor
@@ -662,6 +651,12 @@ private theorem begin_closure {scope : ground.Scope} {snapshot : table.TableClai
       cases instruction with
       | Zero => exact advance_demand prior stored ⟨.Zero, declared, trivial⟩ called
       | Span a b guards =>
+        have arena_at : (match snapshot.arena with
+            | none => ok none
+            | some _ => ok snapshot.arena) = .ok snapshot.arena := by
+          cases snapshot.arena <;> rfl
+        obtain ⟨arena, borrowed, called⟩ := returnedBind called
+        obtain rfl := Result.ok_injective (borrowed.symm.trans arena_at)
         obtain ⟨seed, computed, continuation⟩ := returnedBind called
         cases seed with
         | Unsupported =>

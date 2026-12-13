@@ -10,10 +10,17 @@ use rwlog_term::Node;
 pub type Pair = (usize, usize);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub enum Endpoint {
+    Ground(usize),
+    /// Projection of a checked span onto its physical left or right endpoint.
+    Projected(usize, bool),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct DemandKey {
     pub instruction: usize,
-    pub left: Option<usize>,
-    pub right: Option<usize>,
+    pub left: Option<Endpoint>,
+    pub right: Option<Endpoint>,
 }
 
 impl DemandKey {
@@ -57,24 +64,26 @@ impl DemandKey {
         }
     }
 
-    pub fn sequence_follow(self, instruction: usize, first: Pair, reverse: bool) -> Self {
+    pub fn sequence_follow(self, instruction: usize, outer: RowValue, reverse: bool) -> Self {
+        let middle = match outer {
+            RowValue::Ground((left, right)) => Endpoint::Ground(if reverse { left } else { right }),
+            RowValue::Span(span, flipped) if reverse => Endpoint::Projected(span, flipped),
+            RowValue::Span(span, true) => Endpoint::Projected(span, false),
+            RowValue::Span(span, false) => Endpoint::Projected(span, true),
+        };
         if reverse {
             Self {
                 instruction,
                 left: self.left,
-                right: Some(first.0),
+                right: Some(middle),
             }
         } else {
             Self {
                 instruction,
-                left: Some(first.1),
+                left: Some(middle),
                 right: self.right,
             }
         }
-    }
-
-    pub fn sequence_broad(self, instruction: usize, reverse: bool) -> Self {
-        self.sequence_start(instruction, !reverse)
     }
 
     pub fn accepts(self, pair: Pair) -> bool {
@@ -82,12 +91,12 @@ impl DemandKey {
     }
 }
 
-/// Prefer a bound outer endpoint or a known finite seed for the first request.
+/// Prefer a ground outer endpoint or a known finite seed for the first request.
 pub fn sequence_reverse(scope: Scope<'_>, key: DemandKey, left: usize, right: usize) -> bool {
-    if key.left.is_some() {
+    if matches!(key.left, Some(Endpoint::Ground(_))) {
         return false;
     }
-    if key.right.is_some() {
+    if matches!(key.right, Some(Endpoint::Ground(_))) {
         return true;
     }
     if matches!(ground::seed(scope, left), Seed::Unsupported) {
@@ -449,10 +458,12 @@ impl ProductCursor {
     }
 }
 
-fn matches_endpoint(bound: Option<usize>, term: usize) -> bool {
+fn matches_endpoint(bound: Option<Endpoint>, term: usize) -> bool {
     match bound {
-        Some(required) => required == term,
-        None => true,
+        Some(Endpoint::Ground(required)) => required == term,
+        // Projected restrictions are interpreted on the demand at delivery.
+        // A retained row can have instances beyond that restriction.
+        Some(Endpoint::Projected(_, _)) | None => true,
     }
 }
 
@@ -460,17 +471,14 @@ fn is_ground(input: &Input, term: usize) -> bool {
     matches!(input.term_ground.get(term), Some(&true))
 }
 
-fn valid_bound(input: &Input, bound: Option<usize>) -> bool {
+fn valid_bound(input: &Input, bound: Option<Endpoint>) -> bool {
     match bound {
-        Some(term) => is_ground(input, term),
-        None => true,
+        Some(Endpoint::Ground(term)) => is_ground(input, term),
+        Some(Endpoint::Projected(_, _)) | None => true,
     }
 }
 
-fn endpoint_conflict(input: &Input, bound: Option<usize>, pattern: usize) -> bool {
-    let Some(bound) = bound else {
-        return false;
-    };
+fn ground_conflict(input: &Input, bound: usize, pattern: usize) -> bool {
     if is_ground(input, pattern) {
         return pattern != bound;
     }
@@ -490,8 +498,49 @@ fn endpoint_conflict(input: &Input, bound: Option<usize>, pattern: usize) -> boo
     }
 }
 
+fn projected_conflict(
+    input: &Input,
+    arena: &TableArena,
+    span: usize,
+    right: bool,
+    pattern: usize,
+) -> bool {
+    let Some(row) = arena.spans.get(span) else {
+        return false;
+    };
+    let bound = if right { row.right } else { row.left };
+    match (arena.nodes.get(bound), input.terms.get(pattern)) {
+        (Some(&Node::Sym(left)), Some(&(SYMBOL, right, _))) => left != right,
+        (Some(&Node::Sym(_)), Some(&(APPLICATION, _, _)))
+        | (Some(&Node::App(_, _)), Some(&(SYMBOL, _, _))) => true,
+        (Some(&Node::App(first, _)), Some(&(APPLICATION, second, _))) => {
+            match (arena.nodes.get(first), ground::symbol(input, second)) {
+                (Some(&Node::Sym(left)), Some(right)) => left != right,
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+fn endpoint_conflict(
+    input: &Input,
+    arena: Option<&TableArena>,
+    bound: Option<Endpoint>,
+    pattern: usize,
+) -> bool {
+    match bound {
+        Some(Endpoint::Ground(term)) => ground_conflict(input, term, pattern),
+        Some(Endpoint::Projected(span, right)) => match arena {
+            Some(arena) => projected_conflict(input, arena, span, right, pattern),
+            None => false,
+        },
+        None => false,
+    }
+}
+
 /// A mismatch on a known endpoint is decisive before evaluating the other endpoint or guards.
-pub fn restricted_seed(scope: Scope<'_>, key: DemandKey) -> Seed {
+pub fn restricted_seed(scope: Scope<'_>, arena: Option<&TableArena>, key: DemandKey) -> Seed {
     let input = scope.input;
     let Some(&Instruction::Span { left, right, .. }) = input.instructions.get(key.instruction)
     else {
@@ -500,27 +549,34 @@ pub fn restricted_seed(scope: Scope<'_>, key: DemandKey) -> Seed {
     if !valid_bound(input, key.left) || !valid_bound(input, key.right) {
         return Seed::Unsupported;
     }
-    if endpoint_conflict(input, key.left, left) {
+    if endpoint_conflict(input, arena, key.left, left) {
         return Seed::Empty;
     }
-    if endpoint_conflict(input, key.right, right) {
+    if endpoint_conflict(input, arena, key.right, right) {
         return Seed::Empty;
     }
     ground::seed(scope, key.instruction)
 }
 
-fn endpoint_equal(left: Option<usize>, right: Option<usize>) -> bool {
+fn endpoint_equal(left: Option<Endpoint>, right: Option<Endpoint>) -> bool {
     match (left, right) {
         (None, None) => true,
-        (Some(left), Some(right)) => left == right,
+        (Some(Endpoint::Ground(left)), Some(Endpoint::Ground(right))) => left == right,
+        (Some(Endpoint::Projected(left, lr)), Some(Endpoint::Projected(right, rr))) => {
+            left == right && lr == rr
+        }
         _ => false,
     }
 }
 
-fn endpoint_less(left: Option<usize>, right: Option<usize>) -> bool {
+fn endpoint_less(left: Option<Endpoint>, right: Option<Endpoint>) -> bool {
     match (left, right) {
         (None, Some(_)) => true,
-        (Some(left), Some(right)) => left < right,
+        (Some(Endpoint::Ground(left)), Some(Endpoint::Ground(right))) => left < right,
+        (Some(Endpoint::Ground(_)), Some(Endpoint::Projected(_, _))) => true,
+        (Some(Endpoint::Projected(left, lr)), Some(Endpoint::Projected(right, rr))) => {
+            left < right || (left == right && !lr && rr)
+        }
         _ => false,
     }
 }
@@ -566,7 +622,7 @@ fn derived(scope: Scope<'_>, facts: &[Fact], index: usize, fact: Fact) -> bool {
     };
     match fact.reason {
         Reason::Leaf => {
-            if let Seed::Pair(a, b) = restricted_seed(scope, demand) {
+            if let Seed::Pair(a, b) = restricted_seed(scope, None, demand) {
                 value_equal(fact.value, RowValue::Ground((a, b)))
             } else {
                 false
@@ -743,18 +799,24 @@ fn begin_closure(scope: Scope<'_>, snapshot: &TableClaim, demand: usize) -> Scan
     };
     match instruction {
         Instruction::Zero => Scan::Closure(demand + 1),
-        Instruction::Span { .. } => match restricted_seed(scope, key) {
-            Seed::Pair(a, b) if contains(&entry.rows, (a, b)) => Scan::Closure(demand + 1),
-            Seed::Empty => Scan::Closure(demand + 1),
-            Seed::Unsupported => match entry.rows.get(0) {
-                Some(Row {
-                    value: RowValue::Span(_, false),
-                    ..
-                }) => Scan::Closure(demand + 1),
+        Instruction::Span { .. } => {
+            let arena = match &snapshot.arena {
+                Some(arena) => Some(arena),
+                None => None,
+            };
+            match restricted_seed(scope, arena, key) {
+                Seed::Pair(a, b) if contains(&entry.rows, (a, b)) => Scan::Closure(demand + 1),
+                Seed::Empty => Scan::Closure(demand + 1),
+                Seed::Unsupported => match entry.rows.get(0) {
+                    Some(Row {
+                        value: RowValue::Span(_, false),
+                        ..
+                    }) => Scan::Closure(demand + 1),
+                    _ => Scan::Rejected,
+                },
                 _ => Scan::Rejected,
-            },
-            _ => Scan::Rejected,
-        },
+            }
+        }
         Instruction::Conv { body } => begin_copy(snapshot, demand, key.converse_at(body), true),
         Instruction::Call { definition } => {
             let Some(&body) = input.bodies.get(definition) else {
@@ -951,10 +1013,7 @@ fn check_join(
     let (source, position) = match bucket {
         None => {
             let key = snapshot.demands[demand].demand;
-            let key = match input.value.ground() {
-                Some(pair) => key.sequence_follow(inner, pair, reverse),
-                None => key.sequence_broad(inner, reverse),
-            };
+            let key = key.sequence_follow(inner, input.value, reverse);
             let Some(source) = find_demand(&snapshot.demands, key) else {
                 return Scan::Rejected;
             };

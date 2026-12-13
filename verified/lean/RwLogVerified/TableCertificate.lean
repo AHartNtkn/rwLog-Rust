@@ -58,11 +58,39 @@ theorem relationRows_ground {spell : Nat → Sym} {M : Interp} {key : Nat → GT
   · rintro ⟨pair, present, rfl⟩
     exact ⟨.Ground pair, present, rfl⟩
 
-/-- Membership in a demand's endpoint restrictions. The instruction
-identifies the relation but does not restrict the two terms. -/
-def Matches (key : Nat → GTerm) (demand : table.DemandKey) (point : GTerm × GTerm) : Prop :=
-  (∀ left, demand.left = some left → point.1 = key left.val) ∧
-  (∀ right, demand.right = some right → point.2 = key right.val)
+/-- A projected restriction keeps one endpoint of a scoped span, including
+the constraints on its shared variables. -/
+def EndpointAt (spell : Nat → Sym) (M : Interp) (key : Nat → GTerm)
+    (arena : Option table.TableArena) (bound : table.Endpoint) (term : GTerm) : Prop :=
+  match bound with
+  | .Ground id => term = key id.val
+  | .Projected span right =>
+    ∃ other, (if right then (other, term) else (term, other)) ∈
+      valueRelation spell M key arena (.Span span false)
+
+def Matches (spell : Nat → Sym) (M : Interp) (key : Nat → GTerm) (arena : Option table.TableArena)
+    (demand : table.DemandKey) (point : GTerm × GTerm) : Prop :=
+  (∀ left, demand.left = some left → EndpointAt spell M key arena left point.1) ∧
+  (∀ right, demand.right = some right → EndpointAt spell M key arena right point.2)
+
+private theorem projected_endpoint {spell : Nat → Sym} {M : Interp} {key : Nat → GTerm}
+    {arena : Option table.TableArena} {span : Usize} {flipped : Bool} {point : GTerm × GTerm}
+    (member : point ∈ valueRelation spell M key arena (.Span span flipped)) (right : Bool) :
+    EndpointAt spell M key arena (.Projected span (if right then !flipped else flipped))
+      (if right then point.2 else point.1) := by
+  cases flipped with
+  | false =>
+    cases right
+    · exact ⟨point.2, member⟩
+    · exact ⟨point.1, member⟩
+  | true =>
+    have swapped := reverse_relation spell M key arena (.Span span false)
+    change valueRelation spell M key arena (.Span span true) =
+      (valueRelation spell M key arena (.Span span false)).inv at swapped
+    rw [swapped] at member
+    cases right
+    · exact ⟨point.2, member⟩
+    · exact ⟨point.1, member⟩
 
 def pairs (spell : Nat → Sym) (M : Interp) (key : Nat → GTerm)
     (snapshot : table.TableClaim) (demand : table.DemandKey) : PRel :=
@@ -79,12 +107,14 @@ def unboundGroundPairs (key : Nat → GTerm) (snapshot : table.TableClaim) (inst
   | some rows => decodedRows key rows
   | none => ∅
 
-private theorem match_unbound (key : Nat → GTerm) (instruction : Usize) (point : GTerm × GTerm) :
-    Matches key ⟨instruction, none, none⟩ point := by
+private theorem match_unbound {spell : Nat → Sym} {M : Interp} {key : Nat → GTerm}
+    {arena : Option table.TableArena} (instruction : Usize) (point : GTerm × GTerm) :
+    Matches spell M key arena ⟨instruction, none, none⟩ point := by
   simp [Matches]
 
-private def EndpointConflict (input : machine.Input) (bound : Option Usize) (term : Usize) : Prop :=
-  table.valid_bound input bound = .ok true ∧ table.endpoint_conflict input bound term = .ok true
+private def EndpointConflict (input : machine.Input) (arena : Option table.TableArena)
+    (bound : Option table.Endpoint) (term : Usize) : Prop :=
+  table.valid_bound input bound = .ok true ∧ table.endpoint_conflict input arena bound term = .ok true
 
 private theorem tested_ground {input : machine.Input} {term : Usize}
     (run : table.is_ground input term = .ok true) : input.term_ground.val[term.val]? = some true := by
@@ -93,11 +123,11 @@ private theorem tested_ground {input : machine.Input} {term : Usize}
   | some answer => cases answer <;> simp_all [table.is_ground, read_vec, bind_ok]
 
 private theorem restricted_leaf {scope : ground.Scope} {demand : table.DemandKey}
-    {left right : Usize} {window : source.Window} {outcome : ground.Seed}
+    {arena : Option table.TableArena} {left right : Usize} {window : source.Window} {outcome : ground.Seed}
     (instruction : scope.input.instructions.val[demand.instruction.val]? = some (.Span left right window))
-    (run : table.restricted_seed scope demand = .ok outcome) (supported : outcome ≠ .Unsupported) :
+    (run : table.restricted_seed scope arena demand = .ok outcome) (supported : outcome ≠ .Unsupported) :
     ground.seed scope demand.instruction = .ok outcome ∨ outcome = .Empty ∧
-      (EndpointConflict scope.input demand.left left ∨ EndpointConflict scope.input demand.right right) := by
+      (EndpointConflict scope.input arena demand.left left ∨ EndpointConflict scope.input arena demand.right right) := by
   simp only [table.restricted_seed, read_vec, bind_ok, instruction] at run
   obtain ⟨validLeft, checkedLeft, tail⟩ := returnedBind run
   cases validLeft
@@ -115,8 +145,9 @@ private theorem restricted_leaf {scope : ground.Scope} {demand : table.DemandKey
     · exact .inr ⟨(Result.ok_injective tail).symm, .inr ⟨checkedRight, testedRight⟩⟩
   · exact .inr ⟨(Result.ok_injective tail).symm, .inl ⟨checkedLeft, testedLeft⟩⟩
 
-private theorem restricted_pair {scope : ground.Scope} {demand : table.DemandKey} {a b : Usize}
-    (proved : table.restricted_seed scope demand = .ok (.Pair a b)) :
+private theorem restricted_pair {scope : ground.Scope} {arena : Option table.TableArena}
+    {demand : table.DemandKey} {a b : Usize}
+    (proved : table.restricted_seed scope arena demand = .ok (.Pair a b)) :
     ground.seed scope demand.instruction = .ok (.Pair a b) := by
   cases found : scope.input.instructions.val[demand.instruction.val]? with
   | none => simp [table.restricted_seed, read_vec, bind_ok, found] at proved
@@ -191,7 +222,7 @@ private theorem leaf_input {tape : source.SourceTape} {scope : ground.Scope} {sp
   rw [Runtime.Term.deref_list, source.terms]
 
 private theorem address_typed {tape : source.SourceTape} {demand : table.DemandKey}
-    {pc : Usize} {left right : Option Usize} {expr : RawExpr}
+    {pc : Usize} {left right : Option table.Endpoint} {expr : RawExpr}
     (same : demand = ⟨pc, left, right⟩) (typed : ExprAt tape pc expr) :
     ExprAt tape demand.instruction expr := by
   subst demand
@@ -505,10 +536,10 @@ private theorem bound_constructor_taken {tag : U8} {next : Result Bool}
   · simp at run
 
 private theorem constructor_receipt {input : machine.Input} {pattern bound : Usize}
-    (ran : table.endpoint_conflict input (some bound) pattern = .ok true) :
+    (ran : table.ground_conflict input bound pattern = .ok true) :
     (input.term_ground.val[pattern.val]? = some true ∧ pattern ≠ bound) ∨
     ConstructorClash input pattern bound := by
-  unfold table.endpoint_conflict at ran
+  unfold table.ground_conflict at ran
   obtain ⟨isGround, checked, tail⟩ := returnedBind ran
   cases isGround
   · simp only [Bool.false_eq_true, ite_false, read_vec, bind_ok] at tail
@@ -541,38 +572,167 @@ private theorem constructor_receipt {input : machine.Input} {pattern bound : Usi
                 by simpa using verdict⟩⟩
   · exact .inl ⟨tested_ground checked, by simpa using tail⟩
 
+private theorem projected_shape_clash {tape : source.SourceTape} {scope : ground.Scope}
+    {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts}
+    (groundAt : GroundCertificate.ScopeAt tape scope spell key S)
+    {term : Usize} {raw : SourceCertificate.RawTerm}
+    (typed : SourceCertificate.TermAt tape.symbols tape.terms term raw)
+    {storage : table.TableArena} {span : Usize} {row : machine.Row} {right : Bool}
+    (stored : storage.spans.val[span.val]? = some row)
+    {pat : Pat} (generated : Runtime.Term.TermAt storage.nodes.deref spell row.width.val
+      ⟨if right then row.right else row.left, 0#usize⟩ pat)
+    (σ τ : Nat → GTerm)
+    (clash : table.projected_conflict scope.input storage span right term = .ok true) :
+    (SourceCertificate.rawPattern raw).bind σ ≠ pat.bind τ := by
+  have selected : (if right then .ok row.right else .ok row.left : Result Usize) =
+      .ok (if right then row.right else row.left) := by cases right <;> rfl
+  simp only [table.projected_conflict, read_vec, stored, bind_ok, selected] at clash
+  cases generated with
+  | var root =>
+    obtain ⟨_, record, _, _⟩ := root
+    simp only [Runtime.Term.deref_list] at record
+    rw [record] at clash
+    cases field : scope.input.terms.val[term.val]? <;> simp [field] at clash
+  | @sym _ actual root =>
+    simp only [Runtime.Term.HeadAt, Runtime.Term.deref_list] at root
+    rw [root] at clash
+    cases typed with
+    | var field =>
+      rw [groundAt.terms] at field
+      simp only [field] at clash
+      with_unfolding_all change (.ok false : Result Bool) = .ok true at clash
+      simp at clash
+    | @sym _ observed label field spelled =>
+      rw [groundAt.terms] at field
+      simp only [field] at clash
+      simp only [SourceCertificate.rawPattern, Term.bind]
+      intro equal
+      have same := Term.sym.inj equal
+      have indices := UScalar.eq_of_val_eq (groundAt.distinct ((groundAt.spells _ _ spelled).trans same))
+      subst observed
+      with_unfolding_all change ok (actual != actual) = .ok true at clash
+      simp at clash
+    | app _ _ _ _ _ => simp [SourceCertificate.rawPattern]
+  | @app _ first second lhs rhs root firstAt secondAt =>
+    obtain ⟨record, _, _, _, _⟩ := root
+    simp only [Runtime.Term.deref_list] at record
+    rw [record] at clash
+    cases typed with
+    | var field =>
+      rw [groundAt.terms] at field
+      simp only [field] at clash
+      with_unfolding_all change (.ok false : Result Bool) = .ok true at clash
+      simp at clash
+    | sym _ _ => simp [SourceCertificate.rawPattern]
+    | @app _ f _ _ _ field _ _ function _ =>
+      rw [groundAt.terms] at field
+      simp only [field] at clash
+      with_unfolding_all change (do
+        let result ← ground.symbol scope.input f
+        match storage.nodes.val[first.term.val]? with
+        | none => ok false
+        | some node =>
+          match result with
+          | none => ok false
+          | some code => match node with
+            | .Var _ => ok false
+            | .Sym actual => ok (actual != code)
+            | .App _ _ => ok false) = .ok true at clash
+      obtain ⟨found, read, verdict⟩ := returnedBind clash
+      cases found with
+      | none =>
+        cases atFn : storage.nodes.val[first.term.val]? <;> simp [atFn] at verdict
+      | some other =>
+        cases firstAt with
+        | var root =>
+          obtain ⟨_, atFn, _, _⟩ := root
+          simp only [Runtime.Term.deref_list] at atFn
+          simp [atFn] at verdict
+        | app root _ _ =>
+          obtain ⟨atFn, _, _, _, _⟩ := root
+          simp only [Runtime.Term.deref_list] at atFn
+          simp [atFn] at verdict
+        | @sym _ actual root =>
+          simp only [Runtime.Term.HeadAt, Runtime.Term.deref_list] at root
+          simp only [root] at verdict
+          have atSymbol := GroundCertificate.symbol_read read
+          rw [← groundAt.terms] at atSymbol
+          cases function with
+          | var atFn | app atFn _ _ _ _ => cases Option.some.inj (atFn.symm.trans atSymbol)
+          | @sym _ observed label atFn spelled =>
+            have code : observed = other :=
+              congrArg Prod.fst (Prod.mk.inj (Option.some.inj (atFn.symm.trans atSymbol))).2
+            subst other
+            simp only [SourceCertificate.rawPattern, Term.bind]
+            intro equal
+            have same := Term.sym.inj (Term.app.inj equal).1
+            have indices := UScalar.eq_of_val_eq (groundAt.distinct ((groundAt.spells _ _ spelled).trans same))
+            subst observed
+            simp at verdict
+
+private theorem projected_impossible {tape : source.SourceTape} {scope : ground.Scope}
+    {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts}
+    (groundAt : GroundCertificate.ScopeAt tape scope spell key S)
+    {term : Usize} {raw : SourceCertificate.RawTerm}
+    (typed : SourceCertificate.TermAt tape.symbols tape.terms term raw) (σ : Nat → GTerm)
+    {storage : table.TableArena} {span : Usize} {right : Bool}
+    (clash : table.projected_conflict scope.input storage span right term = .ok true)
+    (satisfies : EndpointAt spell S.interp key (some storage) (.Projected span right)
+      ((SourceCertificate.rawPattern raw).bind σ)) : False := by
+  obtain ⟨other, member⟩ := satisfies
+  cases found : storage.spans.val[span.val]? with
+  | none => simp [valueRelation, found] at member
+  | some row =>
+    simp only [valueRelation, found, ScopedSpans.orientedRow, Bool.false_eq_true, ite_false] at member
+    obtain ⟨pat, rowAt, τ, left, rightAt, _⟩ := member
+    cases right
+    · exact projected_shape_clash groundAt typed (right := false) found rowAt.left σ τ clash left
+    · exact projected_shape_clash groundAt typed (right := true) found rowAt.right σ τ clash rightAt
+
 private theorem impossible_endpoint {tape : source.SourceTape} {scope : ground.Scope}
     {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts}
     (groundAt : GroundCertificate.ScopeAt tape scope spell key S)
     {term : Usize} {raw : SourceCertificate.RawTerm}
     (typed : SourceCertificate.TermAt tape.symbols tape.terms term raw) (σ : Nat → GTerm)
-    {bound : Option Usize} (conflict : EndpointConflict scope.input bound term)
-    (same : ∀ required, bound = some required → (SourceCertificate.rawPattern raw).bind σ = key required.val) : False := by
+    {arena : Option table.TableArena} {bound : Option table.Endpoint}
+    (conflict : EndpointConflict scope.input arena bound term)
+    (same : ∀ required, bound = some required →
+      EndpointAt spell S.interp key arena required ((SourceCertificate.rawPattern raw).bind σ)) : False := by
   obtain ⟨valid, excluded⟩ := conflict
   cases bound with
   | none => simp [table.endpoint_conflict] at excluded
   | some required =>
-    have known := (groundAt.keys required.val).mp (tested_ground (by simpa [table.valid_bound] using valid))
-    rcases constructor_receipt excluded with ⟨flag, unequal⟩ | distinct
-    · have fixed := GroundCertificate.ground_pattern groundAt.spells typed
-        (groundAt.terms.symm ▸ (groundAt.keys _).mp flag) σ
-      exact unequal (UScalar.eq_of_val_eq (groundAt.key_injective (fixed.symm.trans (same required rfl))))
-    · exact constructor_clash groundAt typed known σ distinct (same required rfl)
+    cases required with
+    | Ground required =>
+      have known := (groundAt.keys required.val).mp (tested_ground (by simpa [table.valid_bound] using valid))
+      have verdict : table.ground_conflict scope.input required term = .ok true := excluded
+      have equal : (SourceCertificate.rawPattern raw).bind σ = key required.val := same (.Ground required) rfl
+      rcases constructor_receipt verdict with ⟨flag, unequal⟩ | distinct
+      · have fixed := GroundCertificate.ground_pattern groundAt.spells typed
+          (groundAt.terms.symm ▸ (groundAt.keys _).mp flag) σ
+        exact unequal (UScalar.eq_of_val_eq (groundAt.key_injective (fixed.symm.trans equal)))
+      · exact constructor_clash groundAt typed known σ distinct equal
+    | Projected span right =>
+      cases arena with
+      | none => simp [table.endpoint_conflict] at excluded
+      | some storage => exact projected_impossible groundAt typed σ excluded (same (.Projected span right) rfl)
 
 private theorem span_conflict {tape : source.SourceTape} {scope : ground.Scope}
     {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts}
     (groundAt : GroundCertificate.ScopeAt tape scope spell key S)
     {span : SourceCertificate.RawSpan} {left right : Usize} {window : source.Window}
     (shape : SourceCertificate.SpanAt tape span left right window)
-    {demand : table.DemandKey} {point : GTerm × GTerm}
-    (matched : Matches key demand point) (member : point ∈ (sourceSpan span).denAt S.interp)
-    (conflict : EndpointConflict scope.input demand.left left ∨ EndpointConflict scope.input demand.right right) : False := by
+    {arena : Option table.TableArena} {demand : table.DemandKey} {point : GTerm × GTerm}
+    (matched : Matches spell S.interp key arena demand point)
+    (member : point ∈ (sourceSpan span).denAt S.interp)
+    (conflict : EndpointConflict scope.input arena demand.left left ∨
+      EndpointConflict scope.input arena demand.right right) : False := by
   obtain ⟨σ, lhs, rhs, _⟩ := member
   rcases conflict with left | right
   · exact impossible_endpoint groundAt shape.lhs σ left fun required bound =>
-      lhs.symm.trans (matched.1 required bound)
+      lhs ▸ matched.1 required bound
   · exact impossible_endpoint groundAt shape.rhs σ right fun required bound =>
-      rhs.symm.trans (matched.2 required bound)
+      rhs ▸ matched.2 required bound
 
 /-- Each table restricts only points that match its demand. A definition
 without a matching stored demand places no restriction on that point. -/
@@ -581,7 +741,8 @@ private def upper (raw : RawProgram) (tape : source.SourceTape) (snapshot : tabl
   {point | ∀ (j : Nat) (body : RawExpr) (demand : table.DemandKey) (rows : Slice table.Row),
     raw.defs.val[j]? = some (label, body) →
     tape.bodies.val[j]? = some demand.instruction → selected snapshot demand = some rows →
-    Matches key demand point → point ∈ relationRows spell (sourceProgram raw).sorts.interp key snapshot.arena rows}
+    Matches spell (sourceProgram raw).sorts.interp key snapshot.arena demand point →
+    point ∈ relationRows spell (sourceProgram raw).sorts.interp key snapshot.arena rows}
 
 private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
     {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym} {key : Nat → GTerm}
@@ -592,7 +753,8 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
     {demand : table.DemandKey} (address : demand.instruction = position)
     {output : Slice table.Row} (selectedHere : selected snapshot demand = some output) :
     {point | point ∈ denoteAt (sourceProgram raw).sorts.interp (upper raw tape snapshot spell key)
-      (sourceRel expr) ∧ Matches key demand point} ⊆ relationRows spell (sourceProgram raw).sorts.interp key snapshot.arena output := by
+      (sourceRel expr) ∧ Matches spell (sourceProgram raw).sorts.interp key snapshot.arena demand point} ⊆
+    relationRows spell (sourceProgram raw).sorts.interp key snapshot.arena output := by
   have sourceInput := leaf_input groundAt
   have groundInputs : TableScan.GroundInputs scope tape key :=
     fun _ marked => GroundCertificate.ground_source groundAt marked
@@ -669,19 +831,21 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
       let next := TableScan.sequenceTarget demand rpc outer false
       change selected snapshot next = some b at bAt
       have nextAt : next.instruction = rpc := by cases outer <;> rfl
-      have nextMatches : Matches key next (middle, point.2) := by
+      have nextMatches : Matches spell (sourceProgram raw).sorts.interp key snapshot.arena next (middle, point.2) := by
         cases outer with
         | Ground pair =>
           refine ⟨?_, matched.2⟩
           intro expected bound
-          have same : pair.2 = expected := Option.some.inj bound
+          have same : table.Endpoint.Ground pair.2 = expected := Option.some.inj bound
           subst expected
           change (point.1, middle) ∈ ({decode key pair} : PRel) at outerAt
           exact congrArg Prod.snd (Set.mem_singleton_iff.mp outerAt)
-        | Span _ _ =>
+        | Span id flipped =>
           refine ⟨?_, matched.2⟩
-          intro _ impossible
-          cases impossible
+          intro expected bound
+          have same : table.Endpoint.Projected id (!flipped) = expected := Option.some.inj bound
+          subst expected
+          exact projected_endpoint outerAt true
       obtain ⟨inner, innerStored, innerAt⟩ := right nextAt bAt ⟨second, nextMatches⟩
       exact joined inner innerStored _ sourceInput groundInputs groundAt.distinct groundAt.key_injective
         (selected_value_typed sourceAt groundAt bodies verified.toDerivationsAt aAt typedLeft outerStored)
@@ -695,19 +859,21 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
       let next := TableScan.sequenceTarget demand lpc outer true
       change selected snapshot next = some b at bAt
       have nextAt : next.instruction = lpc := by cases outer <;> rfl
-      have nextMatches : Matches key next (point.1, middle) := by
+      have nextMatches : Matches spell (sourceProgram raw).sorts.interp key snapshot.arena next (point.1, middle) := by
         cases outer with
         | Ground pair =>
           refine ⟨matched.1, ?_⟩
           intro expected bound
-          have same : pair.1 = expected := Option.some.inj bound
+          have same : table.Endpoint.Ground pair.1 = expected := Option.some.inj bound
           subst expected
           change (middle, point.2) ∈ ({decode key pair} : PRel) at outerAt
           exact congrArg Prod.fst (Set.mem_singleton_iff.mp outerAt)
-        | Span _ _ =>
+        | Span id flipped =>
           refine ⟨matched.1, ?_⟩
-          intro _ impossible
-          cases impossible
+          intro expected bound
+          have same : table.Endpoint.Projected id flipped = expected := Option.some.inj bound
+          subst expected
+          exact projected_endpoint outerAt false
       obtain ⟨inner, innerStored, innerAt⟩ := left nextAt bAt ⟨first, nextMatches⟩
       exact joined inner innerStored _ sourceInput groundInputs groundAt.distinct groundAt.key_injective
         (selected_value_typed sourceAt groundAt bodies verified.toDerivationsAt bAt
@@ -762,8 +928,10 @@ theorem lower_restricted_pairs {raw : RawProgram} {query expr : RawExpr} {tape :
     (groundAt : GroundCertificate.ScopeAt tape scope spell key (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val)
     (typed : ExprAt tape demand.instruction expr) (checked : DerivationsAt scope snapshot) :
-    (pairs spell (sourceProgram raw).sorts.interp key snapshot demand ∩ {point | Matches key demand point}) ⊆
-      {point | point ∈ (sourceProgram raw).pairs (sourceRel expr) ∧ Matches key demand point} := by
+    (pairs spell (sourceProgram raw).sorts.interp key snapshot demand ∩
+      {point | Matches spell (sourceProgram raw).sorts.interp key snapshot.arena demand point}) ⊆
+      {point | point ∈ (sourceProgram raw).pairs (sourceRel expr) ∧
+        Matches spell (sourceProgram raw).sorts.interp key snapshot.arena demand point} := by
   cases found : selected snapshot demand with
   | none => simp [pairs, found]
   | some rows =>
@@ -782,7 +950,7 @@ theorem lower_pairs {raw : RawProgram} {query : RawExpr} {tape : source.SourceTa
     (bodies : tape.bodies.val = scope.input.bodies.val) (checked : DerivationsAt scope snapshot) :
     unbound_pairs spell (sourceProgram raw).sorts.interp key snapshot tape.root ⊆ (sourceProgram raw).pairs (sourceRel query) :=
   fun point member => (lower_restricted_pairs sourceAt groundAt bodies sourceAt.queryAt checked
-    ⟨member, match_unbound key tape.root point⟩).1
+    ⟨member, match_unbound tape.root point⟩).1
 
 /-- Indexed closure checks establish an upper valuation for arbitrary cycles.
 Every row exposed by a table also has a finite, source-checked derivation. -/
@@ -794,8 +962,10 @@ theorem exact_pairs {raw : RawProgram} {query expr : RawExpr} {tape : source.Sou
     (bodies : tape.bodies.val = scope.input.bodies.val)
     (typed : ExprAt tape demand.instruction expr)
     (verified : Accepted scope snapshot) (present : (selected snapshot demand).isSome) :
-    (pairs spell (sourceProgram raw).sorts.interp key snapshot demand ∩ {point | Matches key demand point}) =
-      {point | point ∈ (sourceProgram raw).pairs (sourceRel expr) ∧ Matches key demand point} := by
+    (pairs spell (sourceProgram raw).sorts.interp key snapshot demand ∩
+      {point | Matches spell (sourceProgram raw).sorts.interp key snapshot.arena demand point}) =
+      {point | point ∈ (sourceProgram raw).pairs (sourceRel expr) ∧
+        Matches spell (sourceProgram raw).sorts.interp key snapshot.arena demand point} := by
   refine Set.Subset.antisymm
     (lower_restricted_pairs sourceAt groundAt bodies typed verified.toDerivationsAt) ?_
   cases found : selected snapshot demand with
@@ -819,7 +989,9 @@ theorem exact_unbound_pairs {raw : RawProgram} {query expr : RawExpr} {tape : so
     unbound_pairs spell (sourceProgram raw).sorts.interp key snapshot instruction = (sourceProgram raw).pairs (sourceRel expr) := by
   ext point
   have restricted := Set.ext_iff.mp (exact_pairs sourceAt groundAt bodies typed verified present) point
-  simpa only [unbound_pairs, Set.mem_inter_iff, Set.mem_ofPred_eq, match_unbound key instruction point,
+  simpa only [unbound_pairs, Set.mem_inter_iff, Set.mem_ofPred_eq,
+    match_unbound (spell := spell) (M := (sourceProgram raw).sorts.interp) (key := key)
+      (arena := snapshot.arena) instruction point,
     and_true] using restricted
 
 end RwLogVerified.TableCertificate
