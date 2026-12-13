@@ -30,7 +30,7 @@ fn singleton_sort_tower_uses_the_default_startup_budget() {
         Span, ValidationBudget,
     };
 
-    let depth = 12;
+    let depth = 28;
     let name = |level| format!("S{level}");
     let top = name(depth);
     let symbol = |name: &str| SourceTerm::Sym(name.into());

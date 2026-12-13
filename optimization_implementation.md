@@ -131,6 +131,9 @@ remaining backend capabilities are tracked below.
 - [x] Generate startup cardinality witnesses through a dependency worklist.
   Charge the indexed production traversal and bound coverage search by the
   ordered pairs that may fail its first candidate.
+- [x] Share sort transition proposals across right states with identical
+  membership columns. Charge active first-match lookups in transition
+  validation and the first coverage attempt.
 - [ ] Solve and project general mixed sort and disequality constraints.
 - [x] Resume cardinality and emptiness observations across budgets on
   published family circuits. Count distinct pairs when checked column

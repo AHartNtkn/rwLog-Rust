@@ -1,6 +1,6 @@
 //! Validate the trusted source syntax and check the declared sort interpretation.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{hash_map::Entry, BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
 
 use rwlog_certificate::gate::{
@@ -212,6 +212,49 @@ impl<'a, M: ValidationMap<u32>> SortSource<'a, M> {
         }
     }
 
+    fn name_lookup_work(&self, name: Option<u32>) -> usize {
+        match name {
+            None => 0,
+            Some(name) => match self.first_name.lookup(&name) {
+                Some(index) => index + 1,
+                None => self.declarations.len(),
+            },
+        }
+    }
+
+    fn charge_transitions(
+        &self,
+        states: &[SortState],
+        pairs: usize,
+        work: &mut Work,
+    ) -> Result<(), ValidationError> {
+        let width = states.len();
+        // Both checking passes visit every column. Only a true left flag
+        // can trigger a lookup for the next child sort.
+        work.product(&[2, pairs])?;
+        work.product(&[2, pairs, self.declarations.len()])?;
+        work.product(&[pairs, self.case_count])?;
+        work.product(&[width, self.declarations.len()])?;
+        work.product(&[width, self.case_count])?;
+        for state in states {
+            let mut flag = 0;
+            for (index, declaration) in self.declarations.iter().enumerate() {
+                for case in &declaration.cases {
+                    if state.passed[flag] {
+                        let child = child_requirement(&case.children, state.arity);
+                        work.product(&[width, self.name_lookup_work(child)])?;
+                    }
+                    flag += 1;
+                }
+                if state.uniform[index] {
+                    let child = declaration.default.as_ref().and_then(|row| row.child_sort);
+                    work.product(&[width, self.name_lookup_work(child)])?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn apply_cases(
         &self,
         declaration: &Declaration,
@@ -303,7 +346,10 @@ pub(crate) struct SortState {
 
 struct ReachableTable<I> {
     states: Vec<SortState>,
+    membership: Vec<usize>,
     members: Vec<Vec<bool>>,
+    member_indices: HashMap<Vec<bool>, usize>,
+    transitions: HashMap<(usize, usize), usize>,
     origins: Vec<Production>,
     indices: I,
     shells: Vec<usize>,
@@ -329,7 +375,16 @@ impl<I: ValidationMap<SortState>> ReachableTable<I> {
         work.spend(source.case_count)?;
         work.spend(source.exclusion_count)?;
         work.spend(source.declarations.len())?;
-        self.members.push(source.members(&state));
+        let member = match self.member_indices.entry(source.members(&state)) {
+            Entry::Occupied(entry) => *entry.get(),
+            Entry::Vacant(entry) => {
+                let member = self.members.len();
+                self.members.push(entry.key().clone());
+                entry.insert(member);
+                member
+            }
+        };
+        self.membership.push(member);
         self.origins.push(origin);
         self.indices.write(state.clone(), index);
         self.states.push(state);
@@ -345,16 +400,25 @@ impl<I: ValidationMap<SortState>> ReachableTable<I> {
         work: &mut Work,
     ) -> Result<(), ValidationError> {
         work.spend(1)?;
-        work.spend(source.case_count)?;
-        work.spend(source.declarations.len())?;
-        let state = source.apply(&self.states[left], &self.members[right]);
-        let target = self.insert(
-            state,
-            Production::Application(left, right),
-            source,
-            cap,
-            work,
-        )?;
+        let member = self.membership[right];
+        let key = (left, member);
+        let target = match self.transitions.get(&key) {
+            Some(&target) => target,
+            None => {
+                work.spend(source.case_count)?;
+                work.spend(source.declarations.len())?;
+                let state = source.apply(&self.states[left], &self.members[member]);
+                let target = self.insert(
+                    state,
+                    Production::Application(left, right),
+                    source,
+                    cap,
+                    work,
+                )?;
+                self.transitions.insert(key, target);
+                target
+            }
+        };
         self.shells.push(target);
         Ok(())
     }
@@ -430,7 +494,10 @@ impl<I: ValidationMap<SortState>> ReachableTable<I> {
     ) -> Result<Self, ValidationError> {
         let mut output = Self {
             states: Vec::new(),
+            membership: Vec::new(),
             members: Vec::new(),
+            member_indices: HashMap::new(),
+            transitions: HashMap::new(),
             origins: Vec::new(),
             indices: I::empty(),
             shells: Vec::new(),
@@ -519,7 +586,7 @@ impl<I> ReachableTable<I> {
         while state < width {
             let row = &self.states[state];
             append_passed(&mut passed, &row.passed, first, end);
-            member.push(self.members[state][index]);
+            member.push(self.members[self.membership[state]][index]);
             uniform.push(row.uniform[index]);
             state += 1;
         }
@@ -603,12 +670,13 @@ pub(crate) fn validate_sorts(
         .map_err(sort_startup_error)
 }
 
-fn charge_sort_check<M>(
+fn charge_sort_check<M: ValidationMap<u32>>(
     source: &SortSource<'_, M>,
-    width: usize,
+    states: &[SortState],
     pairs: usize,
     work: &mut Work,
 ) -> Result<(usize, usize), ValidationError> {
+    let width = states.len();
     let sort_count = source.declarations.len();
     let sweeps = width
         .checked_add(1)
@@ -616,10 +684,7 @@ fn charge_sort_check<M>(
     let triples = pairs
         .checked_mul(width)
         .ok_or(ValidationError::SortBudgetExceeded)?;
-    // The checked transition loops can look up a source sort name for each
-    // declaration and case. Reserve these passes before invoking the checkers.
-    work.product(&[2, pairs, sort_count, sort_count])?;
-    work.product(&[2, pairs, source.case_count, sort_count])?;
+    source.charge_transitions(states, pairs, work)?;
     work.product(&[2, width, source.case_count])?;
     work.product(&[2, width, source.exclusion_count])?;
     work.product(&[2, width, sort_count])?;
@@ -632,7 +697,8 @@ fn charge_sort_check<M>(
     Ok((sweeps, triples))
 }
 
-fn charge_sort_cover(
+fn charge_sort_cover<M: ValidationMap<u32>>(
+    source: &SortSource<'_, M>,
     columns: &[DeclarationColumn],
     witnesses: &[StateWitness],
     pairs: usize,
@@ -645,40 +711,58 @@ fn charge_sort_cover(
     let first_is_infinite = witnesses
         .first()
         .is_some_and(|row| matches!(row.grade, Grade::Infinite));
-    let visits = if first_is_infinite {
-        // The first candidate covers a pair unless both states belong to
-        // a sort it misses. Include every column to bound first-match lookup
-        // even when some later declarations are shadowed.
+    let extra_visits = if first_is_infinite {
+        // Count productive members once per column, then charge first
+        // candidate lookups according to their short-circuit conditions.
         work.product(&[sorts, width])?;
-        let mut missed = 0usize;
-        for column in columns {
-            if column.member[0] {
-                continue;
+        let counts: Vec<_> = columns
+            .iter()
+            .map(|column| cover_members(column, witnesses))
+            .collect();
+        work.spend(pairs)?;
+        work.product(&[pairs, sorts])?;
+        let mut misses = 0usize;
+        for declaration in source.declarations {
+            let index = source
+                .first_name
+                .lookup(&declaration.name)
+                .ok_or(ValidationError::SortCertificateRejected)?;
+            let prefix = index + 1;
+            let (productive, singletons) = counts[index];
+            // The checker skips singleton diagonals before looking for a cover.
+            let shared = productive * productive - singletons;
+            work.product(&[pairs, prefix])?;
+            work.product(&[width, productive, prefix])?;
+            work.product(&[shared, prefix])?;
+            if !columns[index].member[0] {
+                misses = misses.saturating_add(shared);
             }
-            let mut productive = 0;
-            let mut singletons = 0;
-            for (&member, row) in column.member.iter().zip(witnesses) {
-                if member {
-                    match row.grade {
-                        Grade::Empty => (),
-                        Grade::One => {
-                            productive += 1;
-                            singletons += 1;
-                        }
-                        _ => productive += 1,
-                    }
-                }
-            }
-            missed = missed.saturating_add(productive * productive - singletons);
         }
-        // Singleton diagonals do not need a cover and are excluded above.
-        pairs + (width - 1) * missed.min(pairs)
+        (width - 1) * misses.min(pairs)
     } else {
         triples
     };
-    work.spend(visits)?;
-    work.product(&[visits, sorts])?;
-    work.product(&[3, visits, sorts, sorts])
+    work.spend(extra_visits)?;
+    work.product(&[extra_visits, sorts])?;
+    work.product(&[3, extra_visits, sorts, sorts])
+}
+
+fn cover_members(column: &DeclarationColumn, witnesses: &[StateWitness]) -> (usize, usize) {
+    let mut productive = 0;
+    let mut singletons = 0;
+    for (&member, row) in column.member.iter().zip(witnesses) {
+        if member {
+            match row.grade {
+                Grade::Empty => (),
+                Grade::One => {
+                    productive += 1;
+                    singletons += 1;
+                }
+                _ => productive += 1,
+            }
+        }
+    }
+    (productive, singletons)
 }
 
 fn sort_witness<M: ValidationMap<u32>, I: ValidationMap<SortState>>(
@@ -690,7 +774,7 @@ fn sort_witness<M: ValidationMap<u32>, I: ValidationMap<SortState>>(
     let width = table.states.len();
     let pairs = table.shells.len();
     let sort_count = source.declarations.len();
-    let (sweeps, triples) = charge_sort_check(source, width, pairs, work)?;
+    let (sweeps, triples) = charge_sort_check(source, &table.states, pairs, work)?;
 
     let symbols = tracked_symbols(&source.roots);
     let shapes = table.shapes();
@@ -738,7 +822,7 @@ fn sort_witness<M: ValidationMap<u32>, I: ValidationMap<SortState>>(
         }
         Err(_) => return Err(ValidationError::SortCertificateRejected),
     };
-    charge_sort_cover(&columns, &witnesses, pairs, triples, work)?;
+    charge_sort_cover(source, &columns, &witnesses, pairs, triples, work)?;
     Ok((
         sort_wellformed::OwnedCertificate {
             symbols,
