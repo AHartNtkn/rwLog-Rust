@@ -94,6 +94,13 @@ private theorem requirement_reads {automaton : ground.Automaton} {nodes : Slice 
               obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (Result.ok_injective ran))
               exact ⟨function, code, read, readHead, checked, selected⟩
 
+theorem sort_requirement_column {automaton : ground.Automaton} {nodes : Slice Node}
+    {guard argument column : Usize}
+    (recognized : span_match.sort_requirement automaton (.Generated nodes) guard = .ok (some (argument, column))) :
+    ∃ code, ground.sort_column automaton code = .ok (some column) := by
+  obtain ⟨_, code, _, _, _, selected⟩ := requirement_reads recognized
+  exact ⟨code, selected⟩
+
 private theorem generated_read {nodes : Slice Node} {id : Usize} {node : Node}
     (ran : span_match.pattern_node (.Generated nodes) id = .ok (some node)) :
     nodes.val[id.val]? = some node := by
@@ -366,7 +373,7 @@ theorem projected_guard_false {scope nodes row depth} {work : RowSortReduction}
 structure AnchorAt (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (guards : ScopedSpans.Guards)
     (row : machine.Row) (anchor : Anchor) : Prop where
   column : ∃ code, ground.sort_column scope.automaton code = .ok (some anchor.column)
-  reject : ∀ {spell M stateAt span σ actual}, TableScan.SortStatesAt scope spell M stateAt →
+  reject : anchor.direct = true → ∀ {spell M stateAt span σ actual}, TableScan.SortStatesAt scope spell M stateAt →
     RowSpanAt nodes.deref spell guards.val row span → (∀ guard ∈ span.c, guard.bind σ ∈ M) →
     stateAt actual (σ anchor.slot.val) → ground.column_member scope.automaton anchor.column actual = .ok (some false) → False
 
@@ -392,7 +399,7 @@ private theorem anchor_reads {work : RowSortReduction} {auto : ground.Automaton}
       cases node with
       | Var slot =>
         by_cases within : slot.val < work.row.width.val
-        · have equal : (⟨slot, column⟩ : Anchor) = anchor := by simpa [read, within] using ran
+        · have equal : (⟨slot, column, true⟩ : Anchor) = anchor := by simpa [read, within] using ran
           subst anchor
           exact ⟨argument, required, read⟩
         · simp [read, within] at ran
@@ -405,13 +412,35 @@ theorem anchor_at {scope nodes row} {guards : ScopedSpans.Guards} {work : RowSor
     (ran : RowSortReduction.anchor_slot work scope.automaton nodes.deref handle = .ok (some anchor)) :
     AnchorAt scope nodes guards row anchor := by
   obtain ⟨_, required, read⟩ := anchor_reads ran
-  obtain ⟨_, code, _, _, _, column⟩ := requirement_reads required
-  refine ⟨⟨code, column⟩, ?_⟩
-  intro spell M stateAt span σ actual model rowAt valid anchored bit
+  refine ⟨sort_requirement_column required, ?_⟩
+  intro _ spell M stateAt span σ actual model rowAt valid anchored bit
   obtain ⟨pat, belongs, typed⟩ := row_guard rowAt lower upper stored
   obtain ⟨code, arg, known, selected, termAt, rfl⟩ := requirement_read typed required
   cases node_pattern termAt read with
   | var _ => exact model.reject_column known selected anchored bit (valid _ belongs)
+
+theorem derived_anchor_at {scope nodes guards row} {anchor : Anchor}
+    (checkedColumn : ∃ code, ground.sort_column scope.automaton code = .ok (some anchor.column))
+    (indirect : anchor.direct = false) : AnchorAt scope nodes guards row anchor := by
+  refine ⟨checkedColumn, ?_⟩
+  intro direct
+  simp [indirect] at direct
+
+theorem anchor_rejects {automaton : ground.Automaton} {anchor : Anchor} {state : Usize}
+    (ran : Anchor.rejects anchor automaton state = .ok true) :
+    anchor.direct = true ∧ ground.column_member automaton anchor.column state = .ok (some false) := by
+  unfold Anchor.rejects at ran
+  cases directAt : anchor.direct with
+  | false => simp [directAt] at ran
+  | true =>
+    simp only [directAt, ite_true] at ran
+    obtain ⟨read, tested, ran⟩ := returnedBind ran
+    cases read with
+    | none => simp at ran
+    | some answer =>
+      cases answer with
+      | false => exact ⟨rfl, tested⟩
+      | true => simp at ran
 
 theorem anchors_push {scope nodes guards row anchor} {before after : Vec Anchor}
     (prior : AnchorsAt scope nodes guards row before.val)
@@ -425,5 +454,29 @@ theorem anchors_push {scope nodes guards row anchor} {before after : Vec Anchor}
     exact prior found
   · cases List.mem_singleton.mp added
     exact checked
+
+theorem register_preserves {scope nodes guards row} {before after : RowSortReduction} {anchor : Anchor} {done : Bool}
+    (prior : AnchorsAt scope nodes guards row before.anchors.val)
+    (checked : AnchorAt scope nodes guards row anchor)
+    (ran : RowSortReduction.register before anchor = .ok (done, after)) :
+    AnchorsAt scope nodes guards row after.anchors.val ∧ ∃ ranks anchors, after = { before with ranks, anchors } := by
+  unfold RowSortReduction.register at ran
+  dsimp only at ran
+  split at ran
+  · obtain ⟨_, _, ran⟩ := returnedBind ran
+    obtain ⟨_, rfl⟩ := Prod.mk.inj (Result.ok_injective ran)
+    exact ⟨prior, _, _, rfl⟩
+  · obtain ⟨rank, _, ran⟩ := returnedBind ran
+    cases rank with
+    | none =>
+      dsimp only [core.option.Option.is_none, Option.isNone] at ran
+      obtain ⟨⟨_, writeRank⟩, _, ran⟩ := returnedBind ran
+      obtain ⟨_, pushed, ran⟩ := returnedBind ran
+      obtain ⟨_, rfl⟩ := Prod.mk.inj (Result.ok_injective ran)
+      exact ⟨anchors_push prior pushed checked, writeRank (some before.anchors.len), _, rfl⟩
+    | some rank =>
+      dsimp only [core.option.Option.is_none, Option.isNone] at ran
+      obtain ⟨_, rfl⟩ := Prod.mk.inj (Result.ok_injective ran)
+      exact ⟨prior, _, _, rfl⟩
 
 end RwLogVerified.SortReduction

@@ -1,4 +1,4 @@
-import RwLogVerified.SortReduction
+import RwLogVerified.SortDiscovery
 
 /-! Soundness of the bounded search over checked sort-state assignments. -/
 namespace RwLogVerified.SortReductionSearch
@@ -9,6 +9,7 @@ open SourceCertificate (returnedBind)
 open alloc.vec (Vec)
 open sort_reduction (Anchor Projection RowSortReduction ReductionStep)
 open SortReduction (FitsBelow AnchorAt AnchorsAt CacheAt)
+open SortDiscovery (PendingColumnsAt)
 
 private def Excluded (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (guards : ScopedSpans.Guards)
     (row : machine.Row) (anchors : List Anchor) (candidates : List Usize) (depth : Nat) (state : Usize) : Prop :=
@@ -135,7 +136,8 @@ structure Invariant (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (guards :
   aligned : work.row = row
   anchors : AnchorsAt scope nodes guards row work.anchors.val
   sound : match work.phase with
-    | .Anchors => row.first_guard.val ≤ work.anchor.val
+    | .Anchors => row.first_guard.val ≤ work.anchor.val ∧ PendingColumnsAt scope work.pending
+    | .Discover => PendingColumnsAt scope work.pending
     | .Start depth => SearchAt scope nodes guards row work.anchors.val work.candidates.val depth.val
     | .Nodes depth => SearchAt scope nodes guards row work.anchors.val work.candidates.val depth.val ∧
         CacheAt scope nodes row work.anchors.val work.candidates.val depth work.first_node work.states
@@ -262,7 +264,7 @@ theorem initial {scope nodes guards row work first last}
     · split at ran
       · simp at ran
       · obtain rfl := (Option.some.inj (Result.ok_injective ran)).symm
-        exact ⟨rfl, by intro _ _ stored; simp [Vec.new] at stored, Nat.le_refl _⟩
+        exact ⟨rfl, by intro _ _ stored; simp [Vec.new] at stored, Nat.le_refl _, SortDiscovery.pending_empty rfl⟩
 
 private theorem opened {scope nodes guards row status after} {work : RowSortReduction} {depth : Usize}
     (aligned : work.row = row) (anchors : AnchorsAt scope nodes guards row work.anchors.val)
@@ -326,23 +328,25 @@ private theorem predecessor {i prior : Usize} (ran : (i - 1#usize : Result Usize
   rw [ran] at spec
   exact spec.2.1
 
-private theorem reads_false {actual : Option Bool}
-    (checked : (match actual with
-      | none => Result.ok false
-      | some bit => if bit then Result.ok false else Result.ok true) = .ok true) : actual = some false := by
-  cases actual with
-  | none => simp at checked
-  | some bit => cases bit <;> simp_all
+private theorem begin_search {scope nodes guards row status after} {work : RowSortReduction}
+    (aligned : work.row = row) (anchors : AnchorsAt scope nodes guards row work.anchors.val)
+    (ran : work.begin_search = .ok (status, after)) : Outcome scope nodes guards row (status, after) := by
+  unfold RowSortReduction.begin_search at ran
+  obtain ⟨empty, _, ran⟩ := returnedBind ran
+  cases empty with
+  | true => exact possible ran
+  | false => exact opened aligned anchors (fun earlier => (Nat.not_lt_zero _ earlier).elim) ran
 
 private theorem advance_anchor {scope nodes guards row status after} {work : RowSortReduction}
     (aligned : work.row = row) (checked : AnchorsAt scope nodes guards row work.anchors.val)
-    (lower : row.first_guard.val ≤ work.anchor.val)
+    (lower : row.first_guard.val ≤ work.anchor.val) (todo : PendingColumnsAt scope work.pending)
     (ran : (do
       let i ← work.anchor + 1#usize
       ok (ReductionStep.Pending, { work with anchor := i, phase := .Anchors })) = .ok (status, after)) :
     Outcome scope nodes guards row (status, after) := by
   obtain ⟨i, increased, ended⟩ := returnedBind ran
-  exact pending ended ⟨aligned, checked, by simpa only [successor increased] using Nat.le_trans lower (Nat.le_succ _)⟩
+  exact pending ended ⟨aligned, checked,
+    by simpa only [successor increased] using Nat.le_trans lower (Nat.le_succ _), todo⟩
 
 private theorem step_checked {scope nodes guards row work status after}
     (prior : Invariant scope nodes guards row work)
@@ -353,50 +357,59 @@ private theorem step_checked {scope nodes guards row work status after}
   cases phaseAt : work.phase with
   | Anchors =>
     simp only [phaseAt] at ran invariant
+    obtain ⟨lower, todo⟩ := invariant
     split at ran
-    · obtain ⟨empty, _, ran⟩ := returnedBind ran
-      cases empty with
-      | true => exact possible ran
-      | false => exact opened aligned anchors (fun earlier => (Nat.not_lt_zero _ earlier).elim) ran
+    · split at ran
+      · exact begin_search aligned anchors ran
+      · split at ran
+        · exact begin_search aligned anchors ran
+        · exact pending ran ⟨aligned, anchors, todo⟩
     · rename_i beforeEnd
       cases guardAt : guards.deref.val[work.anchor.val]? with
       | none => exact possible (by simpa only [guardAt] using ran)
       | some handle =>
         simp only [guardAt] at ran
-        obtain ⟨found, opened, ran⟩ := returnedBind ran
+        obtain ⟨found, classified, ran⟩ := returnedBind ran
         cases found with
-        | none => exact advance_anchor aligned anchors invariant ran
+        | none =>
+          obtain ⟨needed, read, ran⟩ := returnedBind ran
+          cases needed with
+          | none =>
+            simp only [bind_ok] at ran
+            with_unfolding_all exact advance_anchor aligned anchors lower todo ran
+          | some root =>
+            obtain ⟨term, column⟩ := root
+            change (do
+              let nextPending ← rwlog_graph.lowering.stack_push work.pending (term, column)
+              let next ← work.anchor + 1#usize
+              ok (ReductionStep.Pending, { work with anchor := next, pending := nextPending, phase := .Anchors })) =
+                .ok (status, after) at ran
+            obtain ⟨pushed, write, ran⟩ := returnedBind ran
+            have validColumn := SortReduction.sort_requirement_column read
+            exact advance_anchor (work := { work with pending := pushed }) aligned anchors lower
+              (SortDiscovery.pending_push todo validColumn write) ran
         | some anchor =>
-          dsimp only at ran
-          split at ran
-          · obtain ⟨_, _, ran⟩ := returnedBind ran
-            exact pending ran ⟨aligned, anchors, invariant⟩
-          · obtain ⟨rank, _, ran⟩ := returnedBind ran
-            obtain ⟨⟨ranks, found⟩, written, ended⟩ := returnedBind ran
-            obtain ⟨next, increased, ended⟩ := returnedBind ended
-            have lower : row.first_guard.val ≤ next.val := by
-              rw [successor increased]
-              exact invariant.trans (Nat.le_succ _)
-            cases rank with
-            | none =>
-              dsimp only [core.option.Option.is_none, Option.isNone] at written
-              obtain ⟨⟨_, writeRank⟩, _, recorded⟩ := returnedBind written
-              change (do
-                let extended ← work.anchors.push anchor
-                ok (writeRank (some work.anchors.len), extended)) = .ok (ranks, found) at recorded
-              obtain ⟨_, pushed, result⟩ := returnedBind recorded
-              obtain ⟨_, rfl⟩ := Prod.mk.inj (Result.ok_injective result)
-              have upper : work.anchor.val < row.end_guard.val := by
-                rw [← aligned]
-                exact Nat.lt_of_not_ge (by scalar_tac)
-              have stored : guards.val[work.anchor.val]? = some handle := by
-                simpa only [Runtime.Term.deref_list] using guardAt
-              have checked := SortReduction.anchor_at invariant upper stored opened
-              exact pending ended ⟨aligned, SortReduction.anchors_push anchors pushed checked, lower⟩
-            | some rank =>
-              dsimp only [core.option.Option.is_none, Option.isNone] at written
-              obtain ⟨_, rfl⟩ := Prod.mk.inj (Result.ok_injective written)
-              exact pending ended ⟨aligned, anchors, lower⟩
+          have upper : work.anchor.val < row.end_guard.val := by
+            rw [← aligned]
+            scalar_tac
+          have stored : guards.val[work.anchor.val]? = some handle := by
+            simpa only [Runtime.Term.deref_list] using guardAt
+          have checked := SortReduction.anchor_at lower upper stored classified
+          obtain ⟨⟨ready, registered⟩, written, ran⟩ := returnedBind ran
+          obtain ⟨known, ranks, values, exactState⟩ := SortReduction.register_preserves anchors checked written
+          subst registered
+          cases ready with
+          | false => exact pending ran ⟨aligned, known, by simpa only [phaseAt] using And.intro lower todo⟩
+          | true =>
+            simp only [phaseAt] at ran
+            exact advance_anchor (work := { work with ranks, anchors := values }) aligned known lower todo ran
+  | Discover =>
+    simp only [phaseAt] at ran invariant
+    rcases SortDiscovery.discover_exact aligned anchors invariant phaseAt ran with
+      ⟨done, phase, sameRow, checked, todo⟩ | ⟨forwarded, sameRow, checked, resumed⟩
+    · subst status
+      exact ⟨sameRow, checked, by rw [phase]; exact todo⟩
+    · exact begin_search (work := forwarded) sameRow checked resumed
   | Start depth =>
     simp only [phaseAt] at ran invariant
     cases selected : work.candidates.val[depth.val]? with
@@ -422,8 +435,7 @@ private theorem step_checked {scope nodes guards row work status after}
             intro value stored
             rw [depthAt] at invariant selected anchorAt
             exact excluded_parent invariant stored selected anchorAt checked width
-        · obtain ⟨bit, column, ran⟩ := returnedBind ran
-          obtain ⟨reject, tested, ended⟩ := returnedBind ran
+        · obtain ⟨reject, tested, ended⟩ := returnedBind ran
           cases reject with
           | false =>
             exact pending ended ⟨aligned, anchors, invariant, by intro _ _ _ found; simp [Vec.new] at found⟩
@@ -432,7 +444,8 @@ private theorem step_checked {scope nodes guards row work status after}
             intro value stored spell M stateAt span σ other model rowAt valid same _ actual
             obtain rfl := Option.some.inj (selected.symm.trans stored)
             obtain rfl := Option.some.inj (anchorAt.symm.trans same)
-            exact checked.reject model rowAt valid actual ((reads_false tested) ▸ column)
+            obtain ⟨direct, column⟩ := SortReduction.anchor_rejects tested
+            exact checked.reject direct model rowAt valid actual column
   | Nodes depth =>
     simp only [phaseAt] at ran invariant
     obtain ⟨search, cache⟩ := invariant

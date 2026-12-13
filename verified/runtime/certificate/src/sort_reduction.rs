@@ -3,12 +3,24 @@
 use crate::ground::{self, Automaton, Scope};
 use crate::machine::Row;
 use crate::span_match::{sort_requirement, PatternArena};
+use rwlog_graph::lowering::{stack_pop, stack_push, Stack};
 use rwlog_term::Node;
 
 #[derive(Clone, Copy)]
 struct Anchor {
     slot: usize,
     column: usize,
+    direct: bool,
+}
+
+impl Anchor {
+    fn rejects(self, automaton: &Automaton, state: usize) -> bool {
+        self.direct
+            && matches!(
+                ground::column_member(automaton, self.column, state),
+                Some(false)
+            )
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -33,6 +45,7 @@ impl Projection {
 #[derive(Clone, Copy)]
 enum Phase {
     Anchors,
+    Discover,
     Start(usize),
     Nodes(usize),
     Guards(usize, usize),
@@ -46,6 +59,8 @@ pub struct RowSortReduction {
     anchor: usize,
     ranks: Vec<Option<usize>>,
     anchors: Vec<Anchor>,
+    pending: Stack<(usize, usize)>,
+    seen: Vec<bool>,
     candidates: Vec<usize>,
     states: Vec<Option<usize>>,
     phase: Phase,
@@ -72,6 +87,11 @@ impl RowSortReduction {
             anchor: row.first_guard,
             ranks: Vec::new(),
             anchors: Vec::new(),
+            pending: Stack {
+                slots: Vec::new(),
+                used: 0,
+            },
+            seen: Vec::new(),
             candidates: Vec::new(),
             states: Vec::new(),
             phase: Phase::Anchors,
@@ -119,9 +139,72 @@ impl RowSortReduction {
             return None;
         };
         match nodes.get(argument) {
-            Some(&Node::Var(slot)) if slot < self.row.width => Some(Anchor { slot, column }),
+            Some(&Node::Var(slot)) if slot < self.row.width => Some(Anchor {
+                slot,
+                column,
+                direct: true,
+            }),
             _ => None,
         }
+    }
+
+    fn register(&mut self, anchor: Anchor) -> bool {
+        if anchor.slot >= self.ranks.len() {
+            self.ranks.push(None);
+            return false;
+        }
+        if self.ranks[anchor.slot].is_none() {
+            self.ranks[anchor.slot] = Some(self.anchors.len());
+            self.anchors.push(anchor);
+        }
+        true
+    }
+
+    fn begin_search(&mut self) -> ReductionStep {
+        if self.anchors.is_empty() {
+            ReductionStep::Possible
+        } else {
+            self.open(0)
+        }
+    }
+
+    fn discover(&mut self, nodes: &[Node]) -> ReductionStep {
+        let Some((term, column)) = stack_pop(&mut self.pending) else {
+            return self.begin_search();
+        };
+        let Some(local) = term.checked_sub(self.first_node) else {
+            return ReductionStep::Pending;
+        };
+        if term >= self.end_node {
+            return ReductionStep::Pending;
+        }
+        if local >= self.seen.len() {
+            self.seen.push(false);
+            stack_push(&mut self.pending, (term, column));
+            return ReductionStep::Pending;
+        }
+        if self.seen[local] {
+            return ReductionStep::Pending;
+        }
+        match nodes.get(term) {
+            Some(&Node::Var(slot)) if slot < self.row.width => {
+                if !self.register(Anchor {
+                    slot,
+                    column,
+                    direct: false,
+                }) {
+                    stack_push(&mut self.pending, (term, column));
+                    return ReductionStep::Pending;
+                }
+            }
+            Some(&Node::App(function, argument)) => {
+                stack_push(&mut self.pending, (argument, column));
+                stack_push(&mut self.pending, (function, column));
+            }
+            _ => (),
+        }
+        self.seen[local] = true;
+        ReductionStep::Pending
     }
 
     fn excludes(&self, automaton: &Automaton, nodes: &[Node], guard: usize) -> bool {
@@ -187,27 +270,27 @@ impl RowSortReduction {
         match self.phase {
             Phase::Anchors => {
                 if self.anchor >= self.row.end_guard {
-                    return if self.anchors.is_empty() {
-                        ReductionStep::Possible
-                    } else {
-                        self.open(0)
-                    };
+                    if self.anchors.len() >= self.row.width || self.pending.used == 0 {
+                        return self.begin_search();
+                    }
+                    self.phase = Phase::Discover;
+                    return ReductionStep::Pending;
                 }
                 let Some(&handle) = guards.get(self.anchor) else {
                     return ReductionStep::Possible;
                 };
                 if let Some(anchor) = self.anchor_slot(scope.automaton, nodes, handle) {
-                    if anchor.slot >= self.ranks.len() {
-                        self.ranks.push(None);
+                    if !self.register(anchor) {
                         return ReductionStep::Pending;
                     }
-                    if self.ranks[anchor.slot].is_none() {
-                        self.ranks[anchor.slot] = Some(self.anchors.len());
-                        self.anchors.push(anchor);
-                    }
+                } else if let Some(root) =
+                    sort_requirement(scope.automaton, PatternArena::Generated(nodes), handle)
+                {
+                    stack_push(&mut self.pending, root);
                 }
                 self.anchor += 1;
             }
+            Phase::Discover => return self.discover(nodes),
             Phase::Start(depth) => {
                 let (Some(&state), Some(anchor)) =
                     (self.candidates.get(depth), self.anchors.get(depth))
@@ -221,10 +304,7 @@ impl RowSortReduction {
                         self.advance(depth - 1)
                     };
                 }
-                if matches!(
-                    ground::column_member(scope.automaton, anchor.column, state),
-                    Some(false)
-                ) {
+                if anchor.rejects(scope.automaton, state) {
                     return self.advance(depth);
                 }
                 self.states = Vec::new();

@@ -568,7 +568,15 @@ fn fused_joint_sort_refutation_produces_an_empty_exact_table() {
 
 #[test]
 fn projected_sort_guards_avoid_revisiting_joint_assignments() {
-    const MAX_CREDITS: usize = 40_000;
+    assert_projected_sort_guard_tables(true, 40_000);
+}
+
+#[test]
+fn discovered_sort_anchors_refute_compound_guards() {
+    assert_projected_sort_guard_tables(false, 36_000);
+}
+
+fn assert_projected_sort_guard_tables(explicit_anchors: bool, max_credits: usize) {
     let span = |l, r, c| Expr::Span(Span { l, r, c });
     let app = |f, arg| SourceTerm::App(Box::new(f), Box::new(arg));
     let guard = |name, arg| app(symbol(name), arg);
@@ -588,23 +596,17 @@ fn projected_sort_guards_avoid_revisiting_joint_assignments() {
         let x = SourceTerm::Var(0);
         let y = SourceTerm::Var(1);
         let middle = pair("pair", x.clone(), y.clone());
-        let left = span(
-            symbol("root"),
-            middle.clone(),
-            vec![
-                guard("Top", x.clone()),
-                guard("F", pair("u", x.clone(), y.clone())),
-            ],
-        );
+        let mut left_guards = Vec::new();
+        let mut right_guards = Vec::new();
+        if explicit_anchors {
+            left_guards.push(guard("Top", x.clone()));
+            right_guards.push(guard("Top", y.clone()));
+        }
+        left_guards.push(guard("F", pair("u", x.clone(), y.clone())));
         // The swapped arguments let the selected state constrain opposite children.
-        let right = span(
-            middle,
-            symbol("r"),
-            vec![
-                guard("Top", y.clone()),
-                guard(if compatible { "H" } else { "G" }, pair("v", y, x)),
-            ],
-        );
+        right_guards.push(guard(if compatible { "H" } else { "G" }, pair("v", y, x)));
+        let left = span(symbol("root"), middle.clone(), left_guards);
+        let right = span(middle, symbol("r"), right_guards);
         let product = Expr::Seq(Box::new(left), Box::new(right));
         let source = SourceProgram {
             defs: vec![("p".into(), Expr::Or(Box::new(product), Box::new(call("p"))))],
@@ -624,11 +626,13 @@ fn projected_sort_guards_avoid_revisiting_joint_assignments() {
             ],
         };
         let mut query = start(source, call("p"), Default::default()).expect("well-formed source");
-        let finished = (0..MAX_CREDITS)
+        let finished = (0..max_credits)
             .map(|_| query.advance(1))
             .find(|advance| advance.status != EngineStatus::Pending)
             .unwrap_or_else(|| {
-                panic!("expected completion within {MAX_CREDITS} credits, compatible={compatible}")
+                panic!(
+                    "expected completion within {max_credits} credits, compatible={compatible}, explicit_anchors={explicit_anchors}"
+                )
             });
         assert_eq!(finished.status, EngineStatus::Complete);
         let answers = query.answers();
@@ -644,7 +648,11 @@ fn projected_sort_guards_avoid_revisiting_joint_assignments() {
                 Some(rows.len())
             })
             .collect::<Vec<_>>();
-        assert_eq!(exact_rows, if compatible { vec![1] } else { vec![] });
+        assert_eq!(
+            exact_rows,
+            if compatible { vec![1] } else { vec![] },
+            "compatible={compatible}, explicit_anchors={explicit_anchors}"
+        );
     }
 }
 

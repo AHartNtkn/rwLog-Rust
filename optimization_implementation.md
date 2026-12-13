@@ -123,9 +123,10 @@ remaining backend capabilities are tracked below.
   and abandon a partial assignment when a guard rules it out.
 - [x] Project a sort guard through an application with one known child state.
   Check the other child's possible states before extending the assignment.
-- [ ] Propagate joint constraints involving variables without direct sort
-  guards beyond this application projection and combine sort-state reasoning
-  with residual disequalities.
+- [x] Discover variables inside compound sort guards while traversing the
+  generated term DAG. Include their states in the same resumable joint
+  search when no direct sort guard restricts them.
+- [ ] Combine sort-state reasoning with residual disequalities.
 - [x] Resume cardinality and emptiness observations across budgets on
   published family circuits. Count distinct pairs when checked column
   restrictions justify sums or products, and report unknown otherwise.

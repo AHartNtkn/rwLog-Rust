@@ -5630,63 +5630,6 @@ def table.check_compare_guard
     let i ← guard + 1#usize
     ok (table.Scan.RefuteProduct cursor row i comparison.first_node)
 
-/-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::advance]:
-    Source: 'certificate/src/sort_reduction.rs', lines 173:4-183:5 -/
-def sort_reduction.RowSortReduction.advance
-  (self : sort_reduction.RowSortReduction) (depth : Std.Usize) :
-  Result (sort_reduction.ReductionStep × sort_reduction.RowSortReduction)
-  := do
-  let s := alloc.vec.Vec.deref self.candidates
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize) s
-      depth
-  match o with
-  | none => ok (sort_reduction.ReductionStep.Possible, self)
-  | some state =>
-    let o1 ← lift (Usize.checked_add state 1#usize)
-    match o1 with
-    | none => ok (sort_reduction.ReductionStep.Possible, self)
-    | some next =>
-      let (_, index_mut_back) ←
-        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-          Std.Usize) self.candidates depth
-      let v := index_mut_back next
-      ok (sort_reduction.ReductionStep.Pending,
-        {
-          self
-            with
-            candidates := v, phase := (sort_reduction.Phase.Start depth)
-        })
-
-/-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::open]:
-    Source: 'certificate/src/sort_reduction.rs', lines 161:4-171:5 -/
-def sort_reduction.RowSortReduction.open
-  (self : sort_reduction.RowSortReduction) (depth : Std.Usize) :
-  Result (sort_reduction.ReductionStep × sort_reduction.RowSortReduction)
-  := do
-  let i := alloc.vec.Vec.len self.candidates
-  if depth = i
-  then
-    let v ← alloc.vec.Vec.push self.candidates 0#usize
-    ok (sort_reduction.ReductionStep.Pending,
-      { self with candidates := v, phase := (sort_reduction.Phase.Start depth)
-      })
-  else
-    let i1 := alloc.vec.Vec.len self.candidates
-    if depth < i1
-    then
-      let (_, index_mut_back) ←
-        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-          Std.Usize) self.candidates depth
-      let v := index_mut_back 0#usize
-      ok (sort_reduction.ReductionStep.Pending,
-        {
-          self
-            with
-            candidates := v, phase := (sort_reduction.Phase.Start depth)
-        })
-    else ok (sort_reduction.ReductionStep.Possible, self)
-
 /-- [rwlog_certificate::source_index::node_at]:
     Source: 'certificate/src/source_index.rs', lines 89:0-98:1 -/
 def source_index.node_at
@@ -5787,8 +5730,65 @@ def span_match.sort_requirement
           else ok none
         | rwlog_term.view.Node.App _ _ => ok none
 
+/-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::advance]:
+    Source: 'certificate/src/sort_reduction.rs', lines 256:4-266:5 -/
+def sort_reduction.RowSortReduction.advance
+  (self : sort_reduction.RowSortReduction) (depth : Std.Usize) :
+  Result (sort_reduction.ReductionStep × sort_reduction.RowSortReduction)
+  := do
+  let s := alloc.vec.Vec.deref self.candidates
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize) s
+      depth
+  match o with
+  | none => ok (sort_reduction.ReductionStep.Possible, self)
+  | some state =>
+    let o1 ← lift (Usize.checked_add state 1#usize)
+    match o1 with
+    | none => ok (sort_reduction.ReductionStep.Possible, self)
+    | some next =>
+      let (_, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+          Std.Usize) self.candidates depth
+      let v := index_mut_back next
+      ok (sort_reduction.ReductionStep.Pending,
+        {
+          self
+            with
+            candidates := v, phase := (sort_reduction.Phase.Start depth)
+        })
+
+/-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::open]:
+    Source: 'certificate/src/sort_reduction.rs', lines 244:4-254:5 -/
+def sort_reduction.RowSortReduction.open
+  (self : sort_reduction.RowSortReduction) (depth : Std.Usize) :
+  Result (sort_reduction.ReductionStep × sort_reduction.RowSortReduction)
+  := do
+  let i := alloc.vec.Vec.len self.candidates
+  if depth = i
+  then
+    let v ← alloc.vec.Vec.push self.candidates 0#usize
+    ok (sort_reduction.ReductionStep.Pending,
+      { self with candidates := v, phase := (sort_reduction.Phase.Start depth)
+      })
+  else
+    let i1 := alloc.vec.Vec.len self.candidates
+    if depth < i1
+    then
+      let (_, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+          Std.Usize) self.candidates depth
+      let v := index_mut_back 0#usize
+      ok (sort_reduction.ReductionStep.Pending,
+        {
+          self
+            with
+            candidates := v, phase := (sort_reduction.Phase.Start depth)
+        })
+    else ok (sort_reduction.ReductionStep.Possible, self)
+
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::cached]:
-    Source: 'certificate/src/sort_reduction.rs', lines 81:4-89:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 101:4-109:5 -/
 def sort_reduction.RowSortReduction.cached
   (self : sort_reduction.RowSortReduction) (term : Std.Usize) :
   Result (Option Std.Usize)
@@ -5806,7 +5806,7 @@ def sort_reduction.RowSortReduction.cached
     | some state => ok state
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::project]:
-    Source: 'certificate/src/sort_reduction.rs', lines 139:4-158:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 222:4-241:5 -/
 def sort_reduction.RowSortReduction.project
   (self : sort_reduction.RowSortReduction) (automaton : ground.Automaton)
   (nodes : Slice rwlog_term.view.Node) (guard : Std.Usize) :
@@ -5865,7 +5865,7 @@ def ground.column_member
     | some _ => ok o1
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::excludes]:
-    Source: 'certificate/src/sort_reduction.rs', lines 127:4-137:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 210:4-220:5 -/
 def sort_reduction.RowSortReduction.excludes
   (self : sort_reduction.RowSortReduction) (automaton : ground.Automaton)
   (nodes : Slice rwlog_term.view.Node) (guard : Std.Usize) :
@@ -5889,8 +5889,145 @@ def sort_reduction.RowSortReduction.excludes
                   then ok false
                   else ok true
 
+/-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::begin_search]:
+    Source: 'certificate/src/sort_reduction.rs', lines 163:4-169:5 -/
+def sort_reduction.RowSortReduction.begin_search
+  (self : sort_reduction.RowSortReduction) :
+  Result (sort_reduction.ReductionStep × sort_reduction.RowSortReduction)
+  := do
+  let b ← alloc.vec.Vec.is_empty self.anchors
+  if b
+  then ok (sort_reduction.ReductionStep.Possible, self)
+  else sort_reduction.RowSortReduction.open self 0#usize
+
+/-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::register]:
+    Source: 'certificate/src/sort_reduction.rs', lines 151:4-161:5 -/
+def sort_reduction.RowSortReduction.register
+  (self : sort_reduction.RowSortReduction) (anchor : sort_reduction.Anchor) :
+  Result (Bool × sort_reduction.RowSortReduction)
+  := do
+  let i := alloc.vec.Vec.len self.ranks
+  if anchor.slot >= i
+  then
+    let v ← alloc.vec.Vec.push self.ranks none
+    ok (false, { self with ranks := v })
+  else
+    let o ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Option
+        Std.Usize)) self.ranks anchor.slot
+    let b := core.option.Option.is_none o
+    if b
+    then
+      let i1 := alloc.vec.Vec.len self.anchors
+      let (_, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Option
+          Std.Usize)) self.ranks anchor.slot
+      let v ← alloc.vec.Vec.push self.anchors anchor
+      let v1 := index_mut_back (some i1)
+      ok (true, { self with ranks := v1, anchors := v })
+    else ok (true, self)
+
+/-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::discover]:
+    Source: 'certificate/src/sort_reduction.rs', lines 171:4-208:5 -/
+def sort_reduction.RowSortReduction.discover
+  (self : sort_reduction.RowSortReduction) (nodes : Slice rwlog_term.view.Node)
+  :
+  Result (sort_reduction.ReductionStep × sort_reduction.RowSortReduction)
+  := do
+  let (o, s) ← rwlog_graph.lowering.stack_pop self.pending
+  match o with
+  | none =>
+    sort_reduction.RowSortReduction.begin_search { self with pending := s }
+  | some p =>
+    let (term, column) := p
+    let o1 ← lift (Usize.checked_sub term self.first_node)
+    match o1 with
+    | none =>
+      ok (sort_reduction.ReductionStep.Pending, { self with pending := s })
+    | some «local» =>
+      if term >= self.end_node
+      then
+        ok (sort_reduction.ReductionStep.Pending, { self with pending := s })
+      else
+        let i := alloc.vec.Vec.len self.seen
+        if «local» >= i
+        then
+          let v ← alloc.vec.Vec.push self.seen false
+          let s1 ← rwlog_graph.lowering.stack_push s p
+          ok (sort_reduction.ReductionStep.Pending,
+            { self with pending := s1, seen := v })
+        else
+          let b ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool)
+              self.seen «local»
+          if b
+          then
+            ok (sort_reduction.ReductionStep.Pending,
+              { self with pending := s })
+          else
+            let o2 ←
+              core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+                rwlog_term.view.Node) nodes term
+            match o2 with
+            | none =>
+              let (_, index_mut_back) ←
+                alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+                  Bool) self.seen «local»
+              let v := index_mut_back true
+              ok (sort_reduction.ReductionStep.Pending,
+                { self with pending := s, seen := v })
+            | some n =>
+              match n with
+              | rwlog_term.view.Node.Var slot =>
+                if slot < self.row.width
+                then
+                  let (b1, self1) ←
+                    sort_reduction.RowSortReduction.register
+                      { self with pending := s }
+                      { slot, column, direct := false }
+                  if b1
+                  then
+                    let (_, index_mut_back) ←
+                      alloc.vec.Vec.index_mut
+                        (core.slice.index.SliceIndexUsizeSlice Bool) 
+                        self1.seen «local»
+                    let v := index_mut_back true
+                    ok (sort_reduction.ReductionStep.Pending,
+                      { self1 with seen := v })
+                  else
+                    let s1 ← rwlog_graph.lowering.stack_push self1.pending p
+                    ok (sort_reduction.ReductionStep.Pending,
+                      { self1 with pending := s1 })
+                else
+                  let (_, index_mut_back) ←
+                    alloc.vec.Vec.index_mut
+                      (core.slice.index.SliceIndexUsizeSlice Bool) self.seen
+                      «local»
+                  let v := index_mut_back true
+                  ok (sort_reduction.ReductionStep.Pending,
+                    { self with pending := s, seen := v })
+              | rwlog_term.view.Node.Sym _ =>
+                let (_, index_mut_back) ←
+                  alloc.vec.Vec.index_mut
+                    (core.slice.index.SliceIndexUsizeSlice Bool) self.seen
+                    «local»
+                let v := index_mut_back true
+                ok (sort_reduction.ReductionStep.Pending,
+                  { self with pending := s, seen := v })
+              | rwlog_term.view.Node.App function argument =>
+                let s1 ← rwlog_graph.lowering.stack_push s (argument, column)
+                let s2 ←
+                  rwlog_graph.lowering.stack_push s1 (function, column)
+                let (_, index_mut_back) ←
+                  alloc.vec.Vec.index_mut
+                    (core.slice.index.SliceIndexUsizeSlice Bool) self.seen
+                    «local»
+                let v := index_mut_back true
+                ok (sort_reduction.ReductionStep.Pending,
+                  { self with pending := s2, seen := v })
+
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::anchor_slot]:
-    Source: 'certificate/src/sort_reduction.rs', lines 115:4-125:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 135:4-149:5 -/
 def sort_reduction.RowSortReduction.anchor_slot
   (self : sort_reduction.RowSortReduction) (automaton : ground.Automaton)
   (nodes : Slice rwlog_term.view.Node) (guard : Std.Usize) :
@@ -5912,13 +6049,13 @@ def sort_reduction.RowSortReduction.anchor_slot
       match n with
       | rwlog_term.view.Node.Var slot =>
         if slot < self.row.width
-        then ok (some { slot, column })
+        then ok (some { slot, column, direct := true })
         else ok none
       | rwlog_term.view.Node.Sym _ => ok none
       | rwlog_term.view.Node.App _ _ => ok none
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::assigned]:
-    Source: 'certificate/src/sort_reduction.rs', lines 91:4-102:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 111:4-122:5 -/
 def sort_reduction.RowSortReduction.assigned
   (self : sort_reduction.RowSortReduction) (depth : Std.Usize)
   (slot : Std.Usize) :
@@ -5991,7 +6128,7 @@ def ground.atom_state
   | some _ => ok o
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::node_state]:
-    Source: 'certificate/src/sort_reduction.rs', lines 104:4-113:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 124:4-133:5 -/
 def sort_reduction.RowSortReduction.node_state
   (self : sort_reduction.RowSortReduction) (automaton : ground.Automaton)
   (node : rwlog_term.view.Node) (depth : Std.Usize) :
@@ -6012,7 +6149,7 @@ def sort_reduction.RowSortReduction.node_state
       | some right1 => ground.application_state automaton left1 right1
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::Projection}::rejects]:
-    Source: 'certificate/src/sort_reduction.rs', lines 21:4-30:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 33:4-42:5 -/
 def sort_reduction.Projection.rejects
   (self : sort_reduction.Projection) (automaton : ground.Automaton)
   (column : Std.Usize) (candidate : Std.Usize) :
@@ -6034,8 +6171,25 @@ def sort_reduction.Projection.rejects
                 then ok false
                 else ok true
 
+/-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::Anchor}::rejects]:
+    Source: 'certificate/src/sort_reduction.rs', lines 17:4-23:5 -/
+def sort_reduction.Anchor.rejects
+  (self : sort_reduction.Anchor) (automaton : ground.Automaton)
+  (state : Std.Usize) :
+  Result Bool
+  := do
+  if self.direct
+  then
+    let o ← ground.column_member automaton self.column state
+    match o with
+    | none => ok false
+    | some b => if b
+                then ok false
+                else ok true
+  else ok false
+
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::step]:
-    Source: 'certificate/src/sort_reduction.rs', lines 186:4-281:5
+    Source: 'certificate/src/sort_reduction.rs', lines 269:4-361:5
     Visibility: public -/
 def sort_reduction.RowSortReduction.step
   (self : sort_reduction.RowSortReduction) (scope : ground.Scope)
@@ -6046,10 +6200,15 @@ def sort_reduction.RowSortReduction.step
   | sort_reduction.Phase.Anchors =>
     if self.anchor >= self.row.end_guard
     then
-      let b ← alloc.vec.Vec.is_empty self.anchors
-      if b
-      then ok (sort_reduction.ReductionStep.Possible, self)
-      else sort_reduction.RowSortReduction.open self 0#usize
+      let i := alloc.vec.Vec.len self.anchors
+      if i >= self.row.width
+      then sort_reduction.RowSortReduction.begin_search self
+      else
+        if self.pending.used = 0#usize
+        then sort_reduction.RowSortReduction.begin_search self
+        else
+          ok (sort_reduction.ReductionStep.Pending,
+            { self with phase := sort_reduction.Phase.Discover })
     else
       let o ←
         core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize)
@@ -6062,35 +6221,27 @@ def sort_reduction.RowSortReduction.step
             nodes handle
         match o1 with
         | none =>
+          let o2 ←
+            span_match.sort_requirement scope.automaton
+              (span_match.PatternArena.Generated nodes) handle
+          let s ←
+            match o2 with
+            | none => ok self.pending
+            | some root => rwlog_graph.lowering.stack_push self.pending root
           let i ← self.anchor + 1#usize
-          ok (sort_reduction.ReductionStep.Pending, { self with anchor := i })
+          ok (sort_reduction.ReductionStep.Pending,
+            { self with anchor := i, pending := s })
         | some anchor =>
-          let i := alloc.vec.Vec.len self.ranks
-          if anchor.slot >= i
+          let (b, self1) ←
+            sort_reduction.RowSortReduction.register self anchor
+          if b
           then
-            let v ← alloc.vec.Vec.push self.ranks none
-            ok (sort_reduction.ReductionStep.Pending, { self with ranks := v })
-          else
-            let o2 ←
-              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                (Option Std.Usize)) self.ranks anchor.slot
-            let b := core.option.Option.is_none o2
-            let (v, v1) ←
-              if b
-              then
-                do
-                let i1 := alloc.vec.Vec.len self.anchors
-                let (_, index_mut_back) ←
-                  alloc.vec.Vec.index_mut
-                    (core.slice.index.SliceIndexUsizeSlice (Option Std.Usize))
-                    self.ranks anchor.slot
-                let v2 ← alloc.vec.Vec.push self.anchors anchor
-                let v3 := index_mut_back (some i1)
-                ok (v3, v2)
-              else ok (self.ranks, self.anchors)
-            let i1 ← self.anchor + 1#usize
+            let i ← self1.anchor + 1#usize
             ok (sort_reduction.ReductionStep.Pending,
-              { self with anchor := i1, ranks := v, anchors := v1 })
+              { self1 with anchor := i })
+          else ok (sort_reduction.ReductionStep.Pending, self1)
+  | sort_reduction.Phase.Discover =>
+    sort_reduction.RowSortReduction.discover self nodes
   | sort_reduction.Phase.Start depth =>
     let s := alloc.vec.Vec.deref self.candidates
     let o ←
@@ -6114,13 +6265,7 @@ def sort_reduction.RowSortReduction.step
             let i ← depth - 1#usize
             sort_reduction.RowSortReduction.advance self i
         else
-          let o2 ← ground.column_member scope.automaton anchor.column state
-          let b ←
-            match o2 with
-            | none => ok false
-            | some b1 => if b1
-                         then ok false
-                         else ok true
+          let b ← sort_reduction.Anchor.rejects anchor scope.automaton state
           if b
           then sort_reduction.RowSortReduction.advance self depth
           else
@@ -6307,7 +6452,7 @@ def table.term_comparison
     } first_node
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::new]:
-    Source: 'certificate/src/sort_reduction.rs', lines 61:4-79:5
+    Source: 'certificate/src/sort_reduction.rs', lines 76:4-99:5
     Visibility: public -/
 def sort_reduction.RowSortReduction.new
   (row : machine.Row) (first_node : Std.Usize) (end_node : Std.Usize) :
@@ -6331,6 +6476,12 @@ def sort_reduction.RowSortReduction.new
             anchor := row.first_guard,
             ranks := (alloc.vec.Vec.new (Option Std.Usize)),
             anchors := (alloc.vec.Vec.new sort_reduction.Anchor),
+            pending :=
+              {
+                slots := (alloc.vec.Vec.new (Option (Std.Usize × Std.Usize))),
+                used := 0#usize
+              },
+            seen := (alloc.vec.Vec.new Bool),
             candidates := (alloc.vec.Vec.new Std.Usize),
             states := (alloc.vec.Vec.new (Option Std.Usize)),
             phase := sort_reduction.Phase.Anchors
