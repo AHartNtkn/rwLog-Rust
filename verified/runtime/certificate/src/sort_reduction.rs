@@ -12,11 +12,31 @@ struct Anchor {
 }
 
 #[derive(Clone, Copy)]
+enum Projection {
+    Argument(usize),
+    Function(usize),
+}
+
+impl Projection {
+    fn rejects(self, automaton: &Automaton, column: usize, candidate: usize) -> bool {
+        let output = match self {
+            Self::Argument(function) => ground::application_state(automaton, function, candidate),
+            Self::Function(argument) => ground::application_state(automaton, candidate, argument),
+        };
+        let Some(state) = output else {
+            return false;
+        };
+        matches!(ground::column_member(automaton, column, state), Some(false))
+    }
+}
+
+#[derive(Clone, Copy)]
 enum Phase {
     Anchors,
     Start(usize),
     Nodes(usize),
     Guards(usize, usize),
+    Project(usize, usize, Projection, usize, usize),
 }
 
 pub struct RowSortReduction {
@@ -114,6 +134,27 @@ impl RowSortReduction {
             return false;
         };
         matches!(ground::column_member(automaton, column, state), Some(false))
+    }
+
+    fn project(
+        &self,
+        automaton: &Automaton,
+        nodes: &[Node],
+        guard: usize,
+    ) -> Option<(Projection, usize)> {
+        let Some((argument, column)) =
+            sort_requirement(automaton, PatternArena::Generated(nodes), guard)
+        else {
+            return None;
+        };
+        let Some(&Node::App(function, argument)) = nodes.get(argument) else {
+            return None;
+        };
+        match (self.cached(function), self.cached(argument)) {
+            (Some(state), None) => Some((Projection::Argument(state), column)),
+            (None, Some(state)) => Some((Projection::Function(state), column)),
+            _ => None,
+        }
     }
 
     // Deeper candidates remain allocated when backtracking and are reset before use.
@@ -218,7 +259,22 @@ impl RowSortReduction {
                 if self.excludes(scope.automaton, nodes, handle) {
                     return self.advance(depth);
                 }
-                self.phase = Phase::Guards(depth, index + 1);
+                self.phase = match self.project(scope.automaton, nodes, handle) {
+                    Some((projection, column)) => {
+                        Phase::Project(depth, index, projection, column, 0)
+                    }
+                    None => Phase::Guards(depth, index + 1),
+                };
+            }
+            Phase::Project(depth, index, projection, column, candidate) => {
+                if candidate >= scope.automaton.width {
+                    return self.advance(depth);
+                }
+                self.phase = if projection.rejects(scope.automaton, column, candidate) {
+                    Phase::Project(depth, index, projection, column, candidate + 1)
+                } else {
+                    Phase::Guards(depth, index + 1)
+                };
             }
         }
         ReductionStep::Pending

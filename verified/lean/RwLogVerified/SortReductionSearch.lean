@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result RwLog rwlog_certificate
 open Runtime.Term (Node slice_get_list)
 open SourceCertificate (returnedBind)
 open alloc.vec (Vec)
-open sort_reduction (Anchor RowSortReduction ReductionStep)
+open sort_reduction (Anchor Projection RowSortReduction ReductionStep)
 open SortReduction (FitsBelow AnchorAt AnchorsAt CacheAt)
 
 private def Excluded (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (guards : ScopedSpans.Guards)
@@ -121,6 +121,15 @@ private theorem search_advance {scope nodes guards row anchors before after dept
     · obtain rfl : state = oldState := UScalar.eq_of_val_eq (by omega)
       exact exclude
 
+private def Projected (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (guards : ScopedSpans.Guards)
+    (row : machine.Row) (work : RowSortReduction) (index : Usize) (projection : Projection)
+    (column probe : Usize) : Prop :=
+  row.first_guard.val ≤ index.val ∧ index.val < row.end_guard.val ∧
+  (∃ handle, guards.val[index.val]? = some handle ∧
+    work.project scope.automaton nodes.deref handle = .ok (some (projection, column))) ∧
+  (∀ {candidate : Usize}, candidate.val < probe.val →
+    projection.rejects scope.automaton column candidate = .ok true)
+
 structure Invariant (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (guards : ScopedSpans.Guards)
     (row : machine.Row) (work : RowSortReduction) : Prop where
   aligned : work.row = row
@@ -133,6 +142,10 @@ structure Invariant (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (guards :
     | .Guards depth index => SearchAt scope nodes guards row work.anchors.val work.candidates.val depth.val ∧
         CacheAt scope nodes row work.anchors.val work.candidates.val depth work.first_node work.states ∧
         row.first_guard.val ≤ index.val
+    | .Project depth index projection column probe =>
+        SearchAt scope nodes guards row work.anchors.val work.candidates.val depth.val ∧
+        CacheAt scope nodes row work.anchors.val work.candidates.val depth work.first_node work.states ∧
+        Projected scope nodes guards row work index projection column probe
 
 private def Outcome (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (guards : ScopedSpans.Guards)
     (row : machine.Row) : ReductionStep × RowSortReduction → Prop
@@ -289,6 +302,25 @@ private theorem successor {i next : Usize} (ran : (i + 1#usize : Result Usize) =
   rw [ran] at spec
   exact spec.2.1
 
+private theorem rephase_project (work : RowSortReduction) (phase : sort_reduction.Phase)
+    (automaton : ground.Automaton) (nodes : Slice Node) (handle : Usize) :
+    ({ work with phase } : RowSortReduction).project automaton nodes handle =
+      work.project automaton nodes handle := rfl
+
+private theorem reject_through {projection : Projection} {automaton : ground.Automaton}
+    {column probe next : Usize}
+    (prior : ∀ {candidate : Usize}, candidate.val < probe.val →
+      projection.rejects automaton column candidate = .ok true)
+    (refuted : projection.rejects automaton column probe = .ok true)
+    (increased : (probe + 1#usize : Result Usize) = .ok next) :
+    ∀ {candidate : Usize}, candidate.val < next.val → projection.rejects automaton column candidate = .ok true := by
+  intro candidate inside
+  by_cases earlier : candidate.val < probe.val
+  · exact prior earlier
+  · have advanced := successor increased
+    obtain rfl : candidate = probe := UScalar.eq_of_val_eq (by omega)
+    exact refuted
+
 private theorem predecessor {i prior : Usize} (ran : (i - 1#usize : Result Usize) = .ok prior) : i.val = prior.val + 1 := by
   have spec := UScalar.sub_equiv i 1#usize
   rw [ran] at spec
@@ -439,14 +471,43 @@ private theorem step_checked {scope nodes guards row work status after}
       | some handle =>
         simp only [loaded] at ran
         obtain ⟨bad, checked, ran⟩ := returnedBind ran
+        have stored : guards.val[index.val]? = some handle := by simpa only [Runtime.Term.deref_list] using loaded
         cases bad with
         | false =>
-          obtain ⟨_, increased, ran⟩ := returnedBind ran
-          exact pending ran ⟨aligned, anchors, search, cache, lower.trans (by rw [successor increased]; exact Nat.le_succ _)⟩
+          obtain ⟨plan, eligible, ran⟩ := returnedBind ran
+          cases plan with
+          | none =>
+            obtain ⟨_, increased, ran⟩ := returnedBind ran
+            exact pending ran ⟨aligned, anchors, search, cache,
+              lower.trans (by rw [successor increased]; exact Nat.le_succ _)⟩
+          | some plan =>
+            obtain ⟨projection, column⟩ := plan
+            refine pending ran ⟨aligned, anchors, search, cache, lower, upper, ⟨handle, stored, ?_⟩, ?_⟩
+            · rwa [rephase_project]
+            · intro _ inside
+              exact (Nat.not_lt_zero _ inside).elim
         | true =>
-          have stored : guards.val[index.val]? = some handle := by simpa only [Runtime.Term.deref_list] using loaded
           exact advanced aligned anchors search (fun found => excluded_current found
             (SortReduction.excludes_state cache lower upper stored checked)) ran
+  | Project depth index projection column probe =>
+    simp only [phaseAt] at ran invariant
+    obtain ⟨search, cache, lower, upper, ⟨handle, stored, eligible⟩, rejected⟩ := invariant
+    split at ran
+    · have complete : scope.automaton.width.val ≤ probe.val := by scalar_tac
+      exact advanced aligned anchors search (fun found => excluded_current found
+        (SortReduction.projected_guard_false cache lower upper stored eligible
+          (fun inside => rejected (inside.trans_le complete)))) ran
+    · obtain ⟨bad, checked, ran⟩ := returnedBind ran
+      cases bad with
+      | false =>
+        obtain ⟨_, increased, ran⟩ := returnedBind ran
+        exact pending ran ⟨aligned, anchors, search, cache,
+          lower.trans (by rw [successor increased]; exact Nat.le_succ _)⟩
+      | true =>
+        obtain ⟨_, increased, ran⟩ := returnedBind ran
+        refine pending ran ⟨aligned, anchors, search, cache, lower, upper, ⟨handle, stored, ?_⟩, ?_⟩
+        · rwa [rephase_project]
+        · exact reject_through rejected checked increased
 
 theorem step {scope nodes guards row work status after}
     (prior : Invariant scope nodes guards row work)

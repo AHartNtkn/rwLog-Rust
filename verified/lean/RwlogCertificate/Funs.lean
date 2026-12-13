@@ -5631,7 +5631,7 @@ def table.check_compare_guard
     ok (table.Scan.RefuteProduct cursor row i comparison.first_node)
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::advance]:
-    Source: 'certificate/src/sort_reduction.rs', lines 132:4-142:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 173:4-183:5 -/
 def sort_reduction.RowSortReduction.advance
   (self : sort_reduction.RowSortReduction) (depth : Std.Usize) :
   Result (sort_reduction.ReductionStep × sort_reduction.RowSortReduction)
@@ -5659,7 +5659,7 @@ def sort_reduction.RowSortReduction.advance
         })
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::open]:
-    Source: 'certificate/src/sort_reduction.rs', lines 120:4-130:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 161:4-171:5 -/
 def sort_reduction.RowSortReduction.open
   (self : sort_reduction.RowSortReduction) (depth : Std.Usize) :
   Result (sort_reduction.ReductionStep × sort_reduction.RowSortReduction)
@@ -5788,7 +5788,7 @@ def span_match.sort_requirement
         | rwlog_term.view.Node.App _ _ => ok none
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::cached]:
-    Source: 'certificate/src/sort_reduction.rs', lines 61:4-69:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 81:4-89:5 -/
 def sort_reduction.RowSortReduction.cached
   (self : sort_reduction.RowSortReduction) (term : Std.Usize) :
   Result (Option Std.Usize)
@@ -5804,6 +5804,44 @@ def sort_reduction.RowSortReduction.cached
     match o1 with
     | none => ok none
     | some state => ok state
+
+/-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::project]:
+    Source: 'certificate/src/sort_reduction.rs', lines 139:4-158:5 -/
+def sort_reduction.RowSortReduction.project
+  (self : sort_reduction.RowSortReduction) (automaton : ground.Automaton)
+  (nodes : Slice rwlog_term.view.Node) (guard : Std.Usize) :
+  Result (Option (sort_reduction.Projection × Std.Usize))
+  := do
+  let o ←
+    span_match.sort_requirement automaton (span_match.PatternArena.Generated
+      nodes) guard
+  match o with
+  | none => ok none
+  | some p =>
+    let (argument, column) := p
+    let o1 ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+        rwlog_term.view.Node) nodes argument
+    match o1 with
+    | none => ok none
+    | some n =>
+      match n with
+      | rwlog_term.view.Node.Var _ => ok none
+      | rwlog_term.view.Node.Sym _ => ok none
+      | rwlog_term.view.Node.App function argument1 =>
+        let o2 ← sort_reduction.RowSortReduction.cached self function
+        let o3 ← sort_reduction.RowSortReduction.cached self argument1
+        match o2 with
+        | none =>
+          match o3 with
+          | none => ok none
+          | some state =>
+            ok (some (sort_reduction.Projection.Function state, column))
+        | some state =>
+          match o3 with
+          | none =>
+            ok (some (sort_reduction.Projection.Argument state, column))
+          | some _ => ok none
 
 /-- [rwlog_certificate::ground::column_member]:
     Source: 'certificate/src/ground.rs', lines 254:0-262:1 -/
@@ -5827,7 +5865,7 @@ def ground.column_member
     | some _ => ok o1
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::excludes]:
-    Source: 'certificate/src/sort_reduction.rs', lines 107:4-117:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 127:4-137:5 -/
 def sort_reduction.RowSortReduction.excludes
   (self : sort_reduction.RowSortReduction) (automaton : ground.Automaton)
   (nodes : Slice rwlog_term.view.Node) (guard : Std.Usize) :
@@ -5852,7 +5890,7 @@ def sort_reduction.RowSortReduction.excludes
                   else ok true
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::anchor_slot]:
-    Source: 'certificate/src/sort_reduction.rs', lines 95:4-105:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 115:4-125:5 -/
 def sort_reduction.RowSortReduction.anchor_slot
   (self : sort_reduction.RowSortReduction) (automaton : ground.Automaton)
   (nodes : Slice rwlog_term.view.Node) (guard : Std.Usize) :
@@ -5880,7 +5918,7 @@ def sort_reduction.RowSortReduction.anchor_slot
       | rwlog_term.view.Node.App _ _ => ok none
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::assigned]:
-    Source: 'certificate/src/sort_reduction.rs', lines 71:4-82:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 91:4-102:5 -/
 def sort_reduction.RowSortReduction.assigned
   (self : sort_reduction.RowSortReduction) (depth : Std.Usize)
   (slot : Std.Usize) :
@@ -5953,7 +5991,7 @@ def ground.atom_state
   | some _ => ok o
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::node_state]:
-    Source: 'certificate/src/sort_reduction.rs', lines 84:4-93:5 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 104:4-113:5 -/
 def sort_reduction.RowSortReduction.node_state
   (self : sort_reduction.RowSortReduction) (automaton : ground.Automaton)
   (node : rwlog_term.view.Node) (depth : Std.Usize) :
@@ -5973,8 +6011,31 @@ def sort_reduction.RowSortReduction.node_state
       | none => ok none
       | some right1 => ground.application_state automaton left1 right1
 
+/-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::Projection}::rejects]:
+    Source: 'certificate/src/sort_reduction.rs', lines 21:4-30:5 -/
+def sort_reduction.Projection.rejects
+  (self : sort_reduction.Projection) (automaton : ground.Automaton)
+  (column : Std.Usize) (candidate : Std.Usize) :
+  Result Bool
+  := do
+  let output ←
+    match self with
+    | sort_reduction.Projection.Argument function =>
+      ground.application_state automaton function candidate
+    | sort_reduction.Projection.Function argument =>
+      ground.application_state automaton candidate argument
+  match output with
+  | none => ok false
+  | some state =>
+    let o ← ground.column_member automaton column state
+    match o with
+    | none => ok false
+    | some b => if b
+                then ok false
+                else ok true
+
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::step]:
-    Source: 'certificate/src/sort_reduction.rs', lines 145:4-225:5
+    Source: 'certificate/src/sort_reduction.rs', lines 186:4-281:5
     Visibility: public -/
 def sort_reduction.RowSortReduction.step
   (self : sort_reduction.RowSortReduction) (scope : ground.Scope)
@@ -6117,9 +6178,49 @@ def sort_reduction.RowSortReduction.step
         if b
         then sort_reduction.RowSortReduction.advance self depth
         else
-          let i ← index + 1#usize
-          ok (sort_reduction.ReductionStep.Pending,
-            { self with phase := (sort_reduction.Phase.Guards depth i) })
+          let o1 ←
+            sort_reduction.RowSortReduction.project self scope.automaton nodes
+              handle
+          match o1 with
+          | none =>
+            let i ← index + 1#usize
+            ok (sort_reduction.ReductionStep.Pending,
+              { self with phase := (sort_reduction.Phase.Guards depth i) })
+          | some p =>
+            let (projection, column) := p
+            ok (sort_reduction.ReductionStep.Pending,
+              {
+                self
+                  with
+                  phase :=
+                    (sort_reduction.Phase.Project
+                      depth
+                      index
+                      projection
+                      column
+                      0#usize)
+              })
+  | sort_reduction.Phase.Project depth index projection column candidate =>
+    if candidate >= scope.automaton.width
+    then sort_reduction.RowSortReduction.advance self depth
+    else
+      let b ←
+        sort_reduction.Projection.rejects projection scope.automaton column
+          candidate
+      if b
+      then
+        let i ← candidate + 1#usize
+        ok (sort_reduction.ReductionStep.Pending,
+          {
+            self
+              with
+              phase :=
+                (sort_reduction.Phase.Project depth index projection column i)
+          })
+      else
+        let i ← index + 1#usize
+        ok (sort_reduction.ReductionStep.Pending,
+          { self with phase := (sort_reduction.Phase.Guards depth i) })
 
 /-- [rwlog_certificate::table::check_reduce_product_sort]:
     Source: 'certificate/src/table.rs', lines 1828:0-1840:1 -/
@@ -6206,7 +6307,7 @@ def table.term_comparison
     } first_node
 
 /-- [rwlog_certificate::sort_reduction::{rwlog_certificate::sort_reduction::RowSortReduction}::new]:
-    Source: 'certificate/src/sort_reduction.rs', lines 41:4-59:5
+    Source: 'certificate/src/sort_reduction.rs', lines 61:4-79:5
     Visibility: public -/
 def sort_reduction.RowSortReduction.new
   (row : machine.Row) (first_node : Std.Usize) (end_node : Std.Usize) :

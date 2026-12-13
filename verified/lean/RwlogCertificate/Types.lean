@@ -818,14 +818,28 @@ structure table.CompareSpan where
   second : machine.Row
   guard : Std.Usize
 
+/-- [rwlog_certificate::sort_reduction::Projection]
+    Source: 'certificate/src/sort_reduction.rs', lines 15:0-18:1 -/
+@[discriminant isize]
+inductive sort_reduction.Projection where
+| Argument : Std.Usize → sort_reduction.Projection
+| Function : Std.Usize → sort_reduction.Projection
+
 /-- [rwlog_certificate::sort_reduction::Phase]
-    Source: 'certificate/src/sort_reduction.rs', lines 15:0-20:1 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 34:0-40:1 -/
 @[discriminant isize]
 inductive sort_reduction.Phase where
 | Anchors : sort_reduction.Phase
 | Start : Std.Usize → sort_reduction.Phase
 | Nodes : Std.Usize → sort_reduction.Phase
 | Guards : Std.Usize → Std.Usize → sort_reduction.Phase
+| Project :
+  Std.Usize →
+  Std.Usize →
+  sort_reduction.Projection →
+  Std.Usize →
+  Std.Usize →
+  sort_reduction.Phase
 
 /-- [rwlog_certificate::sort_reduction::Anchor]
     Source: 'certificate/src/sort_reduction.rs', lines 9:0-12:1 -/
@@ -834,7 +848,7 @@ structure sort_reduction.Anchor where
   column : Std.Usize
 
 /-- [rwlog_certificate::sort_reduction::RowSortReduction]
-    Source: 'certificate/src/sort_reduction.rs', lines 22:0-32:1
+    Source: 'certificate/src/sort_reduction.rs', lines 42:0-52:1
     Visibility: public -/
 structure sort_reduction.RowSortReduction where
   row : machine.Row
@@ -1072,7 +1086,7 @@ inductive table.CompareSpanStep where
 | Different : table.CompareSpanStep
 
 /-- [rwlog_certificate::sort_reduction::ReductionStep]
-    Source: 'certificate/src/sort_reduction.rs', lines 34:0-38:1
+    Source: 'certificate/src/sort_reduction.rs', lines 54:0-58:1
     Visibility: public -/
 @[discriminant isize]
 inductive sort_reduction.ReductionStep where

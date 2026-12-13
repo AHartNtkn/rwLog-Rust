@@ -566,6 +566,88 @@ fn fused_joint_sort_refutation_produces_an_empty_exact_table() {
     }
 }
 
+#[test]
+fn projected_sort_guards_avoid_revisiting_joint_assignments() {
+    const MAX_CREDITS: usize = 40_000;
+    let span = |l, r, c| Expr::Span(Span { l, r, c });
+    let app = |f, arg| SourceTerm::App(Box::new(f), Box::new(arg));
+    let guard = |name, arg| app(symbol(name), arg);
+    let pair = |name, x, y| app(guard(name, x), y);
+    let atom_sort = |root: &str| SourceSortDef {
+        cases: vec![(root.into(), vec![])],
+        rest: None,
+    };
+    let pair_sort = |constructor: &str, argument: &str| SourceSortDef {
+        cases: vec![(
+            constructor.into(),
+            vec![Some(argument.into()), Some(argument.into())],
+        )],
+        rest: None,
+    };
+    for compatible in [false, true] {
+        let x = SourceTerm::Var(0);
+        let y = SourceTerm::Var(1);
+        let middle = pair("pair", x.clone(), y.clone());
+        let left = span(
+            symbol("root"),
+            middle.clone(),
+            vec![
+                guard("Top", x.clone()),
+                guard("F", pair("u", x.clone(), y.clone())),
+            ],
+        );
+        // The swapped arguments let the selected state constrain opposite children.
+        let right = span(
+            middle,
+            symbol("r"),
+            vec![
+                guard("Top", y.clone()),
+                guard(if compatible { "H" } else { "G" }, pair("v", y, x)),
+            ],
+        );
+        let product = Expr::Seq(Box::new(left), Box::new(right));
+        let source = SourceProgram {
+            defs: vec![("p".into(), Expr::Or(Box::new(product), Box::new(call("p"))))],
+            sorts: vec![
+                ("A".into(), atom_sort("a")),
+                ("B".into(), atom_sort("b")),
+                (
+                    "Top".into(),
+                    SourceSortDef {
+                        cases: vec![],
+                        rest: Some((vec![], None)),
+                    },
+                ),
+                ("F".into(), pair_sort("u", "A")),
+                ("H".into(), pair_sort("v", "A")),
+                ("G".into(), pair_sort("v", "B")),
+            ],
+        };
+        let mut query = start(source, call("p"), Default::default()).expect("well-formed source");
+        let finished = (0..MAX_CREDITS)
+            .map(|_| query.advance(1))
+            .find(|advance| advance.status != EngineStatus::Pending)
+            .unwrap_or_else(|| {
+                panic!("expected completion within {MAX_CREDITS} credits, compatible={compatible}")
+            });
+        assert_eq!(finished.status, EngineStatus::Complete);
+        let answers = query.answers();
+        let exact_rows = finished
+            .emitted
+            .filter_map(|position| {
+                let Answer::Family(id) = answers.get(position)? else {
+                    return None;
+                };
+                let FamilyView::Table(rows) = answers.materialize(id, 1)? else {
+                    return None;
+                };
+                Some(rows.len())
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(exact_rows, if compatible { vec![1] } else { vec![] });
+    }
+}
+
 fn assert_projected_demand_certifies_disjoint_sorts(nested: bool) {
     let span = |l, r, c| Expr::Span(Span { l, r, c });
     let app = |name, arg| SourceTerm::App(Box::new(symbol(name)), Box::new(arg));

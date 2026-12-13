@@ -121,8 +121,11 @@ remaining backend capabilities are tracked below.
 - [x] Check joint sort constraints over several explicitly sorted variables.
   Traverse their checked automaton states with a resumable depth-first search
   and abandon a partial assignment when a guard rules it out.
+- [x] Project a sort guard through an application with one known child state.
+  Check the other child's possible states before extending the assignment.
 - [ ] Propagate joint constraints involving variables without direct sort
-  guards and combine sort-state reasoning with residual disequalities.
+  guards beyond this application projection and combine sort-state reasoning
+  with residual disequalities.
 - [x] Resume cardinality and emptiness observations across budgets on
   published family circuits. Count distinct pairs when checked column
   restrictions justify sums or products, and report unknown otherwise.

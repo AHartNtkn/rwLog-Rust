@@ -8,7 +8,7 @@ open Runtime.Term (Node TermAt slice_get_list view_eq)
 open SourceCertificate (returnedBind)
 open DirectReference (RowSpanAt)
 open alloc.vec (Vec)
-open sort_reduction (Anchor RowSortReduction)
+open sort_reduction (Anchor Projection RowSortReduction)
 
 private inductive NodePattern (nodes : Slice Node) (spell : Nat → Sym) (width : Nat) : Node → Pat → Prop where
   | var (slot : Usize) : NodePattern nodes spell width (.Var slot) (.var slot.val)
@@ -273,6 +273,95 @@ theorem excludes_state {scope nodes row depth} {work : RowSortReduction}
   obtain ⟨code, arg, known, selected, termAt, rfl⟩ := requirement_read typed recognized
   have actual : stateAt tested (arg.bind σ) := cached_state cache read model fits termAt
   exact model.reject_column known selected actual rejected (valid _ belongs)
+
+private theorem projection_read {work : RowSortReduction} {automaton : ground.Automaton}
+    {nodes : Slice Node} {handle column : Usize} {projection : Projection}
+    (ran : RowSortReduction.project work automaton nodes handle = .ok (some (projection, column))) :
+    ∃ (argument left right : Usize),
+      span_match.sort_requirement automaton (.Generated nodes) handle = .ok (some (argument, column)) ∧
+      nodes.val[argument.val]? = some (.App left right) ∧
+      match projection with
+      | .Argument state => RowSortReduction.cached work left = .ok (some state)
+      | .Function state => RowSortReduction.cached work right = .ok (some state) := by
+  unfold RowSortReduction.project at ran
+  obtain ⟨required, recognized, ran⟩ := returnedBind ran
+  cases required with
+  | none => simp at ran
+  | some pair =>
+    obtain ⟨argument, tested⟩ := pair
+    simp only [slice_get_list, bind_ok] at ran
+    cases read : nodes.val[argument.val]? with
+    | none => simp [read] at ran
+    | some node =>
+      cases node with
+      | Var _ | Sym _ => simp [read] at ran
+      | App left right =>
+        simp [read] at ran
+        obtain ⟨leftState, cachedLeft, ran⟩ := returnedBind ran
+        obtain ⟨rightState, cachedRight, ran⟩ := returnedBind ran
+        cases leftState with
+        | none =>
+          cases rightState with
+          | none => simp at ran
+          | some state =>
+            obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (Result.ok_injective ran))
+            exact ⟨argument, left, right, recognized, read, cachedRight⟩
+        | some state =>
+          cases rightState with
+          | none =>
+            obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (Result.ok_injective ran))
+            exact ⟨argument, left, right, recognized, read, cachedLeft⟩
+          | some _ => simp at ran
+
+private theorem projection_rejected {automaton : ground.Automaton} {column candidate : Usize}
+    {projection : Projection} (ran : Projection.rejects projection automaton column candidate = .ok true) :
+    ∃ output,
+      (match projection with
+      | .Argument function => ground.application_state automaton function candidate
+      | .Function argument => ground.application_state automaton candidate argument) = .ok (some output) ∧
+      ground.column_member automaton column output = .ok (some false) := by
+  unfold Projection.rejects at ran
+  obtain ⟨output, transitioned, ran⟩ := returnedBind ran
+  cases output with
+  | none => simp at ran
+  | some output =>
+    obtain ⟨answer, tested, ran⟩ := returnedBind ran
+    cases answer with
+    | none => simp at ran
+    | some answer =>
+      cases answer with
+      | false => exact ⟨output, transitioned, tested⟩
+      | true => simp at ran
+
+theorem projected_guard_false {scope nodes row depth} {work : RowSortReduction}
+    {guards : ScopedSpans.Guards} {index handle column : Usize} {projection : Projection}
+    (cache : CacheAt scope nodes row work.anchors.val work.candidates.val depth work.first_node work.states)
+    (lower : row.first_guard.val ≤ index.val) (upper : index.val < row.end_guard.val)
+    (stored : guards.val[index.val]? = some handle)
+    (ran : RowSortReduction.project work scope.automaton nodes.deref handle = .ok (some (projection, column)))
+    (excluded : ∀ {candidate : Usize}, candidate.val < scope.automaton.width.val →
+      Projection.rejects projection scope.automaton column candidate = .ok true) :
+    ∀ {spell M stateAt span σ}, TableScan.SortStatesAt scope spell M stateAt →
+      RowSpanAt nodes.deref spell guards.val row span →
+      (∀ guard ∈ span.c, guard.bind σ ∈ M) →
+      FitsBelow work.anchors.val work.candidates.val (depth.val + 1) stateAt σ → False := by
+  intro spell M stateAt span σ model rowAt valid fits
+  obtain ⟨_, _, _, recognized, read, cached⟩ := projection_read ran
+  obtain ⟨pat, belongs, typed⟩ := row_guard rowAt lower upper stored
+  obtain ⟨code, _, known, selected, termAt, rfl⟩ := requirement_read typed recognized
+  cases node_pattern termAt read with
+  | @app _ _ leftPat rightPat lhs rhs =>
+    cases projection with
+    | Argument _ =>
+      obtain ⟨candidate, inside, argumentAt⟩ := model.total selected (rightPat.bind σ)
+      obtain ⟨_, transitioned, rejected⟩ := projection_rejected (excluded inside)
+      have functionAt := cached_state cache cached model fits lhs
+      exact model.reject_column known selected (model.apply functionAt argumentAt transitioned) rejected (valid _ belongs)
+    | Function _ =>
+      obtain ⟨candidate, inside, functionAt⟩ := model.total selected (leftPat.bind σ)
+      obtain ⟨_, transitioned, rejected⟩ := projection_rejected (excluded inside)
+      have argumentAt := cached_state cache cached model fits rhs
+      exact model.reject_column known selected (model.apply functionAt argumentAt transitioned) rejected (valid _ belongs)
 
 structure AnchorAt (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (guards : ScopedSpans.Guards)
     (row : machine.Row) (anchor : Anchor) : Prop where
