@@ -88,6 +88,9 @@ extract certificate rwlog_certificate RwlogCertificate \
   --start-from rwlog_certificate::query::Query::source_node \
   --start-from rwlog_certificate::query::Query::nodes \
   --start-from rwlog_certificate::query::Query::contains \
+  --start-from rwlog_certificate::query::Query::cardinality \
+  --start-from rwlog_certificate::family_cardinality::FamilyCount::advance \
+  --start-from rwlog_certificate::family_cardinality::Cardinality::is_empty \
   --start-from rwlog_certificate::gate::Query::nodes \
   --start-from rwlog_certificate::gate::Query::guards \
   --start-from rwlog_certificate::source::check_source_with_names

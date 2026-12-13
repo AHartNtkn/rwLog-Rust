@@ -5,6 +5,7 @@ import RwLogVerified.DirectReference.Readout
 import RwLogVerified.DirectReference.NormalizeRun
 import AxiomAudit
 import RwLogVerified.FamilyContract
+import RwLogVerified.FamilyCount
 import RwLogVerified.FamilyMembership
 import RwLogVerified.RecurrenceMembership
 import RwLogVerified.DirectReference.CrossRun
@@ -143,6 +144,18 @@ import RwLogVerified.SourceCertificate
 
 /-- info: 'RwLogVerified.FamilyMembership.public_contains_partial' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyMembership.public_contains_partial
+
+/-- info: 'RwLogVerified.FamilyCount.advance_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyCount.advance_exact
+
+/-- info: 'RwLogVerified.FamilyCount.public_root_start' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyCount.public_root_start
+
+/-- info: 'RwLogVerified.FamilyCount.public_start_partial' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyCount.public_start_partial
+
+/-- info: 'RwLogVerified.FamilyCount.emptiness_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyCount.emptiness_exact
 
 /-- info: 'RwLogVerified.PartialAdmission.check_rows_preserves' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PartialAdmission.check_rows_preserves

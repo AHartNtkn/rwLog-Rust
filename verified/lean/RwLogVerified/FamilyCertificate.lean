@@ -379,10 +379,10 @@ private theorem source_children {scope : ground.Scope} {claim : family.FamilyCla
       | _ => simp [found] at checked
   | _ => trivial
 
-private def KeyAt (decode : Nat → GTerm) (key : Option Usize) (term : GTerm) : Prop :=
+def KeyAt (decode : Nat → GTerm) (key : Option Usize) (term : GTerm) : Prop :=
   ∀ {handle}, key = some handle → term = decode handle.val
 
-private def Keyed (decode : Nat → GTerm) (keys : family.ColumnKeys) (relation : PRel) : Prop :=
+def Keyed (decode : Nat → GTerm) (keys : family.ColumnKeys) (relation : PRel) : Prop :=
   ∀ point ∈ relation, KeyAt decode keys.left point.1 ∧ KeyAt decode keys.right point.2
 
 private theorem common_left {decode : Nat → GTerm} {left right : Option Usize} {term : GTerm}
@@ -1165,6 +1165,23 @@ private theorem accepted_entries {scope : ground.Scope} {tape : source.SourceTap
       rcases last before stored with earlierAt | ⟨rfl, rfl⟩
       · exact knownEmpty earlierAt stored bit
       · exact empty_accepted knownEmpty read (bit ▸ emptiness)
+
+/-- Every endpoint key advertised by the accepted circuit constrains its relation. -/
+theorem checked_keyed {scope : ground.Scope} {tape : source.SourceTape}
+    {raw : RawProgram} {query : RawExpr} {spell : Nat → Sym} {decode : Nat → GTerm} {claim : family.FamilyClaim}
+    (sourceAt : SourceAt raw query tape)
+    (groundAt : GroundCertificate.ScopeAt tape scope spell decode (sourceProgram raw).sorts)
+    (bodies : tape.bodies.val = scope.input.bodies.val)
+    (accepted : CheckedPrefix scope claim .Accepted)
+    {id : Usize} {entry : family.ClaimEntry}
+    (stored : claim.entries.val[id.val]? = some entry) :
+    Keyed decode entry.keys
+      (pairs tape (sourceProgram raw).sorts.interp spell decode claim.table claim.entries.val id.val) := by
+  obtain ⟨tableAt, tested, _, _, _, _, _, _⟩ := accepted
+  obtain ⟨_, keysAt, _⟩ := accepted_entries sourceAt groundAt bodies tableAt tested
+    claim.entries.val.length le_rfl
+  have inside := (List.getElem?_eq_some_iff.mp stored).choose
+  simpa only [Runtime.Term.deref_list] using keysAt inside (by simpa only [Runtime.Term.deref_list] using stored)
 
 /-- The accepted last node is exact for the actual root, and every cached
 zero-width entry denotes an empty relation. -/

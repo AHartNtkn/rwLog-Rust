@@ -6,6 +6,7 @@ mod table;
 mod validation;
 
 pub use rwlog_certificate::family::{FamilyId, FamilyNode};
+pub use rwlog_certificate::family_cardinality::{Cardinality, FamilyCount};
 pub use rwlog_certificate::query::ExactAnswer as Answer;
 pub use rwlog_graph::{
     Expr, SourceProgram, SourceSortCase, SourceSortDef, SourceSortDefault, SourceTerm, Span,
@@ -142,7 +143,7 @@ pub struct AnswerFamily<'query> {
     checked: &'query CheckedQuery,
 }
 
-impl AnswerFamily<'_> {
+impl<'query> AnswerFamily<'query> {
     pub fn len(&self) -> u128 {
         self.checked.published_len()
     }
@@ -176,6 +177,11 @@ impl AnswerFamily<'_> {
         fuel: usize,
     ) -> Option<bool> {
         self.checked.contains(id, nodes, pair, fuel)
+    }
+
+    /// Start a budgeted count of distinct ground pairs in the selected family.
+    pub fn cardinality(&self, id: FamilyId) -> Option<FamilyCount<'query>> {
+        self.checked.cardinality(id)
     }
 
     /// Read a node of a published family. Links use IDs in the same query.

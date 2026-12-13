@@ -5860,6 +5860,379 @@ def family.ground_pair
     | family.FamilyNode.Alias _ => ok none
     | family.FamilyNode.Join _ _ _ => ok none
 
+/-- [rwlog_certificate::family_cardinality::{rwlog_certificate::family_cardinality::Cardinality}::is_empty]:
+    Source: 'certificate/src/family_cardinality.rs', lines 15:4-21:5
+    Visibility: public -/
+def family_cardinality.Cardinality.is_empty
+  (self : family_cardinality.Cardinality) : Result (Option Bool) := do
+  match self with
+  | family_cardinality.Cardinality.Finite size => ok (some (size = 0#u128))
+  | family_cardinality.Cardinality.Infinite => ok (some false)
+  | family_cardinality.Cardinality.Unknown => ok none
+
+/-- [rwlog_certificate::family_cardinality::different]:
+    Source: 'certificate/src/family_cardinality.rs', lines 24:0-29:1 -/
+def family_cardinality.different
+  (left : Option Std.Usize) (right : Option Std.Usize) : Result Bool := do
+  match left with
+  | none => ok false
+  | some a => match right with
+              | none => ok false
+              | some b => ok (a != b)
+
+/-- [rwlog_certificate::family_cardinality::fixed]:
+    Source: 'certificate/src/family_cardinality.rs', lines 31:0-36:1 -/
+def family_cardinality.fixed
+  (column : Option Std.Usize) (key : Std.Usize) : Result Bool := do
+  match column with
+  | none => ok false
+  | some value => ok (value = key)
+
+/-- [rwlog_certificate::family_cardinality::union]:
+    Source: 'certificate/src/family_cardinality.rs', lines 38:0-49:1 -/
+def family_cardinality.union
+  (left : family_cardinality.Cardinality)
+  (right : family_cardinality.Cardinality) (disjoint : Bool) :
+  Result family_cardinality.Cardinality
+  := do
+  match left with
+  | family_cardinality.Cardinality.Finite a =>
+    match right with
+    | family_cardinality.Cardinality.Finite b =>
+      match a with
+      | 0#uscalar => ok right
+      | _ =>
+        match b with
+        | 0#uscalar => ok left
+        | _ =>
+          if disjoint
+          then
+            let o ← lift (U128.checked_add a b)
+            match o with
+            | none => ok family_cardinality.Cardinality.Unknown
+            | some total => ok (family_cardinality.Cardinality.Finite total)
+          else ok family_cardinality.Cardinality.Unknown
+    | family_cardinality.Cardinality.Infinite =>
+      ok family_cardinality.Cardinality.Infinite
+    | family_cardinality.Cardinality.Unknown =>
+      match a with
+      | 0#uscalar => ok family_cardinality.Cardinality.Unknown
+      | _ => ok family_cardinality.Cardinality.Unknown
+  | family_cardinality.Cardinality.Infinite =>
+    ok family_cardinality.Cardinality.Infinite
+  | family_cardinality.Cardinality.Unknown =>
+    match right with
+    | family_cardinality.Cardinality.Finite i =>
+      match i with
+      | 0#uscalar => ok family_cardinality.Cardinality.Unknown
+      | _ => ok family_cardinality.Cardinality.Unknown
+    | family_cardinality.Cardinality.Infinite =>
+      ok family_cardinality.Cardinality.Infinite
+    | family_cardinality.Cardinality.Unknown =>
+      ok family_cardinality.Cardinality.Unknown
+
+/-- [rwlog_certificate::family_cardinality::product]:
+    Source: 'certificate/src/family_cardinality.rs', lines 51:0-62:1 -/
+def family_cardinality.product
+  (left : family_cardinality.Cardinality)
+  (right : family_cardinality.Cardinality) :
+  Result family_cardinality.Cardinality
+  := do
+  match left with
+  | family_cardinality.Cardinality.Finite a =>
+    match a with
+    | 0#uscalar => ok left
+    | _ =>
+      match right with
+      | family_cardinality.Cardinality.Finite b =>
+        match b with
+        | 0#uscalar => ok right
+        | _ =>
+          let o ← lift (U128.checked_mul a b)
+          match o with
+          | none => ok family_cardinality.Cardinality.Unknown
+          | some total => ok (family_cardinality.Cardinality.Finite total)
+      | family_cardinality.Cardinality.Infinite =>
+        ok family_cardinality.Cardinality.Infinite
+      | family_cardinality.Cardinality.Unknown =>
+        ok family_cardinality.Cardinality.Unknown
+  | family_cardinality.Cardinality.Infinite =>
+    match right with
+    | family_cardinality.Cardinality.Finite i =>
+      match i with
+      | 0#uscalar => ok right
+      | _ => ok family_cardinality.Cardinality.Infinite
+    | family_cardinality.Cardinality.Infinite =>
+      ok family_cardinality.Cardinality.Infinite
+    | family_cardinality.Cardinality.Unknown =>
+      ok family_cardinality.Cardinality.Unknown
+  | family_cardinality.Cardinality.Unknown =>
+    match right with
+    | family_cardinality.Cardinality.Finite i =>
+      match i with
+      | 0#uscalar => ok right
+      | _ => ok family_cardinality.Cardinality.Unknown
+    | family_cardinality.Cardinality.Infinite =>
+      ok family_cardinality.Cardinality.Unknown
+    | family_cardinality.Cardinality.Unknown =>
+      ok family_cardinality.Cardinality.Unknown
+
+/-- [rwlog_certificate::family_cardinality::disjoint]:
+    Source: 'certificate/src/family_cardinality.rs', lines 64:0-66:1 -/
+def family_cardinality.disjoint
+  (left : family.ClaimEntry) (right : family.ClaimEntry) : Result Bool := do
+  let b ← family_cardinality.different left.keys.left right.keys.left
+  if b
+  then ok true
+  else family_cardinality.different left.keys.right right.keys.right
+
+/-- [rwlog_certificate::family_cardinality::operand]:
+    Source: 'certificate/src/family_cardinality.rs', lines 68:0-80:1 -/
+def family_cardinality.operand
+  (claim : family.FamilyClaim) (sizes : Slice family_cardinality.Cardinality)
+  (child : family.FamilyId) :
+  Result (Option (family.ClaimEntry × family_cardinality.Cardinality))
+  := do
+  let s := alloc.vec.Vec.deref claim.entries
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      family.ClaimEntry) s child
+  match o with
+  | none => ok none
+  | some entry =>
+    let o1 ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+        family_cardinality.Cardinality) sizes child
+    match o1 with
+    | none => ok none
+    | some size => ok (some (entry, size))
+
+/-- [rwlog_certificate::family_cardinality::size_at]:
+    Source: 'certificate/src/family_cardinality.rs', lines 82:0-155:1 -/
+def family_cardinality.size_at
+  (claim : family.FamilyClaim) (sizes : Slice family_cardinality.Cardinality)
+  (node : family.FamilyNode) :
+  Result family_cardinality.Cardinality
+  := do
+  match node with
+  | family.FamilyNode.Empty =>
+    ok (family_cardinality.Cardinality.Finite 0#u128)
+  | family.FamilyNode.Pair _ _ =>
+    ok (family_cardinality.Cardinality.Finite 1#u128)
+  | family.FamilyNode.Span _ => ok family_cardinality.Cardinality.Unknown
+  | family.FamilyNode.Recurrence _ _ =>
+    ok family_cardinality.Cardinality.Infinite
+  | family.FamilyNode.Table demand =>
+    match claim.table with
+    | none => ok family_cardinality.Cardinality.Unknown
+    | some snapshot =>
+      let o ← table.rows snapshot demand
+      match o with
+      | none => ok family_cardinality.Cardinality.Unknown
+      | some rows =>
+        let i := Slice.len rows
+        let i1 ← lift (UScalar.cast .U128 i)
+        ok (family_cardinality.Cardinality.Finite i1)
+  | family.FamilyNode.Union left right =>
+    let o ← family_cardinality.operand claim sizes left
+    match o with
+    | none => ok family_cardinality.Cardinality.Unknown
+    | some p =>
+      let (left_entry, left_size) := p
+      let o1 ← family_cardinality.operand claim sizes right
+      match o1 with
+      | none => ok family_cardinality.Cardinality.Unknown
+      | some p1 =>
+        let (right_entry, right_size) := p1
+        if left = right
+        then ok left_size
+        else
+          let b ← family_cardinality.disjoint left_entry right_entry
+          family_cardinality.union left_size right_size b
+  | family.FamilyNode.Meet left right =>
+    let o ← family_cardinality.operand claim sizes left
+    match o with
+    | none => ok family_cardinality.Cardinality.Unknown
+    | some p =>
+      let (left_entry, left_size) := p
+      let o1 ← family_cardinality.operand claim sizes right
+      match o1 with
+      | none => ok family_cardinality.Cardinality.Unknown
+      | some p1 =>
+        let (right_entry, right_size) := p1
+        if left = right
+        then ok left_size
+        else
+          let b ← family_cardinality.disjoint left_entry right_entry
+          if b
+          then ok (family_cardinality.Cardinality.Finite 0#u128)
+          else
+            let b1 ←
+              match left_size with
+              | family_cardinality.Cardinality.Finite i =>
+                match i with
+                | 0#uscalar => ok true
+                | _ => ok false
+              | family_cardinality.Cardinality.Infinite => ok false
+              | family_cardinality.Cardinality.Unknown => ok false
+            if b1
+            then ok (family_cardinality.Cardinality.Finite 0#u128)
+            else
+              let b2 ←
+                match right_size with
+                | family_cardinality.Cardinality.Finite i =>
+                  match i with
+                  | 0#uscalar => ok true
+                  | _ => ok false
+                | family_cardinality.Cardinality.Infinite => ok false
+                | family_cardinality.Cardinality.Unknown => ok false
+              if b2
+              then ok (family_cardinality.Cardinality.Finite 0#u128)
+              else ok family_cardinality.Cardinality.Unknown
+  | family.FamilyNode.Converse child =>
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+        family_cardinality.Cardinality) sizes child
+    match o with
+    | none => ok family_cardinality.Cardinality.Unknown
+    | some size => ok size
+  | family.FamilyNode.Alias child =>
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+        family_cardinality.Cardinality) sizes child
+    match o with
+    | none => ok family_cardinality.Cardinality.Unknown
+    | some size => ok size
+  | family.FamilyNode.Join left right key =>
+    let o ← family_cardinality.operand claim sizes left
+    match o with
+    | none => ok family_cardinality.Cardinality.Unknown
+    | some p =>
+      let (left_entry, left_size) := p
+      let o1 ← family_cardinality.operand claim sizes right
+      match o1 with
+      | none => ok family_cardinality.Cardinality.Unknown
+      | some p1 =>
+        let (right_entry, right_size) := p1
+        let b ← family_cardinality.different left_entry.keys.right (some key)
+        if b
+        then ok (family_cardinality.Cardinality.Finite 0#u128)
+        else
+          let b1 ←
+            family_cardinality.different right_entry.keys.left (some key)
+          if b1
+          then ok (family_cardinality.Cardinality.Finite 0#u128)
+          else
+            let b2 ←
+              match left_size with
+              | family_cardinality.Cardinality.Finite i =>
+                match i with
+                | 0#uscalar => ok true
+                | _ => ok false
+              | family_cardinality.Cardinality.Infinite => ok false
+              | family_cardinality.Cardinality.Unknown => ok false
+            if b2
+            then ok (family_cardinality.Cardinality.Finite 0#u128)
+            else
+              let b3 ←
+                match right_size with
+                | family_cardinality.Cardinality.Finite i =>
+                  match i with
+                  | 0#uscalar => ok true
+                  | _ => ok false
+                | family_cardinality.Cardinality.Infinite => ok false
+                | family_cardinality.Cardinality.Unknown => ok false
+              if b3
+              then ok (family_cardinality.Cardinality.Finite 0#u128)
+              else
+                let b4 ← family_cardinality.fixed left_entry.keys.right key
+                if b4
+                then
+                  let b5 ← family_cardinality.fixed right_entry.keys.left key
+                  if b5
+                  then family_cardinality.product left_size right_size
+                  else ok family_cardinality.Cardinality.Unknown
+                else ok family_cardinality.Cardinality.Unknown
+
+/-- [rwlog_certificate::family_cardinality::{rwlog_certificate::family_cardinality::FamilyCount<'a>}::new]:
+    Source: 'certificate/src/family_cardinality.rs', lines 165:4-174:5 -/
+def family_cardinality.FamilyCount.new
+  (claim : family.FamilyClaim) (root : family.FamilyId) :
+  Result (Option family_cardinality.FamilyCount)
+  := do
+  let i := alloc.vec.Vec.len claim.entries
+  if root >= i
+  then ok none
+  else
+    ok (some
+      {
+        claim,
+        root := root,
+        sizes := (alloc.vec.Vec.new family_cardinality.Cardinality)
+      })
+
+/-- [rwlog_certificate::family_cardinality::{rwlog_certificate::family_cardinality::FamilyCount<'a>}::advance]: loop body 0:
+    Source: 'certificate/src/family_cardinality.rs', lines 179:8-184:9
+    Visibility: public -/
+@[rust_loop_body]
+def family_cardinality.FamilyCount.advance_loop.body
+  (fc : family.FamilyClaim) (fi : family.FamilyId)
+  (v : alloc.vec.Vec family_cardinality.Cardinality) (work : Std.Usize) :
+  Result (ControlFlow (family.FamilyId × (alloc.vec.Vec
+    family_cardinality.Cardinality) × Std.Usize) (family.FamilyClaim ×
+    family.FamilyId × (alloc.vec.Vec family_cardinality.Cardinality)))
+  := do
+  if work > 0#usize
+  then
+    let i := alloc.vec.Vec.len v
+    if i <= fi
+    then
+      let i1 := alloc.vec.Vec.len v
+      let entry ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          family.ClaimEntry) fc.entries i1
+      let s := alloc.vec.Vec.deref v
+      let size ← family_cardinality.size_at fc s entry.node
+      let v1 ← alloc.vec.Vec.push v size
+      let work1 ← work - 1#usize
+      ok (cont (fi, v1, work1))
+    else ok (done (fc, fi, v))
+  else ok (done (fc, fi, v))
+
+/-- [rwlog_certificate::family_cardinality::{rwlog_certificate::family_cardinality::FamilyCount<'a>}::advance]: loop 0:
+    Source: 'certificate/src/family_cardinality.rs', lines 179:8-184:9
+    Visibility: public -/
+@[rust_loop]
+def family_cardinality.FamilyCount.advance_loop
+  (fc : family.FamilyClaim) (fi : family.FamilyId)
+  (v : alloc.vec.Vec family_cardinality.Cardinality) (work : Std.Usize) :
+  Result (family.FamilyClaim × family.FamilyId × (alloc.vec.Vec
+    family_cardinality.Cardinality))
+  := do
+  loop
+    (fun (fi1, v1, work1) => family_cardinality.FamilyCount.advance_loop.body
+      fc fi1 v1 work1)
+    (fi, v, work)
+
+/-- [rwlog_certificate::family_cardinality::{rwlog_certificate::family_cardinality::FamilyCount<'a>}::advance]:
+    Source: 'certificate/src/family_cardinality.rs', lines 178:4-189:5
+    Visibility: public -/
+def family_cardinality.FamilyCount.advance
+  (self : family_cardinality.FamilyCount) (work : Std.Usize) :
+  Result ((Option family_cardinality.Cardinality) ×
+    family_cardinality.FamilyCount)
+  := do
+  let (fc, fi, v) ←
+    family_cardinality.FamilyCount.advance_loop self.claim self.root 
+      self.sizes work
+  let s := alloc.vec.Vec.deref v
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      family_cardinality.Cardinality) s fi
+  match o with
+  | none => ok (none, { claim := fc, root := fi, sizes := v })
+  | some _ => ok (o, { claim := fc, root := fi, sizes := v })
+
 /-- [rwlog_certificate::source_index::node_at]:
     Source: 'certificate/src/source_index.rs', lines 89:0-98:1 -/
 def source_index.node_at
@@ -11617,8 +11990,22 @@ def query.Query.contains
     let (i, i1) := pair
     family_membership.contains s claim nodes «local» i i1 fuel
 
+/-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::cardinality]:
+    Source: 'certificate/src/query.rs', lines 308:4-313:5
+    Visibility: public -/
+def query.Query.cardinality
+  (self : query.Query) (id : family.FamilyId) :
+  Result (Option family_cardinality.FamilyCount)
+  := do
+  let o ← query.Query.family_at self id
+  match o with
+  | none => ok none
+  | some p =>
+    let (claim, «local») := p
+    family_cardinality.FamilyCount.new claim «local»
+
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::source_node]:
-    Source: 'certificate/src/query.rs', lines 308:4-310:5
+    Source: 'certificate/src/query.rs', lines 315:4-317:5
     Visibility: public -/
 def query.Query.source_node
   (self : query.Query) (id : Std.Usize) :
@@ -11629,7 +12016,7 @@ def query.Query.source_node
   source_index.node_at s id
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::nodes]:
-    Source: 'certificate/src/query.rs', lines 312:4-314:5
+    Source: 'certificate/src/query.rs', lines 319:4-321:5
     Visibility: public -/
 def query.Query.nodes
   (self : query.Query) : Result (Slice rwlog_term.view.Node) := do

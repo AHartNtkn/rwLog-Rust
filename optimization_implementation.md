@@ -65,6 +65,9 @@ remaining backend capabilities are tracked below.
   checked sort automaton.
 - [ ] Decide remaining guard obligations such as disequality and sort
   constraints on variables left free by both endpoints.
+- [x] Resume cardinality and emptiness observations across budgets on
+  published family circuits. Count distinct pairs when checked column
+  restrictions justify sums or products, and report unknown otherwise.
 - [ ] Extend exact family operations to additional symbolic formats and
   support restriction, projection and enumeration.
 
@@ -118,6 +121,8 @@ family readout exposes the circuit chosen by the gate without copying its nodes.
 `public_contains_exact` relates definitive decisions on source-typed circuit
 entries to their checked denotation. `public_root_contains` derives that typing
 from the public trace and relates membership to the original query.
+`FamilyCount.advance_exact` relates the resumable counts to the distinct
+ground pairs denoted by each circuit and bounds work by the requested budget.
 
 `lean/RwLog/Trusted/` defines the source denotation.
 `lean/RwLog/Optimized/Epoch{Reference,Trace,Laws,Symbolic}.lean` contains the
@@ -148,6 +153,10 @@ For symbolic spans, the checker matches both endpoints against borrowed DAG
 views. Repeated variables must agree structurally. The same automaton decides
 unary guards once their arguments are bound. Exhausted fuel or a guard
 without a decision leaves membership undecided.
+`AnswerFamily::cardinality` starts an observation with one circuit entry
+per credit. It shares child counts, distinguishes infinite results, and only
+adds counts for disjoint union operands. Counts for unsupported spans and
+overlapping finite operands can remain unknown.
 `AnswerFamily::ground_pair` returns source handles for singletons and tables.
 `AnswerFamily::source_node` reads their nodes from the checked source DAG.
 When a conjunction or composition has a checked empty operand, the circuit

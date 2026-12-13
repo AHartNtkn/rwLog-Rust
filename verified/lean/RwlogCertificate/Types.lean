@@ -704,6 +704,23 @@ inductive family.CheckState where
 | Accepted : family.CheckState
 | Rejected : family.CheckState
 
+/-- [rwlog_certificate::family_cardinality::Cardinality]
+    Source: 'certificate/src/family_cardinality.rs', lines 7:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive family_cardinality.Cardinality where
+| Finite : Std.U128 → family_cardinality.Cardinality
+| Infinite : family_cardinality.Cardinality
+| Unknown : family_cardinality.Cardinality
+
+/-- [rwlog_certificate::family_cardinality::FamilyCount]
+    Source: 'certificate/src/family_cardinality.rs', lines 158:0-162:1
+    Visibility: public -/
+structure family_cardinality.FamilyCount where
+  claim : family.FamilyClaim
+  root : family.FamilyId
+  sizes : alloc.vec.Vec family_cardinality.Cardinality
+
 /-- [rwlog_certificate::family_membership::Port]
     Source: 'certificate/src/family_membership.rs', lines 15:0-18:1 -/
 @[discriminant isize]

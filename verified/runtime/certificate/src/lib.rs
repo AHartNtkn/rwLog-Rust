@@ -2,6 +2,7 @@
 
 pub mod answer;
 pub mod family;
+pub mod family_cardinality;
 mod family_membership;
 pub mod gate;
 pub mod ground;

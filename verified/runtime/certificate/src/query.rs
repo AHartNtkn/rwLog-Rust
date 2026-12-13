@@ -305,6 +305,13 @@ impl Query {
         crate::family_membership::contains(self.scope(), claim, nodes, local, pair.0, pair.1, fuel)
     }
 
+    pub fn cardinality(&self, id: FamilyId) -> Option<crate::family_cardinality::FamilyCount<'_>> {
+        let Some((claim, local)) = self.family_at(id) else {
+            return None;
+        };
+        crate::family_cardinality::FamilyCount::new(claim, local)
+    }
+
     pub fn source_node(&self, id: usize) -> Option<Node> {
         source_index::node_at(&self.protected.input().terms, id)
     }
