@@ -21,6 +21,219 @@ set_option maxRecDepth 2048
 
 namespace rwlog_driver
 
+/-- [rwlog_driver::closure::{rwlog_driver::closure::Store}::new]:
+    Source: 'driver/src/closure.rs', lines 15:4-17:5 -/
+def closure.Store.new : Result closure.Store := do
+  ok { bits := (alloc.vec.Vec.new Bool) }
+
+/-- [rwlog_driver::closure::{rwlog_driver::closure::Store}::has]:
+    Source: 'driver/src/closure.rs', lines 19:4-27:5
+    Visibility: public -/
+def closure.Store.has
+  (self : closure.Store) (width : Std.Usize) (node : Std.Usize) (x : Std.Usize)
+  (y : Std.Usize) :
+  Result Bool
+  := do
+  if x >= width
+  then ok false
+  else
+    if y >= width
+    then ok false
+    else
+      if width = 0#usize
+      then ok false
+      else
+        let i := alloc.vec.Vec.len self.bits
+        let i1 ← i / width
+        let i2 ← i1 / width
+        if node >= i2
+        then ok false
+        else
+          let i3 ← node * width
+          let i4 ← i3 + x
+          let i5 ← i4 * width
+          let i6 ← i5 + y
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool)
+            self.bits i6
+
+/-- [rwlog_driver::closure::{rwlog_driver::closure::Store}::insert]:
+    Source: 'driver/src/closure.rs', lines 29:4-36:5 -/
+def closure.Store.insert
+  (self : closure.Store) (key : Std.Usize) :
+  Result (Bool × closure.Store)
+  := do
+  let b ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool) 
+      self.bits key
+  if b
+  then ok (false, self)
+  else
+    let (_, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Bool)
+        self.bits key
+    let v := index_mut_back true
+    ok (true, { bits := v })
+
+/-- [rwlog_driver::closure::{rwlog_driver::closure::Store}::fires]:
+    Source: 'driver/src/closure.rs', lines 38:4-49:5 -/
+def closure.Store.fires
+  (self : closure.Store) (width : Std.Usize)
+  (record : (Std.U8 × Std.Usize × Std.Usize × Std.Usize × Std.Usize))
+  (x : Std.Usize) (y : Std.Usize) (m : Std.Usize) :
+  Result Bool
+  := do
+  let (op, a, b, _, _) := record
+  match op with
+  | 1#uscalar => if x = a
+                 then ok (y = b)
+                 else ok false
+  | 2#uscalar =>
+    let b1 ← closure.Store.has self width a x y
+    if b1
+    then ok true
+    else closure.Store.has self width b x y
+  | 3#uscalar =>
+    let b1 ← closure.Store.has self width a x y
+    if b1
+    then closure.Store.has self width b x y
+    else ok false
+  | 4#uscalar =>
+    let b1 ← closure.Store.has self width a x m
+    if b1
+    then closure.Store.has self width b m y
+    else ok false
+  | 5#uscalar => closure.Store.has self width a y x
+  | 6#uscalar => closure.Store.has self width a x y
+  | _ => ok false
+
+/-- [rwlog_driver::closure::marked]:
+    Source: 'driver/src/closure.rs', lines 52:0-58:1 -/
+def closure.marked (flags : Slice Bool) (id : Std.Usize) : Result Bool := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool) flags id
+  match o with
+  | none => ok false
+  | some yes => ok yes
+
+/-- [rwlog_driver::closure::admissible]:
+    Source: 'driver/src/closure.rs', lines 60:0-66:1 -/
+def closure.admissible
+  (ground : Slice Bool)
+  (record : (Std.U8 × Std.Usize × Std.Usize × Std.Usize × Std.Usize)) :
+  Result Bool
+  := do
+  let (op, a, b, first, «end») := record
+  if op != 1#u8
+  then ok true
+  else
+    if first = «end»
+    then
+      let b1 ← closure.marked ground a
+      if b1
+      then closure.marked ground b
+      else ok false
+    else ok false
+
+/-- [rwlog_driver::closure::{rwlog_driver::closure::Tables}::new]:
+    Source: 'driver/src/closure.rs', lines 77:4-85:5
+    Visibility: public -/
+def closure.Tables.new : Result closure.Tables := do
+  let s ← closure.Store.new
+  ok
+    {
+      store := s,
+      next := 0#usize,
+      changed := false,
+      closed := false,
+      declined := false
+    }
+
+/-- [rwlog_driver::closure::{rwlog_driver::closure::Tables}::step]:
+    Source: 'driver/src/closure.rs', lines 89:4-131:5
+    Visibility: public -/
+def closure.Tables.step
+  {S : Type _} (familySourceInst : family.Source S) (ExtentInst :
+  closure.Extent S) (self : closure.Tables) (source : S) :
+  Result closure.Tables
+  := do
+  if self.closed
+  then ok self
+  else
+    if self.declined
+    then ok self
+    else
+      let n ← ExtentInst.nodes source
+      let s ← familySourceInst.terms source
+      let d := Slice.len s
+      if n = 0#usize
+      then ok { self with declined := true }
+      else
+        if d = core.num.Usize.MAX
+        then ok { self with declined := true }
+        else
+          let w ← d + 1#usize
+          let i ← core.num.Usize.MAX / w
+          let i1 ← i / w
+          let i2 ← i1 / w
+          if n > i2
+          then ok { self with declined := true }
+          else
+            let i3 ← n * w
+            let cells ← i3 * w
+            let i4 := alloc.vec.Vec.len self.store.bits
+            if i4 < cells
+            then
+              let v ← alloc.vec.Vec.push self.store.bits false
+              ok { self with store := { bits := v } }
+            else
+              let key ← self.next / w
+              let i5 ← key / w
+              let i6 ← i5 / w
+              let x ← i5 % w
+              let y ← key % w
+              let m ← self.next % w
+              let o ← familySourceInst.record source i6
+              match o with
+              | none => ok { self with declined := true }
+              | some record =>
+                let s1 ← familySourceInst.ground source
+                let b ← closure.admissible s1 record
+                if b
+                then
+                  let b1 ← closure.Store.fires self.store w record x y m
+                  let (s2, b2) ←
+                    if b1
+                    then
+                      do
+                      let (b3, s3) ← closure.Store.insert self.store key
+                      let b4 ← if b3
+                                 then ok true
+                                 else ok self.changed
+                      ok (s3, b4)
+                    else ok (self.store, self.changed)
+                  let i7 ← self.next + 1#usize
+                  let i8 ← cells * w
+                  if i7 = i8
+                  then
+                    ok
+                      {
+                        self
+                          with
+                          store := s2,
+                          next := 0#usize,
+                          changed := false,
+                          closed := (¬ b2)
+                      }
+                  else ok { self with store := s2, next := i7, changed := b2 }
+                else ok { self with declined := true }
+
+/-- [rwlog_driver::closure::{rwlog_driver::closure::Tables}::store]:
+    Source: 'driver/src/closure.rs', lines 133:4-135:5
+    Visibility: public -/
+def closure.Tables.impl.store
+  (self : closure.Tables) : Result closure.Store := do
+  ok self.store
+
 /-- [rwlog_driver::family::{impl core::clone::Clone for rwlog_driver::family::Cell}::clone]:
     Source: 'driver/src/family.rs', lines 13:9-13:14
     Visibility: public -/
@@ -597,7 +810,7 @@ def family.Table.step
   | family.Decision.More probe => ok { self with pending := (some probe) }
 
 /-- [rwlog_driver::{rwlog_driver::Cursor<G, R>}::start]:
-    Source: 'driver/src/lib.rs', lines 24:4-27:5
+    Source: 'driver/src/lib.rs', lines 26:4-29:5
     Visibility: public -/
 def Cursor.start
   {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
@@ -609,7 +822,7 @@ def Cursor.start
   ok { gate, graph }
 
 /-- [rwlog_driver::{rwlog_driver::Cursor<G, R>}::advance]:
-    Source: 'driver/src/lib.rs', lines 29:4-33:5
+    Source: 'driver/src/lib.rs', lines 31:4-35:5
     Visibility: public -/
 def Cursor.advance
   {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
@@ -624,7 +837,7 @@ def Cursor.advance
   ok ((report, probes, reuses), { gate := t, graph := t1 })
 
 /-- [rwlog_driver::{rwlog_driver::family::Cell}::exact]:
-    Source: 'driver/src/lib.rs', lines 64:4-66:5
+    Source: 'driver/src/lib.rs', lines 66:4-68:5
     Visibility: public -/
 def Cell.exact (self : family.Cell) : Result Bool := do
   let b ←
@@ -637,7 +850,7 @@ def Cell.exact (self : family.Cell) : Result Bool := do
   ok (¬ b)
 
 /-- [rwlog_driver::{rwlog_driver::family::Cell}::width]:
-    Source: 'driver/src/lib.rs', lines 68:4-73:5 -/
+    Source: 'driver/src/lib.rs', lines 70:4-75:5 -/
 def Cell.width (self : family.Cell) : Result Std.U128 := do
   match self with
   | family.Cell.Open => ok 0#u128
@@ -647,7 +860,7 @@ def Cell.width (self : family.Cell) : Result Std.U128 := do
   | family.Cell.Product _ _ _ _ => ok 1#u128
 
 /-- [rwlog_driver::{rwlog_driver::family::Cell}::count]:
-    Source: 'driver/src/lib.rs', lines 75:4-77:5
+    Source: 'driver/src/lib.rs', lines 77:4-79:5
     Visibility: public -/
 def Cell.count (self : family.Cell) (rows : Std.Usize) : Result Std.U128 := do
   let i ← lift (UScalar.cast .U128 rows)
@@ -655,7 +868,7 @@ def Cell.count (self : family.Cell) (rows : Std.Usize) : Result Std.U128 := do
   i + i1
 
 /-- [rwlog_driver::{rwlog_driver::family::Cell}::entry]:
-    Source: 'driver/src/lib.rs', lines 79:4-87:5
+    Source: 'driver/src/lib.rs', lines 81:4-89:5
     Visibility: public -/
 def Cell.entry
   (self : family.Cell) (rows : Std.Usize) (index : Std.Usize) :
@@ -673,7 +886,7 @@ def Cell.entry
     else ok Entry.Missing
 
 /-- [rwlog_driver::{rwlog_driver::Query<G, R>}::start]:
-    Source: 'driver/src/lib.rs', lines 91:4-96:5
+    Source: 'driver/src/lib.rs', lines 93:4-98:5
     Visibility: public -/
 def Query.start
   {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
@@ -687,7 +900,7 @@ def Query.start
   ok { cursor := c, table := t }
 
 /-- [rwlog_driver::{rwlog_driver::Query<G, R>}::result]:
-    Source: 'driver/src/lib.rs', lines 98:4-100:5
+    Source: 'driver/src/lib.rs', lines 100:4-102:5
     Visibility: public -/
 def Query.result
   {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
@@ -700,7 +913,7 @@ def Query.result
   family.Table.cell self.table i
 
 /-- [rwlog_driver::{rwlog_driver::Query<G, R>}::advance]:
-    Source: 'driver/src/lib.rs', lines 106:4-131:5
+    Source: 'driver/src/lib.rs', lines 108:4-133:5
     Visibility: public -/
 def Query.advance
   {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
@@ -740,7 +953,7 @@ def Query.advance
     { cursor := c, table := t })
 
 /-- [rwlog_driver::status]:
-    Source: 'driver/src/lib.rs', lines 135:0-141:1
+    Source: 'driver/src/lib.rs', lines 137:0-143:1
     Visibility: public -/
 def status
   {T : Type _} (exact : Bool) («protected» : T) (complete : T) :
@@ -749,5 +962,238 @@ def status
   if exact
   then ok complete
   else ok «protected»
+
+/-- [rwlog_driver::runtime::recursive]: loop body 0:
+    Source: 'driver/src/runtime.rs', lines 19:4-32:5
+    Visibility: public -/
+@[rust_loop_body]
+def runtime.recursive_loop.body
+  {S : Type _} (familySourceInst : family.Source S) (source : S)
+  (n : Std.Usize) (cycle : Bool) (i : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
+  := do
+  if i < n
+  then
+    let o ← familySourceInst.record source i
+    match o with
+    | none => ok (done false)
+    | some record =>
+      let s ← familySourceInst.ground source
+      let b ← closure.admissible s record
+      if b
+      then
+        let (i1, i2, _, _, _) := record
+        let cycle1 ←
+          if i1 = 6#u8
+          then if i2 >= i
+               then ok true
+               else ok cycle
+          else ok cycle
+        let i3 ← i + 1#usize
+        ok (cont (cycle1, i3))
+      else ok (done false)
+  else ok (done cycle)
+
+/-- [rwlog_driver::runtime::recursive]: loop 0:
+    Source: 'driver/src/runtime.rs', lines 19:4-32:5
+    Visibility: public -/
+@[rust_loop]
+def runtime.recursive_loop
+  {S : Type _} (familySourceInst : family.Source S) (source : S)
+  (n : Std.Usize) (cycle : Bool) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (cycle1, i1) => runtime.recursive_loop.body familySourceInst source n
+      cycle1 i1)
+    (cycle, i)
+
+/-- [rwlog_driver::runtime::recursive]:
+    Source: 'driver/src/runtime.rs', lines 7:0-34:1
+    Visibility: public -/
+def runtime.recursive
+  {S : Type _} (familySourceInst : family.Source S) (closureExtentInst :
+  closure.Extent S) (source : S) :
+  Result Bool
+  := do
+  let n ← closureExtentInst.nodes source
+  let s ← familySourceInst.terms source
+  let d := Slice.len s
+  if d = core.num.Usize.MAX
+  then ok false
+  else
+    let w ← d + 1#usize
+    let i ← core.num.Usize.MAX / w
+    let i1 ← i / w
+    let i2 ← i1 / w
+    if n > i2
+    then ok false
+    else runtime.recursive_loop familySourceInst source n false 0#usize
+
+/-- [rwlog_driver::runtime::count]:
+    Source: 'driver/src/runtime.rs', lines 61:0-67:1 -/
+def runtime.count (rows : Std.Usize) (closed : Bool) : Result Std.U128 := do
+  if closed
+  then let i ← lift (UScalar.cast .U128 rows)
+       i + 1#u128
+  else ok (UScalar.cast .U128 rows)
+
+/-- [rwlog_driver::runtime::{rwlog_driver::runtime::Component<G>}::advance]:
+    Source: 'driver/src/runtime.rs', lines 42:4-58:5
+    Visibility: public -/
+def runtime.Component.advance
+  {G : Type _} {Clause0_Report : Type _} (ProtectedInst : Protected G
+  Clause0_Report) (familySourceInst : family.Source G) (closureExtentInst :
+  closure.Extent G) (CountersInst : Counters G Clause0_Report)
+  (self : runtime.Component G) (work : Std.Usize) :
+  Result ((Receipt Clause0_Report) × (runtime.Component G))
+  := do
+  let grant ←
+    if self.tables.closed
+    then ok 0#usize
+    else if work = 0#usize
+         then ok 0#usize
+         else ok 1#usize
+  let (reference, t) ← ProtectedInst.advance self.gate grant true
+  let (spent, first, «end») ← CountersInst.counters t reference
+  let t1 ←
+    if spent != 0#usize
+    then closure.Tables.step familySourceInst closureExtentInst self.tables t
+    else ok self.tables
+  let i ← runtime.count first self.tables.closed
+  let i1 ← runtime.count «end» t1.closed
+  ok
+    ({
+       reference,
+       probes := 0#usize,
+       reuses := 0#usize,
+       exact := t1.closed,
+       first := i,
+       «end» := i1
+     }, { gate := t, tables := t1 })
+
+/-- [rwlog_driver::runtime::{rwlog_driver::runtime::Runtime<G, R>}::start]:
+    Source: 'driver/src/runtime.rs', lines 80:4-89:5
+    Visibility: public -/
+def runtime.Runtime.start
+  {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
+  Protected G Clause0_Report) (familySourceInst : family.Source G)
+  (closureExtentInst : closure.Extent G) (CountersInst : Counters G
+  Clause0_Report) (RelationalInst : Relational R G) (gate : G) :
+  Result (runtime.Runtime G R)
+  := do
+  let b ← runtime.recursive familySourceInst closureExtentInst gate
+  if b
+  then
+    let t ← closure.Tables.new
+    ok (runtime.Runtime.Component { gate, tables := t })
+  else
+    let q ←
+      Query.start ProtectedInst familySourceInst CountersInst RelationalInst
+        gate
+    ok (runtime.Runtime.General q)
+
+/-- [rwlog_driver::runtime::{rwlog_driver::runtime::Runtime<G, R>}::gate]:
+    Source: 'driver/src/runtime.rs', lines 91:4-96:5
+    Visibility: public -/
+def runtime.Runtime.gate
+  {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
+  Protected G Clause0_Report) (familySourceInst : family.Source G)
+  (closureExtentInst : closure.Extent G) (CountersInst : Counters G
+  Clause0_Report) (RelationalInst : Relational R G)
+  (self : runtime.Runtime G R) :
+  Result G
+  := do
+  match self with
+  | runtime.Runtime.Component c => ok c.gate
+  | runtime.Runtime.General q => ok q.cursor.gate
+
+/-- [rwlog_driver::runtime::{rwlog_driver::runtime::Runtime<G, R>}::advance]:
+    Source: 'driver/src/runtime.rs', lines 98:4-103:5
+    Visibility: public -/
+def runtime.Runtime.advance
+  {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
+  Protected G Clause0_Report) (familySourceInst : family.Source G)
+  (closureExtentInst : closure.Extent G) (CountersInst : Counters G
+  Clause0_Report) (RelationalInst : Relational R G)
+  (self : runtime.Runtime G R) (work : Std.Usize) :
+  Result ((Receipt Clause0_Report) × (runtime.Runtime G R))
+  := do
+  match self with
+  | runtime.Runtime.Component c =>
+    let (r, c1) ←
+      runtime.Component.advance ProtectedInst familySourceInst
+        closureExtentInst CountersInst c work
+    ok (r, runtime.Runtime.Component c1)
+  | runtime.Runtime.General q =>
+    let (r, q1) ←
+      Query.advance ProtectedInst familySourceInst CountersInst RelationalInst
+        q work
+    ok (r, runtime.Runtime.General q1)
+
+/-- [rwlog_driver::runtime::{rwlog_driver::runtime::Runtime<G, R>}::exact]:
+    Source: 'driver/src/runtime.rs', lines 105:4-110:5
+    Visibility: public -/
+def runtime.Runtime.exact
+  {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
+  Protected G Clause0_Report) (familySourceInst : family.Source G)
+  (closureExtentInst : closure.Extent G) (CountersInst : Counters G
+  Clause0_Report) (RelationalInst : Relational R G)
+  (self : runtime.Runtime G R) :
+  Result Bool
+  := do
+  match self with
+  | runtime.Runtime.Component c => ok c.tables.closed
+  | runtime.Runtime.General q =>
+    let c ←
+      Query.result ProtectedInst familySourceInst CountersInst RelationalInst q
+    Cell.exact c
+
+/-- [rwlog_driver::runtime::{rwlog_driver::runtime::Runtime<G, R>}::count]:
+    Source: 'driver/src/runtime.rs', lines 112:4-117:5
+    Visibility: public -/
+def runtime.Runtime.count
+  {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
+  Protected G Clause0_Report) (familySourceInst : family.Source G)
+  (closureExtentInst : closure.Extent G) (CountersInst : Counters G
+  Clause0_Report) (RelationalInst : Relational R G)
+  (self : runtime.Runtime G R) (rows : Std.Usize) :
+  Result Std.U128
+  := do
+  match self with
+  | runtime.Runtime.Component c => runtime.count rows c.tables.closed
+  | runtime.Runtime.General q =>
+    let c ←
+      Query.result ProtectedInst familySourceInst CountersInst RelationalInst q
+    Cell.count c rows
+
+/-- [rwlog_driver::runtime::{rwlog_driver::runtime::Runtime<G, R>}::entry]:
+    Source: 'driver/src/runtime.rs', lines 119:4-130:5
+    Visibility: public -/
+def runtime.Runtime.entry
+  {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
+  Protected G Clause0_Report) (familySourceInst : family.Source G)
+  (closureExtentInst : closure.Extent G) (CountersInst : Counters G
+  Clause0_Report) (RelationalInst : Relational R G)
+  (self : runtime.Runtime G R) (rows : Std.Usize) (index : Std.Usize) :
+  Result runtime.Published
+  := do
+  match self with
+  | runtime.Runtime.Component c =>
+    if index = rows
+    then
+      if c.tables.closed
+      then ok runtime.Published.Relation
+      else
+        let e ← Cell.entry family.Cell.Open rows index
+        ok (runtime.Published.Previous e)
+    else
+      let e ← Cell.entry family.Cell.Open rows index
+      ok (runtime.Published.Previous e)
+  | runtime.Runtime.General q =>
+    let c ←
+      Query.result ProtectedInst familySourceInst CountersInst RelationalInst q
+    let e ← Cell.entry c rows index
+    ok (runtime.Published.Previous e)
 
 end rwlog_driver

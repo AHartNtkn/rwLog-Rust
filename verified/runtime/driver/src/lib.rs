@@ -1,7 +1,9 @@
 //! Scheduling across disjoint extraction units. Each port is instantiated
 //! with the corresponding extracted Rust entry points in the driver theorem.
 
+pub mod closure;
 pub mod family;
+pub mod runtime;
 pub trait Protected {
     type Report;
     fn root(&self) -> usize;

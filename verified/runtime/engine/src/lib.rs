@@ -13,7 +13,8 @@ pub use validation::{ValidationBudget, ValidationError};
 use rwlog_certificate::answer::SpanReadout;
 use rwlog_certificate::gate::{AdmittedSource, Status};
 pub use rwlog_driver::family::{Cell, Term as SourceNode};
-use rwlog_driver::{Entry, Query as Driver};
+use rwlog_driver::runtime::{Published, Runtime as Driver};
+use rwlog_driver::Entry;
 mod ports;
 use ports::Execution;
 
@@ -40,6 +41,12 @@ impl rwlog_relational::demand::Patterns for PlanTape {
             Seed::Empty => Some(false),
             Seed::Pair(_, _) => Some(true),
         }
+    }
+}
+
+impl rwlog_driver::closure::Extent for PlanTape {
+    fn nodes(&self) -> usize {
+        self.0.scope().input.instructions.len()
     }
 }
 
@@ -175,8 +182,8 @@ impl Query {
 
     pub fn status(&self) -> EngineStatus {
         engine_status(
-            self.driver.result().exact(),
-            self.driver.cursor.gate.0.protected().status(),
+            self.driver.exact(),
+            self.driver.gate().0.protected().status(),
         )
     }
 
@@ -189,14 +196,7 @@ impl Query {
 
     /// Inspect a term from a published row. Slot numbers are local to the row.
     pub fn node(&self, id: TermId) -> Option<Node> {
-        self.driver
-            .cursor
-            .gate
-            .0
-            .protected()
-            .nodes()
-            .get(id)
-            .copied()
+        self.driver.gate().0.protected().nodes().get(id).copied()
     }
 
     pub fn symbol(&self, id: SymbolId) -> Option<&str> {
@@ -213,8 +213,7 @@ pub struct AnswerFamily<'query> {
 impl<'query> AnswerFamily<'query> {
     pub fn len(&self) -> u128 {
         self.driver
-            .result()
-            .count(self.driver.cursor.gate.0.protected().published_len())
+            .count(self.driver.gate().0.protected().published_len())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -223,16 +222,23 @@ impl<'query> AnswerFamily<'query> {
 
     pub fn get(&self, index: impl TryInto<u128>) -> Option<Answer<'query>> {
         let index = usize::try_from(index.try_into().ok()?).ok()?;
-        let source = &self.driver.cursor.gate.0;
+        let source = &self.driver.gate().0;
         let gate = source.protected();
-        match self.driver.result().entry(gate.published_len(), index) {
-            Entry::Missing => None,
-            Entry::Row(i) => gate.read_answer(i).map(Answer::Span),
-            Entry::Family(root) => Some(Answer::Factored(Factors {
-                root,
-                table: &self.driver.table,
+        match (self.driver.entry(gate.published_len(), index), self.driver) {
+            (Published::Previous(Entry::Row(i)), _) => gate.read_answer(i).map(Answer::Span),
+            (Published::Previous(Entry::Family(root)), Driver::General(q)) => {
+                Some(Answer::Factored(Factors {
+                    root,
+                    table: &q.table,
+                    terms: &source.scope().input.terms,
+                }))
+            }
+            (Published::Relation, Driver::Component(c)) => Some(Answer::Finite(Finite {
+                store: c.tables.store(),
+                root: source.scope().input.root,
                 terms: &source.scope().input.terms,
             })),
+            _ => None,
         }
     }
 }
@@ -240,6 +246,25 @@ impl<'query> AnswerFamily<'query> {
 pub enum Answer<'query> {
     Span(SpanReadout),
     Factored(Factors<'query>),
+    Finite(Finite<'query>),
+}
+
+/// The exact root of an indexed fixed point. A completed relation may
+/// contain zero pairs. Each endpoint is a handle into this source DAG.
+pub struct Finite<'query> {
+    store: &'query rwlog_driver::closure::Store,
+    root: usize,
+    terms: &'query [SourceNode],
+}
+
+impl Finite<'_> {
+    pub fn terms(&self) -> &[SourceNode] {
+        self.terms
+    }
+
+    pub fn contains(&self, x: usize, y: usize) -> bool {
+        self.store.has(self.terms.len() + 1, self.root, x, y)
+    }
 }
 
 /// A borrowed exact family. Product links refer to earlier cells. Point

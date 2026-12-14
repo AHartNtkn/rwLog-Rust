@@ -395,3 +395,67 @@ fn mixed_union_restricts_the_named_product_before_enumeration() {
         }
     }
 }
+
+// Measure public completion and bounded table access with the protected
+// cursor active. These recursive definitions never run out of unfoldings.
+fn closure_work(program: SourceProgram, term_count: usize, instructions: usize, sweeps: usize) {
+    let mut query = start(program, Expr::Call("p".into()), Default::default()).unwrap();
+    let width = term_count + 1;
+    let limit = instructions * width * width * (1 + width * sweeps);
+    let mut spent = 0;
+    let mut sealed = false;
+    loop {
+        let step = query.advance(if spent % 2 == 0 { 1 } else { 4096 });
+        spent += step.spent;
+        assert!(step.spent > 0 && spent <= limit, "used {spent} of {limit}");
+        for index in step.emitted {
+            if let Some(rwlog::Answer::Finite(table)) = query.answers().get(index) {
+                for x in 0..table.terms().len() {
+                    for y in 0..table.terms().len() {
+                        std::hint::black_box(table.contains(x, y));
+                    }
+                }
+                sealed = true;
+            }
+        }
+        if step.status == EngineStatus::Complete {
+            break;
+        }
+    }
+    assert!(sealed, "no indexed family in {spent} slots");
+    eprintln!("{instructions} instructions, {term_count} terms, {spent} slots (ceiling {limit})");
+}
+
+#[test]
+fn cyclic_tables_close_within_the_sweep_budget() {
+    let call = |s: &str| Expr::Call(s.into());
+    let program = |defs| SourceProgram {
+        defs,
+        ..Default::default()
+    };
+    closure_work(
+        program(vec![("p".into(), call("q")), ("q".into(), call("p"))]),
+        0,
+        3,
+        1,
+    );
+    let seed = span(symbol("a"), symbol("b"), vec![]);
+    let looped = Expr::Or(Box::new(seed), Box::new(call("p")));
+    closure_work(program(vec![("p".into(), looped)]), 2, 4, 3);
+    // A consumer above a forward call revisits a compound endpoint through
+    // a converse and intersection. Measure the extra passes for the cycle.
+    let term = apply(symbol("f"), symbol("a"));
+    let seed = span(term.clone(), symbol("b"), vec![]);
+    let reverse = span(symbol("b"), term, vec![]);
+    let from = |name| Box::new(Expr::Conv(Box::new(call(name))));
+    let p = Expr::Or(Box::new(seed), from("q"));
+    let q = Expr::And(from("p"), Box::new(reverse));
+    closure_work(program(vec![("p".into(), p), ("q".into(), q)]), 4, 9, 5);
+    // Nonlinear recursion reads a single shared producer as both operands.
+    for n in [2, 4, 8] {
+        let edges = relation(n, |i| edge(i, (i + 1) % n));
+        let twice = Expr::Seq(Box::new(call("p")), Box::new(call("p")));
+        let body = Expr::Or(Box::new(edges), Box::new(twice));
+        closure_work(program(vec![("p".into(), body)]), n, 2 * n + 4, 2 * n + 2);
+    }
+}

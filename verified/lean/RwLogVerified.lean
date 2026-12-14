@@ -5,6 +5,13 @@ import RwLogVerified.IdentityFamily
 import RwLogVerified.FamilyScope
 import RwLogVerified.FamilyGuards
 import RwLogVerified.FamilyCandidate
+import RwLogVerified.RuntimeSpace
+import RwLogVerified.ReferenceSpace
+import RwLogVerified.RuntimeGrowth
+import RwLogVerified.ComponentRetention
+import RwLogVerified.RuntimeExamples
+import RwLogVerified.RuntimeService
+import RwLogVerified.RuntimeContract
 import RwLogVerified.RelationalAdmission
 import RwLogVerified.RelationalSeed
 import RwLogVerified.FactorBoolean
@@ -410,6 +417,111 @@ import RwLogVerified.RelationalConverse
 
 /-- info: 'RwLogVerified.Factor.unrestricted_grants' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.unrestricted_grants
+
+/-- info: 'RwLogVerified.Live.Started.public_contract' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Live.Started.public_contract
+
+/-- info: 'RwLogVerified.Live.finite_bounds' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Live.finite_bounds
+
+/-- info: 'RwLogVerified.Live.finite_progress' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Live.finite_progress
+
+/-- info: 'RwLogVerified.Live.finite_deadline' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Live.finite_deadline
+
+/-- info: 'RwLogVerified.Live.finite_contract' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Live.finite_contract
+
+/-- info: 'RwLogVerified.Live.reported_complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Live.reported_complete
+
+/-- info: 'RwLogVerified.Live.checked_start' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Live.checked_start
+
+/-- info: 'RwLogVerified.Live.start_total' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Live.start_total
+
+/-- info: 'RwLogVerified.Component.Started.finish' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Component.Started.finish
+
+/-- info: 'RwLogVerified.Component.Started.exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Component.Started.exact
+
+/-- info: 'RwLogVerified.Component.dispatch' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Component.dispatch
+
+/-- info: 'RwLogVerified.Component.has_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Component.has_exact
+
+/-- info: 'RwLogVerified.Component.runtime_count_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Component.runtime_count_exact
+
+/-- info: 'RwLogVerified.Component.entry_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Component.entry_exact
+
+/-- info: 'RwLogVerified.Component.exact_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Component.exact_eq
+
+/-- info: 'RwLogVerified.Closure.closed_at' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Closure.closed_at
+
+/-- info: 'RwLogVerified.Gate.finite_read' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Gate.finite_read
+
+/-- info: 'RwLogVerified.Gate.unit_total' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Gate.unit_total
+
+/-- info: 'RwLogVerified.Live.finite_service' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Live.finite_service
+
+/-- info: 'RwLogVerified.Live.finite_schedule' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Live.finite_schedule
+
+/-- info: 'RwLogVerified.Live.finite_termination' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Live.finite_termination
+
+/-- info: 'RwLogVerified.Live.finite_nodes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Live.finite_nodes
+
+/-- info: 'RwLogVerified.Live.finite_start' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Live.finite_start
+
+/-- info: 'RwLogVerified.Live.unseeded_public' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Live.unseeded_public
+
+/-- info: 'RwLogVerified.Live.seeded_public' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Live.seeded_public
+
+/-- info: 'RwLogVerified.Live.outruns' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Live.outruns
+
+/-- info: 'RwLogVerified.Component.Started.retains' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Component.Started.retains
+
+/-- info: 'RwLogVerified.Component.Started.replay_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Component.Started.replay_eq
+
+/-- info: 'RwLogVerified.Component.Started.late_read' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Component.Started.late_read
+
+/-- info: 'RwLogVerified.Live.finite_membership' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Live.finite_membership
+
+/-- info: 'RwLogVerified.DirectReference.resident_step' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.resident_step
+
+/-- info: 'RwLogVerified.DirectReference.reader_space' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.reader_space
+
+/-- info: 'RwLogVerified.Live.finite_space' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Live.finite_space
+
+/-- info: 'RwLogVerified.DirectReference.scratch_step' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.scratch_step
+
+/-- info: 'RwLogVerified.DirectReference.finish_protected_slots' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.finish_protected_slots
 
 /-- info: 'RwLogVerified.FamilyGuards.decide_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGuards.decide_sound

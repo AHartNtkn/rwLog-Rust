@@ -24,10 +24,25 @@ a single choice. Resolve names with `Query::symbol`, follow `Some(id)` with
 `Factors::cell(id)`, and use the input unchanged at `None`. A flipped root
 swaps the two endpoints. This readout shares the tail across both choices.
 
-The extracted driver pairs each paid slot with at most one family instruction
+An `Answer::Finite` borrows the closed relation of a recursive query.
+Use `Finite::terms()` to inspect its source DAG and `Finite::contains(x, y)`
+to look up a pair of term indices. The relation occupies one entry, even
+when it has zero pairs. `AnswerFamily::len()` counts entries, including
+any earlier protected spans. It does not count distinct pairs.
+
+When every span is ground and guard-free, a self or forward call edge
+can select the finite evaluator. The checked graph supplies the term
+universe. Each instruction has an indexed relation over those handles.
+A sweep revisits every instruction, including shared and recursive calls.
+A change keeps the computation open. A complete unchanged sweep publishes
+the exact root relation and freezes it. Each charged slot allocates one
+cell or visits one rule candidate. This evaluator also works when the
+protected cursor never finishes.
+
+On other inputs the extracted driver pairs each paid slot with at most one family instruction
 or one constructor comparison. While compiling, a positive grant can return
 after one slot. A supported root ends service immediately and appends its
-family after all earlier spans. An empty result closes without appending.
+family after all earlier spans. An empty factor cell closes without appending.
 Unsupported roots leave the protected cursor in charge of completion.
 `Pending` allows further service, `Complete` reports the union of all retained
 answers, and `Failed` reports a runtime error.
@@ -40,7 +55,7 @@ of shared calls. A mixed region uses the same join for finite restrictions
 and branch selection. A scoped product matches the selected factors,
 projects their shared bindings and retains unresolved constraints. The
 result is an indexed finite relation or a union of local DAG spans. A call
-can consume either representation. Recursive cycles still require protected
+can consume either representation. Cycles outside the finite evaluator still require protected
 service. General region tables feed other graph demands. The driver can
 publish the exact product graph independently of region saturation.
 
@@ -73,11 +88,12 @@ each original spelling. The protected cursor computes over the checked
 integer tape with dense local bindings. Its Lean contract states the native
 capacity premises and proves source soundness, finite observation,
 reference equivalence and honest completion. The combined driver proves
-the same universal guarantees for successful public traces. Existence of
-arbitrarily long service or an earlier completion requires the inner cursor
-to be able to execute one slot in each reachable pending state. The
-implementation tracker
-records the retained proof boundary and remaining specification requirements.
+the same universal guarantees for successful public traces. For the finite
+evaluator, [Live.finite_termination](lean/RwLogVerified/RuntimeService.lean)
+proves service for arbitrary lists of budgets and a deadline in positive
+grants under explicit finite capacity assumptions. On the general region
+path, existence of arbitrarily long service or earlier completion still
+requires single-slot totality of the inner cursor.
 [Implementation tracker](../optimization_implementation.md)
 
 ```sh
