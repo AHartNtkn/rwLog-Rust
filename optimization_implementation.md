@@ -4,7 +4,8 @@ The [specification](optimization_specification.md) defines the required runtime
 and acceptance criteria. The public runtime retains one checked query entry and
 the protected evaluator. The relational unit lowers reached expressions into multi-variable regions
 and evaluates mixed finite and symbolic factors over shared ports.
-Public observations still come from the protected cursor.
+The extracted driver can publish an exact factor graph and complete while
+protected evaluation is still pending.
 
 **Verified** means the whole row has a checked theorem and a production path
 within the specified domain. **Partial** records retained executable evidence
@@ -16,13 +17,13 @@ source encoding and mixed subdemand execution in §12.
 
 | ID | Status | Running implementation and checked evidence | Remaining requirement |
 | --- | --- | --- | --- |
-| M01 | Verified | The extracted protected gate uses a checked typed source tape and fixed sort interpretation. `checked_public_contract` proves denotational equality, finite coverage and exact completed reports for its successful traces under the UTF-8 and capacity premises. [PublicContract](verified/lean/RwLogVerified/DirectReference/PublicContract.lean) | Preserve the reference contract when admitting graph observations. |
-| M02 | Partial | The public source entry issues bounded advances and reads retained scoped spans from the published prefix. The protected gate proves exact readback and relates status to its native steps. [Gate](verified/lean/RwLogVerified/Gate.lean), [Readout](verified/lean/RwLogVerified/DirectReference/Readout.lean) | Add checked exact family observations and combined symbolic progress and final reports for all live policies. |
+| M01 | Verified | The extracted protected gate uses a checked typed source tape and fixed sort interpretation. `checked_public_contract` proves denotational equality, finite coverage and exact completed reports for its successful traces under the UTF-8 and capacity premises. [PublicContract](verified/lean/RwLogVerified/DirectReference/PublicContract.lean) | The combined driver preserves this contract under the service premises below. |
+| M02 | Partial | The public source entry reads retained spans and a borrowed exact family. [Driver receipts](verified/lean/RwLogVerified/FactorPublic.lean) connect publication offsets to entry selection. The protected gate proves exact readback and relates status to its native steps. [Gate](verified/lean/RwLogVerified/Gate.lean), [Readout](verified/lean/RwLogVerified/DirectReference/Readout.lean) | Extend operational readout to the remaining family formats and prove total service of general region demands. |
 | M03 | Partial | The protected evaluator and scoped products share one finite-term unifier. [FamilyCandidate](verified/lean/RwLogVerified/FamilyCandidate.lean) proves that the selected join candidate reaches most-general bindings or a contradiction given typed initial equations, prepared ports and space. [Term kernel](verified/runtime/term/src/direct.rs), [DirectTerm](verified/lean/RwLogVerified/DirectTerm) | Prove the complete import and projection invariants, trail and compact matching costs. Cover ACASE03–04 and ACASE25. |
 | M04 | Partial | Reserved graph slots lower reached conjunctions into shared variable scopes, record existential separators, preserve choice and recursive call edges, and map converse by swapping the two visible arguments. The source-scope mathematics is in `Graph.compileWith_holds`. [Relational lowering](verified/runtime/relational/src/planner.rs), [Lowering effects](verified/lean/RwLogVerified/RelationalRegion.lean), [Graph semantics](lean/RwLog/Optimized/Graph.lean) | Prove exact normalization and interface restrictions on the extracted planner. Add alpha-normalized demand keys and checked goal e-class merges, and execute graph-backed answers in ACASE05 and ACASE31. |
 | M09 | Partial | [Generic join](verified/runtime/relational/src/join.rs) probes the smallest incident domain, filters through every factor and caches extensions by ordered prefix IDs. [Variable domains](verified/lean/RwLogVerified/RelationalFrontier.lean), [separator keys](verified/lean/RwLogVerified/RelationalKey.lean), [projection](verified/lean/RwLogVerified/RelationalColumns.lean) | Prove complete enumeration and projection for whole regions, connect them to publication, and cover symbolic restrictions, semijoins, join ordering and mixed costs. |
 | M08 | Open | The protected unifier can refute impossible finite-term equations in its own scope. [DirectTerm](verified/lean/RwLogVerified/DirectTerm) | Produce premise-complete explanations keyed by scope and snapshot. Generalize and replay them as watched exclusions on active demands, with subsumption, backjumping and restarts that preserve progress. Establish ACASE14–15 and ACASE45 end to end. |
-| M05 | Partial | [Mixed demands](verified/runtime/relational/src/product.rs) join finite factors with unions of [scoped spans](verified/runtime/family/src/lib.rs) through shared region variables. The public observation is a protected scoped span with exact readback. [Readout](verified/lean/RwLogVerified/DirectReference/Readout.lean) | Supply one checked family interface for spans, products, circuits, automata, equality-linked grammars, closure summaries and transducers. Add registry, exact conversions and supported observations across mixed subdemands. Cover ACASE02 and ACASE06–09. |
+| M05 | Partial | [Mixed demands](verified/runtime/relational/src/product.rs) join finite factors with unions of [scoped spans](verified/runtime/family/src/lib.rs) through shared region variables. The driver also publishes [immutable family cells](verified/runtime/driver/src/family.rs) with [checked algebra](verified/lean/RwLogVerified/FactorAlgebra.lean) and direct point restriction. [Readout](verified/lean/RwLogVerified/DirectReference/Readout.lean) | Supply one checked family interface for spans, products, circuits, automata, equality-linked grammars, closure summaries and transducers. Add registry, exact conversions and supported observations across mixed subdemands. Cover ACASE02 and ACASE06–09. |
 | M13 | Partial | The checked source-sort automaton models constructor cases and defaults in the open signature. [GroundAutomaton](verified/lean/RwLogVerified/GroundAutomaton.lean), [SortRegularAutomata](verified/lean/RwLogVerified/SortCertificate/SortRegularAutomata.lean) | Compile recognized source subdemands to exact regular relation and transducer families. Expose direct automata operations and all required F06 evaluations, preimages and equivalence checks with alphabet and domain proofs. Cover ACASE08–09 and ACASE18. |
 | M14 | Open | The protected gate checks source-sort admissibility. [SortDecision](verified/lean/RwLogVerified/SortCertificate/SortDecision.lean) | Implement sparse, dense and circuit operations over certified finite domains or quotients, joint finite inference and compact graph closure. Ship a complete finite SAT/Horn path and verify its model and refutation transfer. Cover ACASE16 and ACASE19. |
 | M15 | Open | The protected cursor unfolds the pinned source rounds and has a finite-observation theorem. [PublicContract](verified/lean/RwLogVerified/DirectReference/PublicContract.lean) | Integrate exact regular and arithmetic accelerators with boundary restrictions and transfer to adjacent demands. Check both inclusions and completion for admitted summaries. Cover ACASE20. |
@@ -65,23 +66,40 @@ owns the sort declarations read from that tape. It releases the query after
 the Rust sort-witness checker accepts those declarations, or after the gate
 determines that the declaration list is empty.
 
-The [extracted driver](verified/runtime/driver/src/lib.rs) initializes the
-relational state at the admitted root. Each call reads actual graph
-availability, advances the protected cursor, and passes exactly the
-returned grant and the same admitted source to the graph. The
-[combined service proof](verified/lean/RwLogVerified/CombinedService.lean)
-instantiates both ports with the extracted functions. Every successful
-mixed trace projects to a protected budget trace with exactly the same
-charge. The reverse inclusion for the union of mixed observations uses
-either arbitrarily much successful service or a completed trace. Total
-graph service under physical capacity bounds remains to be proved.
+The [extracted driver](verified/runtime/driver/src/lib.rs) owns the
+[family graph](verified/runtime/driver/src/family.rs) and the inner cursor.
+The cursor advances the protected gate and grants its reserved slots to
+the relational executor. Every successful public trace projects to a
+protected trace with the same charge. While the family graph is under
+construction the driver limits each positive call to one slot and performs
+at most one constant-size family operation alongside that slot.
+
+Each postorder instruction has one immutable result. Earlier cells can
+feed several parents. A product layer shares a tail across constructor
+choices. A point restriction peels one application per paid slot, retaining
+only its current position and the original endpoints. The checked input
+ensures ground handles are canonical. Forward references, recursive cycles
+and unsupported operators can yield an open cell. Only an exact root can
+close the public query early. This pass scans the tape up to the root,
+including preceding declarations. Its cost depends on that prefix.
+
+[Public observations](verified/lean/RwLogVerified/FactorPublic.lean) cover
+every successful trace under the protected capacity assumptions.
+[Progress](verified/lean/RwLogVerified/FactorProgress.lean) proves the full
+`PublicContract` for both charged work and positive caller grants. Only trace existence
+depends on `CursorTotal`. This requires
+the inner cursor to return successfully for a single slot from every
+reachable unfinished state. The additional family computation is proved
+total given room for one cell. The general region executor still needs a
+derivation of single-slot totality from physical capacity bounds.
 
 The protected cursor executes the pinned reference rounds over the checked
 integer tape with dense local bindings. Its work includes scoped term
 matching, residual guard readback and traversal of the pinned expression.
-The gate publishes each emitted span and derives completion from the
-protected cursor's native terminal result. The public answer range indexes
-this retained sequence. Multiple derivations can yield repeated spans.
+The driver retains every protected row at its original index. It places a
+nonempty exact family immediately after those rows and freezes the range.
+The denotation is their union. An exact empty cell adds no answer. Multiple
+derivations can yield repeated spans.
 
 The gate reserves graph service while the relational unit has work.
 A credit lowers one reached source instruction or advances one demand. Conjunction and composition map into a region with a single
@@ -105,9 +123,11 @@ source handles inside one factor share the same node. Matching uses
 the [existing finite-term solver](verified/runtime/term/src/direct.rs).
 Projection follows binding links, interns applications by their child
 handles and evaluates the checked sort automaton bottom up. Unresolved
-guards share the output DAG with the columns. Selectors can still enumerate
-a Cartesian product of alternatives. ACASE06 requires earlier propagation
-of factor restrictions and a linear work and space proof.
+guards share the output DAG with the columns. [Port restrictions](verified/runtime/relational/src/restriction.rs)
+propagate mandatory finite assignments through shared subterms before
+selector insertion. [Admission](verified/lean/RwLogVerified/RelationalAdmission.lean)
+preserves matching alternatives under valid domains. General selectors can
+still enumerate a Cartesian product when no restriction propagates.
 
 At each variable the join indexes a demand by its slot and the current
 trie prefixes of all incident factors in incidence order. Each probe tests
@@ -129,9 +149,8 @@ combined lowering and demand trace by the graph slots granted by the gate.
 the converse for any concrete graph trace long enough to spend the grant.
 The extracted driver executes its prefix and preserves the remaining work
 and probe counts. [Radix](verified/lean/RwLogVerified/RelationalIndex.lean), [FIFO](verified/lean/RwLogVerified/RelationalQueue.lean), [Graph budget](verified/lean/RwLogVerified/RelationalAdvance.lean)
-Publication and completion currently come from the protected cursor.
-The required graph solvers must refine the checked source directly on
-their extracted implementations.
+The exact family graph publishes via the driver. An idle general join or
+a partially filled table cannot trigger public completion.
 
 | Retained path | Checked evidence |
 | --- | --- |
@@ -139,7 +158,7 @@ their extracted implementations.
 | Native sort model | The source-sort witness checker validates native proposals. The exact open-signature model includes the default constructor behavior. [SortWellFormedNative](verified/lean/RwLogVerified/SortCertificate/SortWellFormedNative.lean), [GroundAutomaton](verified/lean/RwLogVerified/GroundAutomaton.lean) |
 | Scoped execution | [FamilyScope](verified/lean/RwLogVerified/FamilyScope.lean) covers dense port allocation and scope reset. [RegionArena](verified/lean/RwLogVerified/RegionArena.lean) and [RegionSolve](verified/lean/RwLogVerified/RegionSolve.lean) connect arena growth and decisions to the extracted unifier. [FamilyGuards](verified/lean/RwLogVerified/FamilyGuards.lean) proves the meaning of decisive guard reductions under interning, typing and state cache invariants. The import and projection traversals still need to establish these invariants. |
 | Selected product | [FamilyProjection](verified/lean/RwLogVerified/FamilyProjection.lean) proves that the solver’s substitution represents exactly the projected tuples satisfying the imported equations and guards. [FamilyReadback](verified/lean/RwLogVerified/FamilyReadback.lean) proves ordered column readback with a populated memo. [FamilyGuardStep](verified/lean/RwLogVerified/FamilyGuardStep.lean) proves that each successful guard step preserves the full conjunction for every valuation, or rejects all valuations. |
-| Graph table writes | [FamilyTick](verified/lean/RwLogVerified/FamilyTick.lean) connects matching, rejection and insertion to the extracted demand stack. Given an active candidate with exhausted projection and space, a one-slot graph grant in `Cursor.advance` appends its span and preserves every other table. This is internal storage. Public readback still uses the protected cursor. |
+| Graph table writes | [FamilyTick](verified/lean/RwLogVerified/FamilyTick.lean) connects matching, rejection and insertion to the extracted demand stack. Given an active candidate with exhausted projection and space, a one-slot graph grant in `Cursor.advance` appends its span and preserves every other table. General region writes remain internal until exact projection and exhaustion are established. |
 | Protected execution and readback | `Gate.advance_publication` relates the returned range to native step emissions. `checked_public_contract` gives equality with the pinned reference, pointwise and derivation-indexed coverage, honest completion and preservation of pinned termination for successful protected traces under its stated premises. [Gate](verified/lean/RwLogVerified/Gate.lean), [PublicContract](verified/lean/RwLogVerified/DirectReference/PublicContract.lean) |
 | Protected reservation and extraction | `Portfolio.reference_reservation` bounds reserved reference service. Stock pinned Charon and Aeneas generate Lean for the executable gate, cursor, term operations and sort checks. `checked_public_budget_contract` transports ACASE01 to every trace measured in total spent slots. The Lean audit states their axioms. [Portfolio](verified/lean/RwLogVerified/Portfolio.lean), [extraction script](verified/extract-runtime.sh), [axiom audit](verified/lean/RwLogVerified.lean) |
 
@@ -147,18 +166,19 @@ The native code reachable from the public entry points has these roles.
 
 | Native code | Runtime boundary |
 | --- | --- |
-| [engine/src/lib.rs](verified/runtime/engine/src/lib.rs) | Owns the combined cursor and strings. Calls extracted cursor startup and service, then adapts answer indices, statuses and work counts. |
+| [engine/src/lib.rs](verified/runtime/engine/src/lib.rs) | Owns the extracted query and strings. Adapts typed source, numeric answer indices, borrowed term access, status tags and counters. The extracted driver selects the status, range and answer variant. |
 | [engine/src/ports.rs](verified/runtime/engine/src/ports.rs) | The `Index`, `Arena`, `Sorts` and `Product` implementations forward to the extracted radix, term system, checked automaton and product methods. The seven [gate entries](verified/runtime/certificate/src/system.rs) expose the shared system operations to stock extraction. The literal [Lean bindings](verified/lean/RwLogVerified/FamilyPorts.lean) must agree with the native adapters. |
 | [engine/src/source_tape.rs](verified/runtime/engine/src/source_tape.rs) | Proposes the integer tape, symbol and term indexes, and sort declaration records. Startup checks the proposal against the typed source. |
 | [engine/src/validation.rs](verified/runtime/engine/src/validation.rs) | Implements `DefinitionNames` through the native name set and generates the untrusted sort witness. Extracted startup checks the witness against the accepted declarations. |
 | `Protected for PlanTape` and `Relational<PlanTape> for Execution` in [engine/src/lib.rs](verified/runtime/engine/src/lib.rs) | Native bindings project root and grant fields and forward calls to the two extracted units. Their literal bindings in `CombinedService` must agree with these methods. |
+| `family::Source` and `Counters` for `PlanTape` in [engine/src/lib.rs](verified/runtime/engine/src/lib.rs) | Forward checked records, terms, ground flags and protected spent and range fields. [FactorDriver](verified/lean/RwLogVerified/FactorDriver.lean) instantiates these ports. |
 | `PlanTape` in [engine/src/lib.rs](verified/runtime/engine/src/lib.rs) | Borrows the checked terms and guards, forwards numeric records and maps the extracted ground seed decision to the pattern availability flag. [Reader bindings](verified/lean/RwLogVerified/RelationalSource.lean) describe these cross-unit calls. |
 | [certificate/src/source.rs](verified/runtime/certificate/src/source.rs) | Implements `Utf8Bytes` with `String::as_bytes`. The `NameBytesAt` law requires the exact UTF-8 bytes of each original source name. |
 | [certificate/src/gate.rs](verified/runtime/certificate/src/gate.rs) | Native entry adapter `Query::start` calls the extracted generic startup with `Utf8Bytes`. Accessors borrow the admitted tape and the protected gate. |
 
 The public contract states arena, stack, depth and publication capacity
-premises. Exact graph normalization, concrete algorithm termination and work bounds,
-checked family publication, and combined completion remain open.
+premises. Full graph normalization, totality and physical work bounds for
+the general indexed join remain open.
 
 ## Acceptance cases
 
@@ -166,12 +186,12 @@ These rows track [§12 of the specification](optimization_specification.md#12-ac
 
 | Case | Status | Checked evidence and remaining work |
 | --- | --- | --- |
-| ACASE01 | Verified | `DirectReference.checked_public_contract` proves equality, pointwise and derivation-indexed coverage, honest completion and preservation of pinned reference termination for the extracted protected path under the UTF-8 and capacity premises. `checked_public_budget_contract` gives the same guarantees over actual spent slots under arbitrary graph availability. A new publication path must preserve this contract. |
+| ACASE01 | Verified | `DirectReference.checked_public_contract` proves equality, pointwise and derivation-indexed coverage, honest completion and preservation of pinned reference termination for the extracted protected path under the UTF-8 and capacity premises. `checked_public_budget_contract` gives the same guarantees over actual spent slots under arbitrary graph availability. [Factor.checked_start](verified/lean/RwLogVerified/FactorPublic.lean) and [Started.public_contract](verified/lean/RwLogVerified/FactorProgress.lean) lift the contract to family publication, with the explicit inner service premise for trace existence. |
 | ACASE02 | Partial | [IdentityFamily](verified/lean/RwLogVerified/IdentityFamily.lean) proves exact sorted diagonal readout, pinned termination and zero with no rows. Native small-grant runs exercise both. Prove the graph product and its operational readout for these queries. |
 | ACASE03 | Partial | [ScopeFamily](verified/lean/RwLogVerified/ScopeFamily.lean) proves mixed public observation equality for one-sided renaming and independent template reuse. Native workloads compare sparse and dense spellings. Finish the corresponding solved graph span proof. |
 | ACASE04 | Partial | [OccursFamily](verified/lean/RwLogVerified/OccursFamily.lean) proves no finite solution, pinned round-zero finality and eventual completion on successful mixed runs. [FamilyTick](verified/lean/RwLogVerified/FamilyTick.lean) proves rejection without a table write from the imported shared-port equations, including bounded driver grants through the rejection. Derive these premises from the source and prove that the empty table seals. |
 | ACASE05 | Partial | [FiniteFamilies](verified/lean/RwLogVerified/FiniteFamilies.lean) proves the common-witness query empty on mixed public runs and shows the split-witness query admits every input. Native runs measure candidate probes in both directions. Connect the shared-port proof to the graph result and its publication. |
-| ACASE06 | Open | Implement the independent Boolean product family, direct factor restriction and the linear bound on work and retained records before a singleton. |
+| ACASE06 | Partial | [FactorBoolean](verified/lean/RwLogVerified/FactorBoolean.lean) proves the singleton for every assignment, named call and converse, and cardinality 2^n at the unrestricted nil input. For the compact postorder tape, `fixed_grants` and `unrestricted_grants` prove completion by 5n + 12 successful positive grants, allowing arbitrary zero-work polls. The bounds are 5n + 12 total slots, 4n + 5 family cells and 10n + 24 source term, cell and protected publication records combined. [Public measurements](verified/runtime/engine/tests/relational_work.rs) require factored publication, bounded readout and completion through 128 coordinates. Derive inner service totality and bound the other live arenas and physical index work. |
 | ACASE07 | Partial | [FiniteFamilies](verified/lean/RwLogVerified/FiniteFamilies.lean) distinguishes equal projections and proves the exact survivors under disequality on the mixed public path. Native runs measure both fixtures. Connect the dynamic projection and guard proofs to the graph result. |
 | ACASE08 | Open | Compile parity languages and execute empty intersection by their two-state automata product on the production graph. The checked sort automaton supplies a different operation. |
 | ACASE09 | Open | Add the equality-linked grammar representation and exact restriction and projection for shared and independent word instantiations. |

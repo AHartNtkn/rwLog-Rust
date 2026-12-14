@@ -5,6 +5,9 @@ import RwLogVerified.IdentityFamily
 import RwLogVerified.FamilyScope
 import RwLogVerified.FamilyGuards
 import RwLogVerified.FamilyCandidate
+import RwLogVerified.RelationalAdmission
+import RwLogVerified.RelationalSeed
+import RwLogVerified.FactorBoolean
 import RwLogVerified.RelationalGrant
 import RwLogVerified.FamilyTick
 import RwLogVerified.FamilyGuardStep
@@ -287,6 +290,126 @@ import RwLogVerified.RelationalConverse
 
 /-- info: 'RwLogVerified.CombinedService.advance_store' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CombinedService.advance_store
+
+/-- info: 'RwLogVerified.Factor.checked_start' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.checked_start
+
+/-- info: 'RwLogVerified.Factor.start_total' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.start_total
+
+/-- info: 'RwLogVerified.Factor.advance_transition' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.advance_transition
+
+/-- info: 'RwLogVerified.Factor.reported_complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.reported_complete
+
+/-- info: 'RwLogVerified.Factor.count_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.count_exact
+
+/-- info: 'RwLogVerified.Factor.entry_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.entry_exact
+
+/-- info: 'RwLogVerified.Factor.Started.sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.Started.sound
+
+/-- info: 'RwLogVerified.Factor.Started.complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.Started.complete
+
+/-- info: 'RwLogVerified.Factor.Started.symbolic' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.Started.symbolic
+
+/-- info: 'RwLogVerified.Factor.Started.completeReport' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.Started.completeReport
+
+/-- info: 'RwLogVerified.Factor.Started.preservesTermination' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.Started.preservesTermination
+
+/-- info: 'RwLogVerified.Factor.Started.public_contract' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.Started.public_contract
+
+/-- info: 'RwLogVerified.Factor.step_total' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.step_total
+
+/-- info: 'RwLogVerified.Factor.unit_total' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.unit_total
+
+/-- info: 'RwLogVerified.Factor.step_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.step_exact
+
+/-- info: 'RwLogVerified.Factor.probe_progress' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.probe_progress
+
+/-- info: 'RwLogVerified.Factor.Started.bound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.Started.bound
+
+/-- info: 'RwLogVerified.Factor.Started.finish' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.Started.finish
+
+/-- info: 'RwLogVerified.Factor.fixed_complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.fixed_complete
+
+/-- info: 'RwLogVerified.Factor.unrestricted_complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.unrestricted_complete
+
+/-- info: 'RwLogVerified.Factor.fixed_entry' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.fixed_entry
+
+/-- info: 'RwLogVerified.Factor.fixed_work' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.fixed_work
+
+/-- info: 'RwLogVerified.Factor.fixed_records' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.fixed_records
+
+/-- info: 'RwLogVerified.BooleanProduct.fixture_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.BooleanProduct.fixture_exact
+
+/-- info: 'RwLogVerified.BooleanProduct.nilPairs_encard' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.BooleanProduct.nilPairs_encard
+
+/-- info: 'RwLogVerified.RelationalSeed.pin_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalSeed.pin_spec
+
+/-- info: 'RwLogVerified.RelationalSeed.seed_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalSeed.seed_spec
+
+/-- info: 'RwLogVerified.RelationalDiscrimination.compatible_terminates' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalDiscrimination.compatible_terminates
+
+/-- info: 'RwLogVerified.RelationalDiscrimination.compatible_of_equal' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalDiscrimination.compatible_of_equal
+
+/-- info: 'RwLogVerified.RelationalDiscrimination.project_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalDiscrimination.project_sound
+
+/-- info: 'RwLogVerified.RelationalAdmission.AlternativeAt.terms' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalAdmission.AlternativeAt.terms
+
+/-- info: 'RwLogVerified.RelationalAdmission.AlternativeAt.column' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalAdmission.AlternativeAt.column
+
+/-- info: 'RwLogVerified.RelationalAdmission.admits_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalAdmission.admits_exact
+
+/-- info: 'RwLogVerified.RelationalAdmission.admits_false_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalAdmission.admits_false_iff
+
+/-- info: 'RwLogVerified.RelationalAdmission.admits_true_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalAdmission.admits_true_iff
+
+/-- info: 'RwLogVerified.RelationalAdmission.admits_of_equal' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RelationalAdmission.admits_of_equal
+
+/-- info: 'RwLogVerified.Factor.fixed_grants' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.fixed_grants
+
+/-- info: 'RwLogVerified.Factor.Grants.accounted' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.Grants.accounted
+
+/-- info: 'RwLogVerified.Factor.Started.grant_contract' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.Started.grant_contract
+
+/-- info: 'RwLogVerified.Factor.unrestricted_grants' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Factor.unrestricted_grants
 
 /-- info: 'RwLogVerified.FamilyGuards.decide_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGuards.decide_sound

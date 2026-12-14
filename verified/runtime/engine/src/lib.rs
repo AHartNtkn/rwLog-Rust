@@ -12,7 +12,8 @@ pub use validation::{ValidationBudget, ValidationError};
 
 use rwlog_certificate::answer::SpanReadout;
 use rwlog_certificate::gate::{AdmittedSource, Status};
-use rwlog_driver::Cursor;
+pub use rwlog_driver::family::{Cell, Term as SourceNode};
+use rwlog_driver::{Entry, Query as Driver};
 mod ports;
 use ports::Execution;
 
@@ -39,6 +40,26 @@ impl rwlog_relational::demand::Patterns for PlanTape {
             Seed::Empty => Some(false),
             Seed::Pair(_, _) => Some(true),
         }
+    }
+}
+
+impl rwlog_driver::family::Source for PlanTape {
+    fn record(&self, position: usize) -> Option<rwlog_driver::family::Record> {
+        self.0.protected().plan_record(position)
+    }
+
+    fn terms(&self) -> &[SourceNode] {
+        &self.0.scope().input.terms
+    }
+
+    fn ground(&self) -> &[bool] {
+        &self.0.scope().input.term_ground
+    }
+}
+
+impl rwlog_driver::Counters<rwlog_certificate::gate::Advance> for PlanTape {
+    fn counters(&self, report: &rwlog_certificate::gate::Advance) -> (usize, usize, usize) {
+        (report.spent, report.first, report.end)
     }
 }
 
@@ -106,11 +127,11 @@ pub struct Advance {
 
 /// The public source cursor and its stable answer readout.
 pub struct Query {
-    cursor: Cursor<PlanTape, Execution>,
+    driver: Driver<PlanTape, Execution>,
     symbols: Vec<String>,
 }
 
-/// Validate the source and give the checked integer tape to the reference.
+/// Start both evaluators over the same validated source DAG.
 pub fn start(
     program: SourceProgram,
     query: Expr,
@@ -121,7 +142,7 @@ pub fn start(
         let (checked, symbols) =
             source_tape::start(&program, &query, structure, validation_budget)?;
         Ok(Query {
-            cursor: Cursor::start(PlanTape(checked)),
+            driver: Driver::start(PlanTape(checked)),
             symbols,
         })
     })();
@@ -129,8 +150,8 @@ pub fn start(
     result
 }
 
-fn engine_status(status: Status) -> EngineStatus {
-    match status {
+fn engine_status(exact: bool, status: Status) -> EngineStatus {
+    match rwlog_driver::status(exact, status, Status::Complete) {
         Status::Pending => EngineStatus::Pending,
         Status::Complete => EngineStatus::Complete,
         Status::Malformed => EngineStatus::Failed(EngineError::AnswerKernel),
@@ -138,33 +159,44 @@ fn engine_status(status: Status) -> EngineStatus {
 }
 
 impl Query {
-    /// Advance the query using the requested service budget.
+    /// Spend at most the requested budget. While compiling exact families,
+    /// a call can return after one slot even for a larger grant.
     pub fn advance(&mut self, work: usize) -> Advance {
-        let (step, join_probes, separator_reuses) = self.cursor.advance(work);
+        let step = self.driver.advance(work);
         Advance {
-            status: engine_status(step.status),
-            spent: step.spent,
-            graph_work: step.graph_slots,
-            join_probes,
-            separator_reuses,
-            emitted: step.first as u128..step.end as u128,
+            status: engine_status(step.exact, step.reference.status),
+            spent: step.reference.spent,
+            graph_work: step.reference.graph_slots,
+            join_probes: step.probes,
+            separator_reuses: step.reuses,
+            emitted: step.first..step.end,
         }
     }
 
     pub fn status(&self) -> EngineStatus {
-        engine_status(self.cursor.gate.0.protected().status())
+        engine_status(
+            self.driver.result().exact(),
+            self.driver.cursor.gate.0.protected().status(),
+        )
     }
 
     /// Borrow the exact answers preserved by the gate.
     pub fn answers(&self) -> AnswerFamily<'_> {
         AnswerFamily {
-            checked: self.cursor.gate.0.protected(),
+            driver: &self.driver,
         }
     }
 
     /// Inspect a term from a published row. Slot numbers are local to the row.
     pub fn node(&self, id: TermId) -> Option<Node> {
-        self.cursor.gate.0.protected().nodes().get(id).copied()
+        self.driver
+            .cursor
+            .gate
+            .0
+            .protected()
+            .nodes()
+            .get(id)
+            .copied()
     }
 
     pub fn symbol(&self, id: SymbolId) -> Option<&str> {
@@ -175,25 +207,60 @@ impl Query {
 /// The cumulative family of published answers. Reading a span materializes
 /// only its own columns and guards.
 pub struct AnswerFamily<'query> {
-    checked: &'query rwlog_certificate::gate::Query,
+    driver: &'query Driver<PlanTape, Execution>,
 }
 
 impl<'query> AnswerFamily<'query> {
     pub fn len(&self) -> u128 {
-        self.checked.published_len() as u128
+        self.driver
+            .result()
+            .count(self.driver.cursor.gate.0.protected().published_len())
     }
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    pub fn get(&self, index: impl TryInto<u128>) -> Option<Answer> {
+    pub fn get(&self, index: impl TryInto<u128>) -> Option<Answer<'query>> {
         let index = usize::try_from(index.try_into().ok()?).ok()?;
-        self.checked.read_answer(index).map(Answer::Span)
+        let source = &self.driver.cursor.gate.0;
+        let gate = source.protected();
+        match self.driver.result().entry(gate.published_len(), index) {
+            Entry::Missing => None,
+            Entry::Row(i) => gate.read_answer(i).map(Answer::Span),
+            Entry::Family(root) => Some(Answer::Factored(Factors {
+                root,
+                table: &self.driver.table,
+                terms: &source.scope().input.terms,
+            })),
+        }
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Answer {
+pub enum Answer<'query> {
     Span(SpanReadout),
+    Factored(Factors<'query>),
+}
+
+/// A borrowed exact family. Product links refer to earlier cells. Point
+/// endpoints refer to source DAG nodes, separate from the span arena.
+pub struct Factors<'query> {
+    pub root: Cell,
+    table: &'query rwlog_driver::family::Table,
+    terms: &'query [SourceNode],
+}
+
+impl Factors<'_> {
+    pub fn cell(&self, id: usize) -> Cell {
+        self.table.cell(id)
+    }
+
+    /// Source node tags are variable (0), symbol (1), application (2).
+    pub fn term(&self, id: usize) -> Option<SourceNode> {
+        self.terms.get(id).copied()
+    }
+
+    pub fn records(&self) -> usize {
+        self.table.len()
+    }
 }

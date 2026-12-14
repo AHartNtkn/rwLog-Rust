@@ -14,7 +14,18 @@ fn relation(n: usize, row: impl Fn(usize) -> Expr) -> Expr {
     (1..n).fold(row(0), |rest, i| Expr::Or(Box::new(rest), Box::new(row(i))))
 }
 
-fn measure(program: SourceProgram, root: Expr, ceiling: usize) -> (usize, usize, usize) {
+#[derive(Debug, Eq, PartialEq)]
+enum Stop {
+    GraphIdle,
+    Complete,
+    CreditLimit,
+}
+
+fn measure_to_stop(
+    program: SourceProgram,
+    root: Expr,
+    ceiling: usize,
+) -> ((usize, usize, usize), Stop) {
     let mut query = start(program, root, Default::default()).unwrap();
     let (mut slots, mut probes, mut reuses) = (0, 0, 0);
     let mut idle = false;
@@ -26,12 +37,21 @@ fn measure(program: SourceProgram, root: Expr, ceiling: usize) -> (usize, usize,
         if let EngineStatus::Failed(error) = step.status {
             panic!("work measurement failed: {error:?}");
         }
-        if step.status == EngineStatus::Complete || (idle && step.graph_work == 0) {
-            return (slots, probes, reuses);
+        if step.status == EngineStatus::Complete {
+            return ((slots, probes, reuses), Stop::Complete);
+        }
+        if idle && step.graph_work == 0 {
+            return ((slots, probes, reuses), Stop::GraphIdle);
         }
         idle = step.graph_work == 0;
     }
-    panic!("graph exceeded {ceiling} slots");
+    ((slots, probes, reuses), Stop::CreditLimit)
+}
+
+fn measure(program: SourceProgram, root: Expr, ceiling: usize) -> (usize, usize, usize) {
+    let (counts, stop) = measure_to_stop(program, root, ceiling);
+    assert_ne!(stop, Stop::CreditLimit, "graph exceeded {ceiling} slots");
+    counts
 }
 
 fn chain_work(factors: usize, unused: usize) -> (usize, usize, usize) {
@@ -213,6 +233,122 @@ fn shared_middle_and_correlated_products_bound_candidate_probes() {
     }
 }
 
+fn boolean_product(coordinates: usize, fixed: bool) -> Expr {
+    let x = SourceTerm::Var(0);
+    let coordinate = Expr::Or(
+        Box::new(span(x.clone(), apply(symbol("0"), x.clone()), vec![])),
+        Box::new(span(x.clone(), apply(symbol("1"), x), vec![])),
+    );
+    let mut choices = if coordinates == 0 {
+        span(SourceTerm::Var(0), SourceTerm::Var(0), vec![])
+    } else {
+        coordinate.clone()
+    };
+    let mut word = symbol("nil");
+    for position in 0..coordinates {
+        if position != 0 {
+            choices = Expr::Seq(Box::new(choices), Box::new(coordinate.clone()));
+        }
+        word = apply(symbol(if position % 2 == 0 { "0" } else { "1" }), word);
+    }
+    if !fixed {
+        return choices;
+    }
+    Expr::And(
+        Box::new(choices),
+        Box::new(span(symbol("nil"), word, vec![])),
+    )
+}
+
+// Charge actual public readout operations. Visit both symbols per product
+// layer once, or walk both point endpoints through the borrowed term DAG.
+fn measure_readout(query: &rwlog::Query, family: &rwlog::Factors<'_>, limit: usize) {
+    let mut budget = limit;
+    let mut current = family.root;
+    loop {
+        budget = budget
+            .checked_sub(1)
+            .expect("family readout exceeded budget");
+        match current {
+            rwlog::Cell::Identity => break,
+            rwlog::Cell::Product(a, b, tail, _) => {
+                std::hint::black_box((query.symbol(a).unwrap(), query.symbol(b).unwrap()));
+                let Some(id) = tail else { break };
+                current = family.cell(id);
+            }
+            rwlog::Cell::Point(x, y) => {
+                let mut pending = vec![x, y];
+                while let Some(id) = pending.pop() {
+                    budget = budget.checked_sub(1).expect("DAG readout exceeded budget");
+                    match family.term(id).unwrap() {
+                        (2, f, arg) => pending.extend([f, arg]),
+                        (1, name, _) => {
+                            std::hint::black_box(query.symbol(name).unwrap());
+                        }
+                        _ => panic!("workload expected a ground point"),
+                    }
+                }
+                break;
+            }
+            _ => panic!("no readable family"),
+        }
+    }
+}
+
+#[test]
+fn boolean_products_publish_in_linear_total_work() {
+    for n in [0, 1, 8, 16, 32, 128] {
+        for fixed in [false, true] {
+            for named in [false, true] {
+                for reverse in [false, true] {
+                    for grant in [1, 4096] {
+                        let product = boolean_product(n, fixed);
+                        let mut program = SourceProgram::default();
+                        let root = if named {
+                            program.defs.push(("bits".into(), product));
+                            Expr::Call("bits".into())
+                        } else {
+                            product
+                        };
+                        let root = if reverse {
+                            Expr::Conv(Box::new(root))
+                        } else {
+                            root
+                        };
+                        let mut query = start(program, root, Default::default()).unwrap();
+                        let mut spent = 0;
+                        let mut records = None;
+                        // Include every slot, even those reserved for the reference.
+                        loop {
+                            let step = query.advance(grant);
+                            spent += step.spent;
+                            assert!(
+                                step.spent > 0 && spent <= 5 * n + 12,
+                                "{n} bits consumed {spent}"
+                            );
+                            for index in step.emitted {
+                                if let Some(rwlog::Answer::Factored(family)) =
+                                    query.answers().get(index)
+                                {
+                                    measure_readout(&query, &family, 2 * n + 3);
+                                    records = Some(family.records());
+                                }
+                            }
+                            if step.status == EngineStatus::Complete {
+                                break;
+                            }
+                        }
+                        assert!(
+                            records.is_some_and(|size| size <= 4 * n + 5),
+                            "no compact publication within budget for {n} bits"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
 // The result of a shared call must be imported into separate branch scopes.
 // Vary the term depth to check that a projected DAG can feed another region.
 #[test]
@@ -229,6 +365,33 @@ fn shared_templates_have_linear_graph_work() {
         for root in [query.clone(), Expr::Conv(Box::new(query))] {
             let (work, probes, _) = measure(program.clone(), root, 128 * depth + 256);
             assert!(probes >= 3 && work <= 128 * depth + 256);
+        }
+    }
+}
+
+// A mixed union also exercises the general region join. Its sibling is
+// outside the compact product representation, so the join must specialize
+// the named demand even when it cannot close the enclosing expression.
+#[test]
+fn mixed_union_restricts_the_named_product_before_enumeration() {
+    for n in [8, 16, 32, 64] {
+        for reverse in [false, true] {
+            let program = SourceProgram {
+                defs: vec![("bits".into(), boolean_product(n, true))],
+                ..Default::default()
+            };
+            let call = Expr::Call("bits".into());
+            let mixed = Expr::Or(Box::new(call), Box::new(edge(0, 1)));
+            let root = if reverse {
+                Expr::Conv(Box::new(mixed))
+            } else {
+                mixed
+            };
+            let (work, probes, _) = measure(program, root, 192 * n + 256);
+            assert!(
+                (n..=n + 8).contains(&probes),
+                "{n} bits, {probes} probes, {work} slots"
+            );
         }
     }
 }

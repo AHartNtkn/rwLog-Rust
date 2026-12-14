@@ -48,7 +48,9 @@ fn main() {
             if remaining == 0 {
                 break;
             }
-            let rwlog::Answer::Span(row) = answers.get(row).expect("published answer");
+            let rwlog::Answer::Span(row) = answers.get(row).expect("published answer") else {
+                panic!("expected a recursive span");
+            };
             let [(0, left), (1, right)] = row.columns.as_slice() else {
                 panic!("expected a pair of numerals");
             };

@@ -71,7 +71,7 @@ structure demand.Edge where
   inline : Bool
 
 /-- [rwlog_relational::product::Alternative]
-    Source: 'relational/src/product.rs', lines 32:0-36:1 -/
+    Source: 'relational/src/product.rs', lines 33:0-37:1 -/
 @[discriminant isize]
 inductive product.Alternative where
 | Source :
@@ -84,7 +84,7 @@ inductive product.Alternative where
 | Scoped : Std.Usize → Std.Usize → product.Alternative
 
 /-- [rwlog_relational::product::Union]
-    Source: 'relational/src/product.rs', lines 40:0-43:1 -/
+    Source: 'relational/src/product.rs', lines 41:0-44:1 -/
 structure product.Union where
   items : alloc.vec.Vec product.Alternative
   symbolic : Bool
@@ -115,14 +115,25 @@ inductive planner.Predicate where
 | Choice : alloc.vec.Vec Std.Usize → planner.Predicate
 
 /-- [rwlog_relational::product::Candidate]
-    Source: 'relational/src/product.rs', lines 133:0-137:1 -/
+    Source: 'relational/src/product.rs', lines 205:0-209:1 -/
 structure product.Candidate (F : Type _) where
   product : F
   selected : alloc.vec.Vec Std.Usize
   offset : Std.Usize
 
+/-- [rwlog_relational::restriction::Domains]
+    Source: 'relational/src/restriction.rs', lines 83:0-91:1 -/
+structure restriction.Domains where
+  roots : alloc.vec.Vec (Option Std.Usize)
+  agenda : alloc.vec.Vec (Std.Usize × Std.Usize)
+  next : Std.Usize
+  edge : Std.Usize
+  target : Std.Usize
+  label : Std.Usize
+  common : Std.Usize
+
 /-- [rwlog_relational::product::Layout]
-    Source: 'relational/src/product.rs', lines 54:0-65:1 -/
+    Source: 'relational/src/product.rs', lines 55:0-70:1 -/
 structure product.Layout where
   unions : alloc.vec.Vec product.Union
   mixed : Bool
@@ -130,6 +141,10 @@ structure product.Layout where
   projection : alloc.vec.Vec Std.Usize
   ports : alloc.vec.Vec Std.Usize
   selectors : alloc.vec.Vec Std.Usize
+  domains : restriction.Domains
+  ordered : alloc.vec.Vec Std.Usize
+  visited : alloc.vec.Vec Bool
+  ranked : Std.Usize
   slot : Std.Usize
   factor : Std.Usize
   label : Std.Usize
@@ -260,7 +275,7 @@ structure index.Index (Self : Type _) where
   len : Self → Result Std.Usize
 
 /-- Trait declaration: [rwlog_relational::product::Product]
-    Source: 'relational/src/product.rs', lines 15:0-29:1
+    Source: 'relational/src/product.rs', lines 16:0-30:1
     Visibility: public -/
 structure product.Product (Self : Type _) (P : Type _) where
   new : Result Self

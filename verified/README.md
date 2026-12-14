@@ -16,9 +16,22 @@ symbol handles with `Query::node` and `Query::symbol`. Reading a span
 materializes its columns and constraints. Different derivations can publish
 the same span.
 
-The protected cursor supplies the published spans and terminal status.
-`Pending` allows further service, `Complete` reports the final relation
-represented by the retained spans, and `Failed` reports a runtime error.
+An `Answer::Factored` borrows an immutable exact family. Its `root` is
+`Cell::Identity`, `Cell::Point(x, y)`, or `Cell::Product(a, b, tail, flipped)`.
+Read point endpoints with `Factors::term` in the source DAG. For a product,
+each layer wraps its tail with either symbol `a` or `b`. Equal symbols mean
+a single choice. Resolve names with `Query::symbol`, follow `Some(id)` with
+`Factors::cell(id)`, and use the input unchanged at `None`. A flipped root
+swaps the two endpoints. This readout shares the tail across both choices.
+
+The extracted driver pairs each paid slot with at most one family instruction
+or one constructor comparison. While compiling, a positive grant can return
+after one slot. A supported root ends service immediately and appends its
+family after all earlier spans. An empty result closes without appending.
+Unsupported roots leave the protected cursor in charge of completion.
+`Pending` allows further service, `Complete` reports the union of all retained
+answers, and `Failed` reports a runtime error.
+
 The relational unit uses reserved service slots to lower reached source
 instructions into scoped regions and join finite ground factors one
 variable at a time. It checks the smallest incident domain against the
@@ -28,7 +41,8 @@ and branch selection. A scoped product matches the selected factors,
 projects their shared bindings and retains unresolved constraints. The
 result is an indexed finite relation or a union of local DAG spans. A call
 can consume either representation. Recursive cycles still require protected
-service. Graph results currently feed other graph demands only.
+service. General region tables feed other graph demands. The driver can
+publish the exact product graph independently of region saturation.
 
 `Advance::graph_work` counts the slots reserved for the graph during this
 call. `join_probes` counts tested candidates and `separator_reuses` counts
@@ -47,8 +61,8 @@ cargo test --locked --manifest-path verified/runtime/Cargo.toml --workspace --al
 
 Lean defines the source semantics and verifies the pinned reference.
 Stock Charon and Aeneas extract the driver, relational execution, scoped
-products and protected gate in four separate units. The driver initializes the
-relational state and hands it the budget granted by the protected gate. The gate checks source structure and validates the owned
+products and protected gate in four separate units. The driver owns the exact family graph, publication ranges,
+completion rule and grant to the relational executor. The gate checks source structure and validates the owned
 integer tape against the typed program and query. It checks sort
 admissibility against the ordered declarations read from that tape before
 releasing the query.
@@ -58,7 +72,11 @@ correspondence uses the `NameBytesAt` law requiring the exact UTF-8 bytes of
 each original spelling. The protected cursor computes over the checked
 integer tape with dense local bindings. Its Lean contract states the native
 capacity premises and proves source soundness, finite observation,
-reference equivalence and honest completion. The implementation tracker
+reference equivalence and honest completion. The combined driver proves
+the same universal guarantees for successful public traces. Existence of
+arbitrarily long service or an earlier completion requires the inner cursor
+to be able to execute one slot in each reachable pending state. The
+implementation tracker
 records the retained proof boundary and remaining specification requirements.
 [Implementation tracker](../optimization_implementation.md)
 

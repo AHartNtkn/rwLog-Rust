@@ -6,4 +6,5 @@ pub mod join;
 pub mod planner;
 pub mod product;
 pub mod queue;
+mod restriction;
 pub mod trie;

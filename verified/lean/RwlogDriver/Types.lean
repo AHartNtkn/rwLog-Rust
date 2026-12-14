@@ -20,8 +20,57 @@ set_option maxRecDepth 2048
 
 namespace rwlog_driver
 
+/-- Trait declaration: [rwlog_driver::family::Source]
+    Source: 'driver/src/family.rs', lines 7:0-11:1
+    Visibility: public -/
+structure family.Source (Self : Type _) where
+  record : Self → Std.Usize → Result (Option (Std.U8 × Std.Usize ×
+    Std.Usize × Std.Usize × Std.Usize))
+  terms : Self → Result (Slice (Std.U8 × Std.Usize × Std.Usize))
+  ground : Self → Result (Slice Bool)
+
+/-- [rwlog_driver::family::Cell]
+    Source: 'driver/src/family.rs', lines 14:0-22:1
+    Visibility: public -/
+@[discriminant isize]
+inductive family.Cell where
+| Open : family.Cell
+| Empty : family.Cell
+| Point : Std.Usize → Std.Usize → family.Cell
+| Identity : family.Cell
+| Product :
+  Std.Usize →
+  Std.Usize →
+  Option Std.Usize →
+  Bool →
+  family.Cell
+
+/-- [rwlog_driver::family::Probe]
+    Source: 'driver/src/family.rs', lines 65:0-70:1
+    Visibility: public -/
+structure family.Probe where
+  point : (Std.Usize × Std.Usize)
+  base : Std.Usize
+  current : Std.Usize
+  layer : family.Cell
+
+/-- [rwlog_driver::family::Decision]
+    Source: 'driver/src/family.rs', lines 73:0-76:1
+    Visibility: public -/
+@[discriminant isize]
+inductive family.Decision where
+| Done : family.Cell → family.Decision
+| More : family.Probe → family.Decision
+
+/-- [rwlog_driver::family::Table]
+    Source: 'driver/src/family.rs', lines 193:0-196:1
+    Visibility: public -/
+structure family.Table where
+  cells : alloc.vec.Vec family.Cell
+  pending : Option family.Probe
+
 /-- Trait declaration: [rwlog_driver::Protected]
-    Source: 'driver/src/lib.rs', lines 4:0-9:1
+    Source: 'driver/src/lib.rs', lines 5:0-10:1
     Visibility: public -/
 structure Protected (Self : Type _) (Self_Report : Type _) where
   root : Self → Result Std.Usize
@@ -29,7 +78,7 @@ structure Protected (Self : Type _) (Self_Report : Type _) where
   slots : Self_Report → Result Std.Usize
 
 /-- Trait declaration: [rwlog_driver::Relational]
-    Source: 'driver/src/lib.rs', lines 11:0-15:1
+    Source: 'driver/src/lib.rs', lines 12:0-16:1
     Visibility: public -/
 structure Relational (Self : Type _) (G : Type _) where
   new : Std.Usize → Result Self
@@ -38,10 +87,43 @@ structure Relational (Self : Type _) (G : Type _) where
     Self)
 
 /-- [rwlog_driver::Cursor]
-    Source: 'driver/src/lib.rs', lines 17:0-20:1
+    Source: 'driver/src/lib.rs', lines 18:0-21:1
     Visibility: public -/
 structure Cursor (G : Type _) (R : Type _) where
   gate : G
   graph : R
+
+/-- Trait declaration: [rwlog_driver::Counters]
+    Source: 'driver/src/lib.rs', lines 39:0-41:1
+    Visibility: public -/
+structure Counters (Self : Type _) (T : Type _) where
+  counters : Self → T → Result (Std.Usize × Std.Usize × Std.Usize)
+
+/-- [rwlog_driver::Query]
+    Source: 'driver/src/lib.rs', lines 43:0-46:1
+    Visibility: public -/
+structure Query (G : Type _) (R : Type _) where
+  cursor : Cursor G R
+  table : family.Table
+
+/-- [rwlog_driver::Receipt]
+    Source: 'driver/src/lib.rs', lines 48:0-55:1
+    Visibility: public -/
+structure Receipt (T : Type _) where
+  reference : T
+  probes : Std.Usize
+  reuses : Std.Usize
+  exact : Bool
+  first : Std.U128
+  «end» : Std.U128
+
+/-- [rwlog_driver::Entry]
+    Source: 'driver/src/lib.rs', lines 57:0-61:1
+    Visibility: public -/
+@[discriminant isize]
+inductive Entry where
+| Row : Std.Usize → Entry
+| Family : family.Cell → Entry
+| Missing : Entry
 
 end rwlog_driver

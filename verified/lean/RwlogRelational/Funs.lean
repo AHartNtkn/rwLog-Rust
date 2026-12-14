@@ -432,7 +432,7 @@ def demand.Edge.Insts.CoreMarkerCopy : core.marker.Copy demand.Edge := {
 }
 
 /-- [rwlog_relational::product::{rwlog_relational::product::Union}::new]:
-    Source: 'relational/src/product.rs', lines 46:4-51:5 -/
+    Source: 'relational/src/product.rs', lines 47:4-52:5 -/
 def product.Union.new : Result product.Union := do
   ok { items := (alloc.vec.Vec.new product.Alternative), symbolic := false }
 
@@ -835,9 +835,24 @@ def demand.Execution.available
   then ok true
   else ok (self.height > 0#usize)
 
+/-- [rwlog_relational::restriction::{rwlog_relational::restriction::Domains}::new]:
+    Source: 'relational/src/restriction.rs', lines 94:4-104:5 -/
+def restriction.Domains.new : Result restriction.Domains := do
+  ok
+    {
+      roots := (alloc.vec.Vec.new (Option Std.Usize)),
+      agenda := (alloc.vec.Vec.new (Std.Usize × Std.Usize)),
+      next := 0#usize,
+      edge := 0#usize,
+      target := 0#usize,
+      label := 0#usize,
+      common := 0#usize
+    }
+
 /-- [rwlog_relational::product::{rwlog_relational::product::Layout}::new]:
-    Source: 'relational/src/product.rs', lines 68:4-81:5 -/
+    Source: 'relational/src/product.rs', lines 73:4-90:5 -/
 def product.Layout.new : Result product.Layout := do
+  let d ← restriction.Domains.new
   ok
     {
       unions := (alloc.vec.Vec.new product.Union),
@@ -846,6 +861,10 @@ def product.Layout.new : Result product.Layout := do
       projection := (alloc.vec.Vec.new Std.Usize),
       ports := (alloc.vec.Vec.new Std.Usize),
       selectors := (alloc.vec.Vec.new Std.Usize),
+      domains := d,
+      ordered := (alloc.vec.Vec.new Std.Usize),
+      visited := (alloc.vec.Vec.new Bool),
+      ranked := 0#usize,
       slot := 0#usize,
       factor := 0#usize,
       label := 0#usize,
@@ -985,7 +1004,7 @@ def demand.Execution.inline
   else ok false
 
 /-- [rwlog_relational::product::{rwlog_relational::product::Candidate<F>}::step]:
-    Source: 'relational/src/product.rs', lines 160:4-217:5 -/
+    Source: 'relational/src/product.rs', lines 232:4-289:5 -/
 def product.Candidate.step
   {F : Type _} {P : Type _} (demandPatternsInst : demand.Patterns P)
   (ProductInst : product.Product F P) (self : product.Candidate F) (source : P)
@@ -1082,7 +1101,7 @@ def product.Candidate.step
   else ok (0#u8, { self with product := t })
 
 /-- [rwlog_relational::product::{rwlog_relational::product::Candidate<F>}::finish]:
-    Source: 'relational/src/product.rs', lines 151:4-156:5 -/
+    Source: 'relational/src/product.rs', lines 223:4-228:5 -/
 def product.Candidate.finish
   {F : Type _} {P : Type _} (ProductInst : product.Product F P)
   (self : product.Candidate F) :
@@ -1092,7 +1111,7 @@ def product.Candidate.finish
   ProductInst.finish self.product
 
 /-- [rwlog_relational::product::{rwlog_relational::product::Candidate<F>}::new]:
-    Source: 'relational/src/product.rs', lines 140:4-149:5 -/
+    Source: 'relational/src/product.rs', lines 212:4-221:5 -/
 def product.Candidate.new
   {F : Type _} {P : Type _} (ProductInst : product.Product F P)
   (selected : alloc.vec.Vec Std.Usize) :
@@ -1101,8 +1120,500 @@ def product.Candidate.new
   let t ← ProductInst.new
   ok { product := t, selected, offset := 0#usize }
 
+/-- [rwlog_relational::restriction::{rwlog_relational::product::Alternative}::terms]:
+    Source: 'relational/src/restriction.rs', lines 73:4-78:5 -/
+def restriction.Alternative.terms
+  (self : product.Alternative)
+  (source : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (tables : Slice demand.Table) :
+  Result (Slice (Std.U8 × Std.Usize × Std.Usize))
+  := do
+  match self with
+  | product.Alternative.Source _ _ _ _ => ok source
+  | product.Alternative.Finite _ _ => ok source
+  | product.Alternative.Scoped table row =>
+    let t ← Slice.index_usize tables table
+    let (v, _, _) ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        ((alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize)) × (alloc.vec.Vec
+        Std.Usize) × (alloc.vec.Vec Std.Usize))) t.family.spans row
+    ok (alloc.vec.Vec.deref v)
+
+/-- [rwlog_relational::restriction::{rwlog_relational::product::Alternative}::column]:
+    Source: 'relational/src/restriction.rs', lines 59:4-71:5 -/
+def restriction.Alternative.column
+  (self : product.Alternative) (tables : Slice demand.Table)
+  (index : Std.Usize) :
+  Result Std.Usize
+  := do
+  match self with
+  | product.Alternative.Source x y _ _ =>
+    if index = 0#usize
+    then ok x
+    else ok y
+  | product.Alternative.Finite table row =>
+    let t ← Slice.index_usize tables table
+    let v ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
+        Std.Usize)) t.family.delta row
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) v
+      index
+  | product.Alternative.Scoped table row =>
+    let t ← Slice.index_usize tables table
+    let (_, v, _) ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        ((alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize)) × (alloc.vec.Vec
+        Std.Usize) × (alloc.vec.Vec Std.Usize))) t.family.spans row
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) v
+      index
+
+/-- [rwlog_relational::restriction::head]:
+    Source: 'relational/src/restriction.rs', lines 7:0-15:1 -/
+def restriction.head
+  (first : (Std.U8 × Std.Usize × Std.Usize))
+  (second : (Std.U8 × Std.Usize × Std.Usize)) :
+  Result Bool
+  := do
+  let (i, i1, _) := first
+  if i = 0#u8
+  then ok true
+  else
+    let (i2, i3, _) := second
+    if i2 = 0#u8
+    then ok true
+    else
+      if i != i2
+      then ok false
+      else if i != 1#u8
+           then ok true
+           else ok (i1 = i3)
+
+/-- [rwlog_relational::restriction::compatible]:
+    Source: 'relational/src/restriction.rs', lines 19:0-27:1 -/
+def restriction.compatible
+  (terms : Slice (Std.U8 × Std.Usize × Std.Usize)) (root : Std.Usize)
+  (source : Slice (Std.U8 × Std.Usize × Std.Usize)) (bound : Std.Usize) :
+  Result Bool
+  := do
+  let a ← Slice.index_usize terms root
+  let b ← Slice.index_usize source bound
+  let (i, i1, i2) := a
+  if i = 2#u8
+  then
+    let (i3, i4, i5) := b
+    if i3 = 2#u8
+    then
+      let t ← Slice.index_usize terms i1
+      let t1 ← Slice.index_usize source i4
+      let b1 ← restriction.head t t1
+      if b1
+      then
+        let t2 ← Slice.index_usize terms i2
+        let t3 ← Slice.index_usize source i5
+        restriction.head t2 t3
+      else ok false
+    else restriction.head a b
+  else restriction.head a b
+
+/-- [rwlog_relational::restriction::{rwlog_relational::restriction::Domains}::admits]: loop body 0:
+    Source: 'relational/src/restriction.rs', lines 206:8-220:5 -/
+@[rust_loop_body]
+def restriction.Domains.admits_loop.body
+  (self : restriction.Domains) (item : product.Alternative)
+  (arguments : Slice Std.Usize)
+  (source : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (tables : Slice demand.Table) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len arguments
+  if i < i1
+  then
+    let i2 ← Slice.index_usize arguments i
+    let o ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Option
+        Std.Usize)) self.roots i2
+    match o with
+    | none => let i3 ← i + 1#usize
+              ok (cont i3)
+    | some bound =>
+      let s ← restriction.Alternative.terms item source tables
+      let i3 ← restriction.Alternative.column item tables i
+      let b ← restriction.compatible s i3 source bound
+      if b
+      then let i4 ← i + 1#usize
+           ok (cont i4)
+      else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_relational::restriction::{rwlog_relational::restriction::Domains}::admits]: loop 0:
+    Source: 'relational/src/restriction.rs', lines 206:8-220:5 -/
+@[rust_loop]
+def restriction.Domains.admits_loop
+  (self : restriction.Domains) (item : product.Alternative)
+  (arguments : Slice Std.Usize)
+  (source : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (tables : Slice demand.Table) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => restriction.Domains.admits_loop.body self item arguments source
+      tables i1)
+    i
+
+/-- [rwlog_relational::restriction::{rwlog_relational::restriction::Domains}::admits]:
+    Source: 'relational/src/restriction.rs', lines 198:4-220:5 -/
+@[reducible]
+def restriction.Domains.admits
+  (self : restriction.Domains) (item : product.Alternative)
+  (arguments : Slice Std.Usize)
+  (source : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (tables : Slice demand.Table) :
+  Result Bool
+  := do
+  restriction.Domains.admits_loop self item arguments source tables 0#usize
+
+/-- [rwlog_relational::restriction::{rwlog_relational::restriction::Domains}::pin]:
+    Source: 'relational/src/restriction.rs', lines 106:4-111:5 -/
+def restriction.Domains.pin
+  (self : restriction.Domains) (port : Std.Usize) (bound : Std.Usize) :
+  Result restriction.Domains
+  := do
+  let o ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Option
+      Std.Usize)) self.roots port
+  let b := core.option.Option.is_none o
+  if b
+  then
+    let (_, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Option
+        Std.Usize)) self.roots port
+    let v ← alloc.vec.Vec.push self.agenda (port, bound)
+    let v1 := index_mut_back (some bound)
+    ok { self with roots := v1, agenda := v }
+  else ok self
+
+/-- [rwlog_relational::restriction::project]:
+    Source: 'relational/src/restriction.rs', lines 31:0-52:1 -/
+def restriction.project
+  (terms : Slice (Std.U8 × Std.Usize × Std.Usize)) (root : Std.Usize)
+  (observed : Std.Usize) (source : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (bound : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  if root = observed
+  then ok (some bound)
+  else
+    let a ← Slice.index_usize terms root
+    let b ← Slice.index_usize source bound
+    let (i, i1, i2) := a
+    if i = 2#u8
+    then
+      let (i3, i4, i5) := b
+      if i3 = 2#u8
+      then
+        if i1 = observed
+        then ok (some i4)
+        else if i2 = observed
+             then ok (some i5)
+             else ok none
+      else ok none
+    else ok none
+
+/-- [rwlog_relational::restriction::{rwlog_relational::restriction::Domains}::propagate]: loop body 0:
+    Source: 'relational/src/restriction.rs', lines 166:12-168:13 -/
+@[rust_loop_body]
+def restriction.Domains.propagate_loop.body
+  (port : Std.Usize) (args : alloc.vec.Vec Std.Usize) («from» : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := alloc.vec.Vec.len args
+  if «from» < i
+  then
+    let i1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        args «from»
+    if i1 != port
+    then let from1 ← «from» + 1#usize
+         ok (cont from1)
+    else ok (done «from»)
+  else ok (done «from»)
+
+/-- [rwlog_relational::restriction::{rwlog_relational::restriction::Domains}::propagate]: loop 0:
+    Source: 'relational/src/restriction.rs', lines 166:12-168:13 -/
+@[rust_loop]
+def restriction.Domains.propagate_loop
+  (port : Std.Usize) (args : alloc.vec.Vec Std.Usize) («from» : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun from1 => restriction.Domains.propagate_loop.body port args from1)
+    «from»
+
+/-- [rwlog_relational::restriction::{rwlog_relational::restriction::Domains}::propagate]:
+    Source: 'relational/src/restriction.rs', lines 137:4-194:5 -/
+def restriction.Domains.propagate
+  (self : restriction.Domains)
+  (source : Slice (Std.U8 × Std.Usize × Std.Usize)) (region : planner.Region)
+  (unions : Slice product.Union) (tables : Slice demand.Table) :
+  Result (Bool × restriction.Domains)
+  := do
+  let i := alloc.vec.Vec.len self.agenda
+  if self.next = i
+  then ok (true, self)
+  else
+    let (port, bound) ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
+        Std.Usize)) self.agenda self.next
+    let edges ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
+        Std.Usize)) region.incidence port
+    let i1 := alloc.vec.Vec.len edges
+    if self.edge = i1
+    then
+      let i2 ← self.next + 1#usize
+      ok (false, { self with next := i2, edge := 0#usize })
+    else
+      let id ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+          edges self.edge
+      let f ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          planner.Factor) region.factors id
+      let union ← Slice.index_usize unions id
+      let i2 := alloc.vec.Vec.len f.arguments
+      if self.target = i2
+      then
+        let i3 ← self.edge + 1#usize
+        ok (false, { self with edge := i3, target := 0#usize })
+      else
+        let b ← alloc.vec.Vec.is_empty union.items
+        if b
+        then
+          let i3 ← self.edge + 1#usize
+          ok (false, { self with edge := i3, target := 0#usize })
+        else
+          let target ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+              Std.Usize) f.arguments self.target
+          let o ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Option
+              Std.Usize)) self.roots target
+          let b1 := core.option.Option.is_none o
+          if b1
+          then
+            let «from» ←
+              restriction.Domains.propagate_loop port f.arguments 0#usize
+            let i3 := alloc.vec.Vec.len f.arguments
+            if «from» < i3
+            then
+              let item ←
+                alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                  product.Alternative) union.items self.label
+              let s ← restriction.Alternative.terms item source tables
+              let i4 ← restriction.Alternative.column item tables «from»
+              let i5 ← restriction.Alternative.column item tables self.target
+              let value ← restriction.project s i4 i5 source bound
+              match value with
+              | none =>
+                let i6 ← self.target + 1#usize
+                ok (false,
+                  { self with target := i6, label := 0#usize, common := 0#usize
+                  })
+              | some term =>
+                if self.label = 0#usize
+                then
+                  let i6 ← self.label + 1#usize
+                  let i7 := alloc.vec.Vec.len union.items
+                  if i6 < i7
+                  then ok (false, { self with label := i6, common := term })
+                  else
+                    let self1 ←
+                      restriction.Domains.pin
+                        { self with label := i6, common := term } target term
+                    let i8 ← self1.target + 1#usize
+                    ok (false,
+                      {
+                        self1
+                          with
+                          target := i8, label := 0#usize, common := 0#usize
+                      })
+                else
+                  if self.common = term
+                  then
+                    let i6 ← self.label + 1#usize
+                    let i7 := alloc.vec.Vec.len union.items
+                    if i6 < i7
+                    then ok (false, { self with label := i6, common := term })
+                    else
+                      let self1 ←
+                        restriction.Domains.pin
+                          { self with label := i6, common := term } target term
+                      let i8 ← self1.target + 1#usize
+                      ok (false,
+                        {
+                          self1
+                            with
+                            target := i8, label := 0#usize, common := 0#usize
+                        })
+                  else
+                    let i6 ← self.target + 1#usize
+                    ok (false,
+                      {
+                        self
+                          with
+                          target := i6, label := 0#usize, common := 0#usize
+                      })
+            else
+              let i4 ← self.target + 1#usize
+              ok (false,
+                { self with target := i4, label := 0#usize, common := 0#usize })
+          else
+            let i3 ← self.target + 1#usize
+            ok (false,
+              { self with target := i3, label := 0#usize, common := 0#usize })
+
+/-- [rwlog_relational::restriction::{rwlog_relational::restriction::Domains}::seed]: loop body 0:
+    Source: 'relational/src/restriction.rs', lines 126:8-133:5 -/
+@[rust_loop_body]
+def restriction.Domains.seed_loop.body
+  (self : restriction.Domains) (port : Std.Usize)
+  (v : alloc.vec.Vec product.Alternative) (arguments : Slice Std.Usize)
+  (tables : Slice demand.Table) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize restriction.Domains)
+  := do
+  let i1 := Slice.len arguments
+  if i < i1
+  then
+    let i2 ← Slice.index_usize arguments i
+    if i2 = port
+    then
+      let a ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          product.Alternative) v 0#usize
+      let i3 ← restriction.Alternative.column a tables i
+      let self1 ← restriction.Domains.pin self port i3
+      ok (done self1)
+    else let i3 ← i + 1#usize
+         ok (cont i3)
+  else ok (done self)
+
+/-- [rwlog_relational::restriction::{rwlog_relational::restriction::Domains}::seed]: loop 0:
+    Source: 'relational/src/restriction.rs', lines 126:8-133:5 -/
+@[rust_loop]
+def restriction.Domains.seed_loop
+  (self : restriction.Domains) (port : Std.Usize)
+  (v : alloc.vec.Vec product.Alternative) (arguments : Slice Std.Usize)
+  (tables : Slice demand.Table) (i : Std.Usize) :
+  Result restriction.Domains
+  := do
+  loop
+    (fun i1 => restriction.Domains.seed_loop.body self port v arguments tables
+      i1)
+    i
+
+/-- [rwlog_relational::restriction::{rwlog_relational::restriction::Domains}::seed]:
+    Source: 'relational/src/restriction.rs', lines 115:4-133:5 -/
+def restriction.Domains.seed
+  (self : restriction.Domains) (port : Std.Usize) (factor : product.Union)
+  (arguments : Slice Std.Usize) (tables : Slice demand.Table) :
+  Result restriction.Domains
+  := do
+  if factor.symbolic
+  then ok self
+  else
+    let i := alloc.vec.Vec.len factor.items
+    if i != 1#usize
+    then ok self
+    else
+      restriction.Domains.seed_loop self port factor.items arguments tables
+        0#usize
+
+/-- [rwlog_relational::product::{rwlog_relational::product::Layout}::schedule]:
+    Source: 'relational/src/product.rs', lines 97:4-102:5 -/
+def product.Layout.schedule
+  (self : product.Layout) (id : Std.Usize) : Result product.Layout := do
+  let b ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool)
+      self.visited id
+  if b
+  then ok self
+  else
+    let (_, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Bool)
+        self.visited id
+    let v ← alloc.vec.Vec.push self.ordered id
+    let v1 := index_mut_back true
+    ok { self with ordered := v, visited := v1 }
+
+/-- [rwlog_relational::product::{rwlog_relational::product::Layout}::rank]: loop body 0:
+    Source: 'relational/src/product.rs', lines 117:12-120:13 -/
+@[rust_loop_body]
+def product.Layout.rank_loop.body
+  (ids : alloc.vec.Vec Std.Usize) (self : product.Layout) (i : Std.Usize) :
+  Result (ControlFlow (product.Layout × Std.Usize) product.Layout)
+  := do
+  let i1 := alloc.vec.Vec.len ids
+  if i < i1
+  then
+    let i2 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) ids
+        i
+    let self1 ← product.Layout.schedule self i2
+    let i3 ← i + 1#usize
+    ok (cont (self1, i3))
+  else ok (done self)
+
+/-- [rwlog_relational::product::{rwlog_relational::product::Layout}::rank]: loop 0:
+    Source: 'relational/src/product.rs', lines 117:12-120:13 -/
+@[rust_loop]
+def product.Layout.rank_loop
+  (self : product.Layout) (ids : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
+  Result product.Layout
+  := do
+  loop
+    (fun (self1, i1) => product.Layout.rank_loop.body ids self1 i1)
+    (self, i)
+
+/-- [rwlog_relational::product::{rwlog_relational::product::Layout}::rank]:
+    Source: 'relational/src/product.rs', lines 107:4-130:5 -/
+def product.Layout.rank
+  (self : product.Layout) (region : planner.Region) :
+  Result (Bool × product.Layout)
+  := do
+  let i := alloc.vec.Vec.len self.visited
+  let i1 := alloc.vec.Vec.len self.unions
+  if i < i1
+  then
+    let v ← alloc.vec.Vec.push self.visited false
+    ok (false, { self with visited := v })
+  else
+    let count := alloc.vec.Vec.len self.domains.agenda
+    if self.ranked < count
+    then
+      let i2 ← count - self.ranked
+      let i3 ← i2 - 1#usize
+      let (port, _) ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize
+          × Std.Usize)) self.domains.agenda i3
+      let ids ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          (alloc.vec.Vec Std.Usize)) region.incidence port
+      let self1 ← product.Layout.rank_loop self ids 0#usize
+      let i4 ← self1.ranked + 1#usize
+      ok (false, { self1 with ranked := i4 })
+    else
+      let i2 := alloc.vec.Vec.len self.ordered
+      let i3 := alloc.vec.Vec.len self.unions
+      if i2 < i3
+      then
+        let i4 ← self.ranked - count
+        let self1 ← product.Layout.schedule self i4
+        let i5 ← self1.ranked + 1#usize
+        ok (false, { self1 with ranked := i5 })
+      else ok (true, self)
+
 /-- [rwlog_relational::product::{rwlog_relational::product::Layout}::expose]:
-    Source: 'relational/src/product.rs', lines 83:4-86:5 -/
+    Source: 'relational/src/product.rs', lines 92:4-95:5 -/
 def product.Layout.expose
   (self : product.Layout) (bucket : alloc.vec.Vec Std.Usize) :
   Result product.Layout
@@ -1122,107 +1633,153 @@ def join.Join.add_factor
   ok (id, { self with tips := v })
 
 /-- [rwlog_relational::product::{rwlog_relational::product::Layout}::prepare]: loop body 0:
-    Source: 'relational/src/product.rs', lines 95:12-101:13 -/
+    Source: 'relational/src/product.rs', lines 147:12-159:13 -/
 @[rust_loop_body]
 def product.Layout.prepare_loop.body
-  (v : alloc.vec.Vec product.Union) (bucket : alloc.vec.Vec Std.Usize)
-  (finite : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec Std.Usize) × Std.Usize) (alloc.vec.Vec
-    Std.Usize))
+  (v : alloc.vec.Vec product.Union) (i : Std.Usize)
+  (v1 : alloc.vec.Vec planner.Factor) (tables : Slice demand.Table)
+  (bucket : alloc.vec.Vec Std.Usize) (d : restriction.Domains)
+  (finite : alloc.vec.Vec Std.Usize) (i1 : Std.Usize) :
+  Result (ControlFlow (restriction.Domains × (alloc.vec.Vec Std.Usize) ×
+    Std.Usize) (restriction.Domains × (alloc.vec.Vec Std.Usize)))
   := do
-  let i1 := alloc.vec.Vec.len bucket
-  if i < i1
+  let i2 := alloc.vec.Vec.len bucket
+  if i1 < i2
   then
     let id ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-        bucket i
+        bucket i1
     let u ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice product.Union)
         v id
-    let finite1 ←
+    let (d1, finite1) ←
       if u.symbolic
-      then ok finite
-      else alloc.vec.Vec.push finite id
-    let i2 ← i + 1#usize
-    ok (cont (finite1, i2))
-  else ok (done finite)
+      then ok (d, finite)
+      else
+        do
+        let finite2 ← alloc.vec.Vec.push finite id
+        let f ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            planner.Factor) v1 id
+        let s := alloc.vec.Vec.deref f.arguments
+        let d2 ← restriction.Domains.seed d i u s tables
+        ok (d2, finite2)
+    let i3 ← i1 + 1#usize
+    ok (cont (d1, finite1, i3))
+  else ok (done (d, finite))
 
 /-- [rwlog_relational::product::{rwlog_relational::product::Layout}::prepare]: loop 0:
-    Source: 'relational/src/product.rs', lines 95:12-101:13 -/
+    Source: 'relational/src/product.rs', lines 147:12-159:13 -/
 @[rust_loop]
 def product.Layout.prepare_loop
-  (v : alloc.vec.Vec product.Union) (bucket : alloc.vec.Vec Std.Usize)
-  (finite : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
-  Result (alloc.vec.Vec Std.Usize)
+  (v : alloc.vec.Vec product.Union) (d : restriction.Domains) (i : Std.Usize)
+  (v1 : alloc.vec.Vec planner.Factor) (tables : Slice demand.Table)
+  (bucket : alloc.vec.Vec Std.Usize) (finite : alloc.vec.Vec Std.Usize)
+  (i1 : Std.Usize) :
+  Result (restriction.Domains × (alloc.vec.Vec Std.Usize))
   := do
   loop
-    (fun (finite1, i1) => product.Layout.prepare_loop.body v bucket finite1 i1)
-    (finite, i)
+    (fun (d1, finite1, i2) => product.Layout.prepare_loop.body v i v1 tables
+      bucket d1 finite1 i2)
+    (d, finite, i1)
 
 /-- [rwlog_relational::product::{rwlog_relational::product::Layout}::prepare]:
-    Source: 'relational/src/product.rs', lines 90:4-130:5 -/
+    Source: 'relational/src/product.rs', lines 134:4-202:5 -/
 def product.Layout.prepare
   (self : product.Layout) (region : planner.Region) (arena : trie.Trie)
-  (cursor : join.Join) :
+  (cursor : join.Join) (source : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (tables : Slice demand.Table) :
   Result (Bool × product.Layout × trie.Trie × join.Join)
   := do
   let i := alloc.vec.Vec.len region.incidence
   if self.slot < i
   then
+    let v ← alloc.vec.Vec.push self.domains.roots none
     let bucket ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
         Std.Usize)) region.incidence self.slot
-    let finite ←
-      product.Layout.prepare_loop self.unions bucket (alloc.vec.Vec.new
-        Std.Usize) 0#usize
+    let (d, finite) ←
+      product.Layout.prepare_loop self.unions { self.domains with roots := v }
+        self.slot region.factors tables bucket (alloc.vec.Vec.new Std.Usize)
+        0#usize
     let b ← alloc.vec.Vec.is_empty finite
     let self1 ←
       if b
-      then ok self
+      then ok { self with domains := d }
       else
         do
-        let v ← alloc.vec.Vec.push self.ports self.slot
-        product.Layout.expose { self with ports := v } finite
+        let v1 ← alloc.vec.Vec.push self.ports self.slot
+        product.Layout.expose { self with ports := v1, domains := d } finite
     let i1 ← self1.slot + 1#usize
     ok (false, { self1 with slot := i1 }, arena, cursor)
   else
-    let i1 := alloc.vec.Vec.len self.unions
-    if self.factor = i1
-    then ok (true, self, arena, cursor)
-    else
-      let union ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-          product.Union) self.unions self.factor
-      if union.symbolic
+    let s := alloc.vec.Vec.deref self.unions
+    let (b, d) ←
+      restriction.Domains.propagate self.domains source region s tables
+    if b
+    then
+      let (b1, self1) ← product.Layout.rank { self with domains := d } region
+      if b1
       then
-        let (self1, arena1, cursor1) ←
-          if self.label = 0#usize
-          then
-            do
-            let (i2, arena2) ← trie.Trie.root arena
-            let (i3, cursor2) ← join.Join.add_factor cursor i2
-            let bucket ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.Usize) i3
-            let v ← alloc.vec.Vec.push self.selectors self.factor
-            let self2 ←
-              product.Layout.expose { self with selectors := v, root := i2 }
-                bucket
-            ok (self2, arena2, cursor2)
-          else ok (self, arena, cursor)
-        let (_, arena2) ← trie.Trie.extend arena1 self1.root self1.label
-        let i2 ← self1.label + 1#usize
-        let u ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            product.Union) self1.unions self1.factor
-        let i3 := alloc.vec.Vec.len u.items
-        if i2 < i3
-        then ok (false, { self1 with label := i2 }, arena2, cursor1)
+        let i1 := alloc.vec.Vec.len self1.unions
+        if self1.factor = i1
+        then ok (true, self1, arena, cursor)
         else
-          let i4 ← self1.factor + 1#usize
-          ok (false, { self1 with factor := i4, label := 0#usize }, arena2,
-            cursor1)
-      else
-        let i2 ← self.factor + 1#usize
-        ok (false, { self with factor := i2 }, arena, cursor)
+          let id ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+              Std.Usize) self1.ordered self1.factor
+          let union ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+              product.Union) self1.unions id
+          if union.symbolic
+          then
+            let (self2, arena1, cursor1) ←
+              if self1.label = 0#usize
+              then
+                do
+                let (i2, arena2) ← trie.Trie.root arena
+                let (i3, cursor2) ← join.Join.add_factor cursor i2
+                let bucket ←
+                  alloc.vec.Vec.push (alloc.vec.Vec.new Std.Usize) i3
+                let v ← alloc.vec.Vec.push self1.selectors id
+                let self3 ←
+                  product.Layout.expose
+                    { self1 with selectors := v, root := i2 } bucket
+                ok (self3, arena2, cursor2)
+              else ok (self1, arena, cursor)
+            let u ←
+              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                product.Union) self2.unions id
+            let a ←
+              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                product.Alternative) u.items self2.label
+            let f ←
+              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                planner.Factor) region.factors id
+            let s1 := alloc.vec.Vec.deref f.arguments
+            let b2 ←
+              restriction.Domains.admits self2.domains a s1 source tables
+            let arena2 ←
+              if b2
+              then
+                do
+                let (_, arena3) ←
+                  trie.Trie.extend arena1 self2.root self2.label
+                ok arena3
+              else ok arena1
+            let i2 ← self2.label + 1#usize
+            let i3 := alloc.vec.Vec.len u.items
+            if i2 < i3
+            then ok (false, { self2 with label := i2 }, arena2, cursor1)
+            else
+              let i4 ← self2.factor + 1#usize
+              ok (false, { self2 with factor := i4, label := 0#usize }, arena2,
+                cursor1)
+          else
+            let i2 ← self1.factor + 1#usize
+            ok (false, { self1 with factor := i2 }, arena, cursor)
+      else ok (false, self1, arena, cursor)
+    else ok (false, { self with domains := d }, arena, cursor)
 
 /-- [rwlog_relational::planner::{rwlog_relational::planner::Planner<M, Q>}::region]:
     Source: 'relational/src/planner.rs', lines 126:4-128:5
@@ -1587,7 +2144,7 @@ def join.Join.step
               { self with fibers := v4, stack := v2, tips := v, values := v3 })
 
 /-- [rwlog_relational::demand::{rwlog_relational::demand::Execution<F>}::tick]:
-    Source: 'relational/src/demand.rs', lines 238:4-362:5 -/
+    Source: 'relational/src/demand.rs', lines 238:4-368:5 -/
 def demand.Execution.tick
   {F : Type _} {P : Type _} (PatternsInst : demand.Patterns P)
   (productProductInst : product.Product F P) (self : demand.Execution F)
@@ -1825,15 +2382,17 @@ def demand.Execution.tick
                 | none =>
                   if b
                   then
+                    let s ← PatternsInst.terms patterns
+                    let s1 := alloc.vec.Vec.deref self.tables
                     let (b1, layout, t, j) ←
                       product.Layout.prepare
                         { task.layout with unions := v, mixed := b } region
-                        task.input.arena task.join
+                        task.input.arena task.join s s1
                     if b1
                     then
-                      let s := alloc.vec.Vec.deref layout.incidence
-                      let s1 := alloc.vec.Vec.deref layout.projection
-                      let (step, j1) ← join.Join.step j s s1 t
+                      let s2 := alloc.vec.Vec.deref layout.incidence
+                      let s3 := alloc.vec.Vec.deref layout.projection
+                      let (step, j1) ← join.Join.step j s2 s3 t
                       match step with
                       | join.JoinStep.Pending =>
                         let v1 :=
@@ -2347,7 +2906,7 @@ def planner.Planner.request
   | some work => ok (some work.source)
 
 /-- [rwlog_relational::demand::{rwlog_relational::demand::Execution<F>}::advance]: loop body 0:
-    Source: 'relational/src/demand.rs', lines 372:8-391:9
+    Source: 'relational/src/demand.rs', lines 378:8-397:9
     Visibility: public -/
 @[rust_loop_body]
 def demand.Execution.advance_loop.body
@@ -2394,7 +2953,7 @@ def demand.Execution.advance_loop.body
   else ok (done (self, probes, reuses))
 
 /-- [rwlog_relational::demand::{rwlog_relational::demand::Execution<F>}::advance]: loop 0:
-    Source: 'relational/src/demand.rs', lines 372:8-391:9
+    Source: 'relational/src/demand.rs', lines 378:8-397:9
     Visibility: public -/
 @[rust_loop]
 def demand.Execution.advance_loop
@@ -2411,7 +2970,7 @@ def demand.Execution.advance_loop
     (self, spent, probes, reuses)
 
 /-- [rwlog_relational::demand::{rwlog_relational::demand::Execution<F>}::advance]:
-    Source: 'relational/src/demand.rs', lines 365:4-393:5
+    Source: 'relational/src/demand.rs', lines 371:4-399:5
     Visibility: public -/
 def demand.Execution.advance
   {F : Type _} {S : Type _} (plannerSourceInst : planner.Source S)
@@ -2446,14 +3005,14 @@ def join.Frame.Insts.CoreMarkerCopy : core.marker.Copy join.Frame := {
 }
 
 /-- [rwlog_relational::product::{impl core::clone::Clone for rwlog_relational::product::Alternative}::clone]:
-    Source: 'relational/src/product.rs', lines 31:9-31:14
+    Source: 'relational/src/product.rs', lines 32:9-32:14
     Visibility: public -/
 def product.Alternative.Insts.CoreCloneClone.clone
   (self : product.Alternative) : Result product.Alternative := do
   ok self
 
 /-- Trait implementation: [rwlog_relational::product::{impl core::clone::Clone for rwlog_relational::product::Alternative}]
-    Source: 'relational/src/product.rs', lines 31:9-31:14 -/
+    Source: 'relational/src/product.rs', lines 32:9-32:14 -/
 @[reducible]
 def product.Alternative.Insts.CoreCloneClone : core.clone.Clone
   product.Alternative := {
@@ -2461,7 +3020,7 @@ def product.Alternative.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [rwlog_relational::product::{impl core::marker::Copy for rwlog_relational::product::Alternative}]
-    Source: 'relational/src/product.rs', lines 31:16-31:20 -/
+    Source: 'relational/src/product.rs', lines 32:16-32:20 -/
 @[reducible]
 def product.Alternative.Insts.CoreMarkerCopy : core.marker.Copy
   product.Alternative := {

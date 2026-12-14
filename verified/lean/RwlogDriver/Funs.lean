@@ -21,8 +21,583 @@ set_option maxRecDepth 2048
 
 namespace rwlog_driver
 
+/-- [rwlog_driver::family::{impl core::clone::Clone for rwlog_driver::family::Cell}::clone]:
+    Source: 'driver/src/family.rs', lines 13:9-13:14
+    Visibility: public -/
+def family.Cell.Insts.CoreCloneClone.clone
+  (self : family.Cell) : Result family.Cell := do
+  ok self
+
+/-- Trait implementation: [rwlog_driver::family::{impl core::clone::Clone for rwlog_driver::family::Cell}]
+    Source: 'driver/src/family.rs', lines 13:9-13:14 -/
+@[reducible]
+def family.Cell.Insts.CoreCloneClone : core.clone.Clone family.Cell := {
+  clone := family.Cell.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_driver::family::{impl core::marker::Copy for rwlog_driver::family::Cell}]
+    Source: 'driver/src/family.rs', lines 13:16-13:20 -/
+@[reducible]
+def family.Cell.Insts.CoreMarkerCopy : core.marker.Copy family.Cell := {
+  cloneInst := family.Cell.Insts.CoreCloneClone
+}
+
+/-- [rwlog_driver::family::{rwlog_driver::family::Cell}::converse]:
+    Source: 'driver/src/family.rs', lines 25:4-31:5
+    Visibility: public -/
+def family.Cell.converse (self : family.Cell) : Result family.Cell := do
+  match self with
+  | family.Cell.Open => ok family.Cell.Open
+  | family.Cell.Empty => ok family.Cell.Empty
+  | family.Cell.Point x y => ok (family.Cell.Point y x)
+  | family.Cell.Identity => ok family.Cell.Identity
+  | family.Cell.Product a b tail flipped =>
+    ok (family.Cell.Product a b tail (¬ flipped))
+
+/-- [rwlog_driver::family::{rwlog_driver::family::Cell}::union]:
+    Source: 'driver/src/family.rs', lines 33:4-46:5 -/
+def family.Cell.union
+  (self : family.Cell) (other : family.Cell) : Result family.Cell := do
+  match self with
+  | family.Cell.Open =>
+    match other with
+    | family.Cell.Open => ok family.Cell.Open
+    | family.Cell.Empty => ok family.Cell.Open
+    | family.Cell.Point _ _ => ok family.Cell.Open
+    | family.Cell.Identity => ok family.Cell.Open
+    | family.Cell.Product _ _ _ _ => ok family.Cell.Open
+  | family.Cell.Empty => ok other
+  | family.Cell.Point _ _ =>
+    match other with
+    | family.Cell.Open => ok family.Cell.Open
+    | family.Cell.Empty => ok self
+    | family.Cell.Point _ _ => ok family.Cell.Open
+    | family.Cell.Identity => ok family.Cell.Open
+    | family.Cell.Product _ _ _ _ => ok family.Cell.Open
+  | family.Cell.Identity =>
+    match other with
+    | family.Cell.Open => ok family.Cell.Open
+    | family.Cell.Empty => ok family.Cell.Identity
+    | family.Cell.Point _ _ => ok family.Cell.Open
+    | family.Cell.Identity => ok family.Cell.Open
+    | family.Cell.Product _ _ _ _ => ok family.Cell.Open
+  | family.Cell.Product a b o x =>
+    match other with
+    | family.Cell.Open => ok family.Cell.Open
+    | family.Cell.Empty => ok self
+    | family.Cell.Point _ _ => ok family.Cell.Open
+    | family.Cell.Identity => ok family.Cell.Open
+    | family.Cell.Product c d o1 y =>
+      match o1 with
+      | none =>
+        match o with
+        | none =>
+          if a = b
+          then
+            if c = d
+            then
+              if x = y
+              then ok (family.Cell.Product a c none x)
+              else ok family.Cell.Open
+            else ok family.Cell.Open
+          else ok family.Cell.Open
+        | some _ => ok family.Cell.Open
+      | some _ => ok family.Cell.Open
+
+/-- [rwlog_driver::family::{rwlog_driver::family::Cell}::compose]:
+    Source: 'driver/src/family.rs', lines 48:4-59:5 -/
+def family.Cell.compose
+  (self : family.Cell) (position : Std.Usize) (other : family.Cell) :
+  Result family.Cell
+  := do
+  match self with
+  | family.Cell.Open =>
+    match other with
+    | family.Cell.Open => ok family.Cell.Open
+    | family.Cell.Empty => ok family.Cell.Empty
+    | family.Cell.Point _ _ => ok family.Cell.Open
+    | family.Cell.Identity => ok family.Cell.Open
+    | family.Cell.Product _ _ _ _ => ok family.Cell.Open
+  | family.Cell.Empty => ok family.Cell.Empty
+  | family.Cell.Point _ _ =>
+    match other with
+    | family.Cell.Open => ok family.Cell.Open
+    | family.Cell.Empty => ok family.Cell.Empty
+    | family.Cell.Point _ _ => ok family.Cell.Open
+    | family.Cell.Identity => ok self
+    | family.Cell.Product _ _ _ _ => ok family.Cell.Open
+  | family.Cell.Identity =>
+    match other with
+    | family.Cell.Open => ok family.Cell.Open
+    | family.Cell.Empty => ok family.Cell.Empty
+    | family.Cell.Point _ _ => ok other
+    | family.Cell.Identity => ok family.Cell.Identity
+    | family.Cell.Product _ _ _ _ => ok other
+  | family.Cell.Product _ _ _ b =>
+    match other with
+    | family.Cell.Open => ok family.Cell.Open
+    | family.Cell.Empty => ok family.Cell.Empty
+    | family.Cell.Point _ _ => ok family.Cell.Open
+    | family.Cell.Identity => ok self
+    | family.Cell.Product a b1 o b2 =>
+      match o with
+      | none =>
+        if b2
+        then ok family.Cell.Open
+        else
+          if b
+          then ok family.Cell.Open
+          else ok (family.Cell.Product a b1 (some position) false)
+      | some _ => ok family.Cell.Open
+
+/-- [rwlog_driver::family::{impl core::clone::Clone for rwlog_driver::family::Probe}::clone]:
+    Source: 'driver/src/family.rs', lines 64:9-64:14
+    Visibility: public -/
+def family.Probe.Insts.CoreCloneClone.clone
+  (self : family.Probe) : Result family.Probe := do
+  ok self
+
+/-- Trait implementation: [rwlog_driver::family::{impl core::clone::Clone for rwlog_driver::family::Probe}]
+    Source: 'driver/src/family.rs', lines 64:9-64:14 -/
+@[reducible]
+def family.Probe.Insts.CoreCloneClone : core.clone.Clone family.Probe := {
+  clone := family.Probe.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_driver::family::{impl core::marker::Copy for rwlog_driver::family::Probe}]
+    Source: 'driver/src/family.rs', lines 64:16-64:20 -/
+@[reducible]
+def family.Probe.Insts.CoreMarkerCopy : core.marker.Copy family.Probe := {
+  cloneInst := family.Probe.Insts.CoreCloneClone
+}
+
+/-- [rwlog_driver::family::{impl core::clone::Clone for rwlog_driver::family::Decision}::clone]:
+    Source: 'driver/src/family.rs', lines 72:9-72:14
+    Visibility: public -/
+def family.Decision.Insts.CoreCloneClone.clone
+  (self : family.Decision) : Result family.Decision := do
+  ok self
+
+/-- Trait implementation: [rwlog_driver::family::{impl core::clone::Clone for rwlog_driver::family::Decision}]
+    Source: 'driver/src/family.rs', lines 72:9-72:14 -/
+@[reducible]
+def family.Decision.Insts.CoreCloneClone : core.clone.Clone family.Decision
+  := {
+  clone := family.Decision.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_driver::family::{impl core::marker::Copy for rwlog_driver::family::Decision}]
+    Source: 'driver/src/family.rs', lines 72:16-72:20 -/
+@[reducible]
+def family.Decision.Insts.CoreMarkerCopy : core.marker.Copy family.Decision
+  := {
+  cloneInst := family.Decision.Insts.CoreCloneClone
+}
+
+/-- [rwlog_driver::family::restrict]:
+    Source: 'driver/src/family.rs', lines 78:0-96:1 -/
+def family.restrict
+  (x : Std.Usize) (y : Std.Usize) (value : family.Cell) :
+  Result family.Decision
+  := do
+  match value with
+  | family.Cell.Open => ok (family.Decision.Done family.Cell.Open)
+  | family.Cell.Empty => ok (family.Decision.Done family.Cell.Empty)
+  | family.Cell.Point _ _ => ok (family.Decision.Done family.Cell.Open)
+  | family.Cell.Identity =>
+    if x = y
+    then ok (family.Decision.Done (family.Cell.Point x y))
+    else ok (family.Decision.Done family.Cell.Empty)
+  | family.Cell.Product _ _ _ flipped =>
+    let i ← if flipped
+              then ok y
+              else ok x
+    if flipped
+    then
+      ok (family.Decision.More
+        { point := (x, y), base := i, current := x, layer := value })
+    else
+      ok (family.Decision.More
+        { point := (x, y), base := i, current := y, layer := value })
+
+/-- [rwlog_driver::family::meet]:
+    Source: 'driver/src/family.rs', lines 98:0-106:1 -/
+def family.meet
+  (left : family.Cell) (right : family.Cell) : Result family.Decision := do
+  match left with
+  | family.Cell.Open =>
+    match right with
+    | family.Cell.Open => ok (family.Decision.Done family.Cell.Open)
+    | family.Cell.Empty => ok (family.Decision.Done family.Cell.Empty)
+    | family.Cell.Point x y => family.restrict x y family.Cell.Open
+    | family.Cell.Identity => ok (family.Decision.Done family.Cell.Open)
+    | family.Cell.Product _ _ _ _ => ok (family.Decision.Done family.Cell.Open)
+  | family.Cell.Empty => ok (family.Decision.Done family.Cell.Empty)
+  | family.Cell.Point x y =>
+    match right with
+    | family.Cell.Open => family.restrict x y family.Cell.Open
+    | family.Cell.Empty => ok (family.Decision.Done family.Cell.Empty)
+    | family.Cell.Point _ _ => family.restrict x y right
+    | family.Cell.Identity => family.restrict x y family.Cell.Identity
+    | family.Cell.Product _ _ _ _ => family.restrict x y right
+  | family.Cell.Identity =>
+    match right with
+    | family.Cell.Open => ok (family.Decision.Done family.Cell.Open)
+    | family.Cell.Empty => ok (family.Decision.Done family.Cell.Empty)
+    | family.Cell.Point x y => family.restrict x y family.Cell.Identity
+    | family.Cell.Identity => ok (family.Decision.Done family.Cell.Open)
+    | family.Cell.Product _ _ _ _ => ok (family.Decision.Done family.Cell.Open)
+  | family.Cell.Product _ _ _ _ =>
+    match right with
+    | family.Cell.Open => ok (family.Decision.Done family.Cell.Open)
+    | family.Cell.Empty => ok (family.Decision.Done family.Cell.Empty)
+    | family.Cell.Point x y => family.restrict x y left
+    | family.Cell.Identity => ok (family.Decision.Done family.Cell.Open)
+    | family.Cell.Product _ _ _ _ => ok (family.Decision.Done family.Cell.Open)
+
+/-- [rwlog_driver::family::read]:
+    Source: 'driver/src/family.rs', lines 108:0-113:1 -/
+def family.read
+  (cells : Slice family.Cell) (id : Std.Usize) : Result family.Cell := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice family.Cell)
+      cells id
+  match o with
+  | none => ok family.Cell.Open
+  | some value => ok value
+
+/-- [rwlog_driver::family::{rwlog_driver::family::Probe}::step]:
+    Source: 'driver/src/family.rs', lines 116:4-146:5
+    Visibility: public -/
+def family.Probe.step
+  (self : family.Probe) (terms : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (cells : Slice family.Cell) :
+  Result family.Decision
+  := do
+  match self.layer with
+  | family.Cell.Open => ok (family.Decision.Done family.Cell.Open)
+  | family.Cell.Empty => ok (family.Decision.Done family.Cell.Open)
+  | family.Cell.Point _ _ => ok (family.Decision.Done family.Cell.Open)
+  | family.Cell.Identity => ok (family.Decision.Done family.Cell.Open)
+  | family.Cell.Product a b tail _ =>
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
+        Std.Usize × Std.Usize)) terms self.current
+    match o with
+    | none => ok (family.Decision.Done family.Cell.Open)
+    | some t =>
+      let (tag, head, arg) := t
+      if tag != 2#u8
+      then ok (family.Decision.Done family.Cell.Empty)
+      else
+        let o1 ←
+          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8
+            × Std.Usize × Std.Usize)) terms head
+        match o1 with
+        | none => ok (family.Decision.Done family.Cell.Open)
+        | some t1 =>
+          let (kind, «name», _) := t1
+          if kind != 1#u8
+          then ok (family.Decision.Done family.Cell.Empty)
+          else
+            if a != «name»
+            then
+              if b != «name»
+              then ok (family.Decision.Done family.Cell.Empty)
+              else
+                match tail with
+                | none =>
+                  if self.base = arg
+                  then
+                    let (i, i1) := self.point
+                    ok (family.Decision.Done (family.Cell.Point i i1))
+                  else ok (family.Decision.Done family.Cell.Empty)
+                | some id =>
+                  let c ← family.read cells id
+                  ok (family.Decision.More
+                    { self with current := arg, layer := c })
+            else
+              match tail with
+              | none =>
+                if self.base = arg
+                then
+                  let (i, i1) := self.point
+                  ok (family.Decision.Done (family.Cell.Point i i1))
+                else ok (family.Decision.Done family.Cell.Empty)
+              | some id =>
+                let c ← family.read cells id
+                ok (family.Decision.More
+                  { self with current := arg, layer := c })
+
+/-- [rwlog_driver::family::leaf]:
+    Source: 'driver/src/family.rs', lines 149:0-170:1 -/
+def family.leaf
+  (terms : Slice (Std.U8 × Std.Usize × Std.Usize)) (ground : Slice Bool)
+  (x : Std.Usize) (y : Std.Usize) :
+  Result family.Cell
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool) ground x
+  match o with
+  | none =>
+    let o1 ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
+        Std.Usize × Std.Usize)) terms x
+    match o1 with
+    | none => ok family.Cell.Open
+    | some t =>
+      let (i, _, _) := t
+      match i with
+      | 0#uscalar =>
+        if x = y
+        then ok family.Cell.Identity
+        else
+          let o2 ←
+            core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8
+              × Std.Usize × Std.Usize)) terms y
+          match o2 with
+          | none => ok family.Cell.Open
+          | some t1 =>
+            let (i1, f, arg) := t1
+            match i1 with
+            | 2#uscalar =>
+              if arg = x
+              then
+                let o3 ←
+                  core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+                    (Std.U8 × Std.Usize × Std.Usize)) terms f
+                match o3 with
+                | none => ok family.Cell.Open
+                | some t2 =>
+                  let (i2, «name», _) := t2
+                  match i2 with
+                  | 1#uscalar =>
+                    ok (family.Cell.Product «name» «name» none false)
+                  | _ => ok family.Cell.Open
+              else ok family.Cell.Open
+            | _ => ok family.Cell.Open
+      | _ => ok family.Cell.Open
+  | some b =>
+    if b
+    then
+      let o1 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool)
+          ground y
+      match o1 with
+      | none =>
+        let o2 ←
+          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8
+            × Std.Usize × Std.Usize)) terms x
+        match o2 with
+        | none => ok family.Cell.Open
+        | some t =>
+          let (i, _, _) := t
+          match i with
+          | 0#uscalar =>
+            if x = y
+            then ok family.Cell.Identity
+            else
+              let o3 ←
+                core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+                  (Std.U8 × Std.Usize × Std.Usize)) terms y
+              match o3 with
+              | none => ok family.Cell.Open
+              | some t1 =>
+                let (i1, f, arg) := t1
+                match i1 with
+                | 2#uscalar =>
+                  if arg = x
+                  then
+                    let o4 ←
+                      core.slice.Slice.get
+                        (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
+                        Std.Usize × Std.Usize)) terms f
+                    match o4 with
+                    | none => ok family.Cell.Open
+                    | some t2 =>
+                      let (i2, «name», _) := t2
+                      match i2 with
+                      | 1#uscalar =>
+                        ok (family.Cell.Product «name» «name» none false)
+                      | _ => ok family.Cell.Open
+                  else ok family.Cell.Open
+                | _ => ok family.Cell.Open
+          | _ => ok family.Cell.Open
+      | some b1 =>
+        if b1
+        then ok (family.Cell.Point x y)
+        else
+          let o2 ←
+            core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8
+              × Std.Usize × Std.Usize)) terms x
+          match o2 with
+          | none => ok family.Cell.Open
+          | some t =>
+            let (i, _, _) := t
+            match i with
+            | 0#uscalar =>
+              if x = y
+              then ok family.Cell.Identity
+              else
+                let o3 ←
+                  core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+                    (Std.U8 × Std.Usize × Std.Usize)) terms y
+                match o3 with
+                | none => ok family.Cell.Open
+                | some t1 =>
+                  let (i1, f, arg) := t1
+                  match i1 with
+                  | 2#uscalar =>
+                    if arg = x
+                    then
+                      let o4 ←
+                        core.slice.Slice.get
+                          (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
+                          Std.Usize × Std.Usize)) terms f
+                      match o4 with
+                      | none => ok family.Cell.Open
+                      | some t2 =>
+                        let (i2, «name», _) := t2
+                        match i2 with
+                        | 1#uscalar =>
+                          ok (family.Cell.Product «name» «name» none false)
+                        | _ => ok family.Cell.Open
+                    else ok family.Cell.Open
+                  | _ => ok family.Cell.Open
+            | _ => ok family.Cell.Open
+    else
+      let o1 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
+          Std.Usize × Std.Usize)) terms x
+      match o1 with
+      | none => ok family.Cell.Open
+      | some t =>
+        let (i, _, _) := t
+        match i with
+        | 0#uscalar =>
+          if x = y
+          then ok family.Cell.Identity
+          else
+            let o2 ←
+              core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+                (Std.U8 × Std.Usize × Std.Usize)) terms y
+            match o2 with
+            | none => ok family.Cell.Open
+            | some t1 =>
+              let (i1, f, arg) := t1
+              match i1 with
+              | 2#uscalar =>
+                if arg = x
+                then
+                  let o3 ←
+                    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+                      (Std.U8 × Std.Usize × Std.Usize)) terms f
+                  match o3 with
+                  | none => ok family.Cell.Open
+                  | some t2 =>
+                    let (i2, «name», _) := t2
+                    match i2 with
+                    | 1#uscalar =>
+                      ok (family.Cell.Product «name» «name» none false)
+                    | _ => ok family.Cell.Open
+                else ok family.Cell.Open
+              | _ => ok family.Cell.Open
+        | _ => ok family.Cell.Open
+
+/-- [rwlog_driver::family::lower]:
+    Source: 'driver/src/family.rs', lines 172:0-191:1 -/
+def family.lower
+  (cells : Slice family.Cell)
+  (terms : Slice (Std.U8 × Std.Usize × Std.Usize)) (ground : Slice Bool)
+  (record : (Std.U8 × Std.Usize × Std.Usize × Std.Usize × Std.Usize)) :
+  Result family.Decision
+  := do
+  let (op, x, y, first, «end») := record
+  match op with
+  | 0#uscalar => ok (family.Decision.Done family.Cell.Empty)
+  | 1#uscalar =>
+    if first = «end»
+    then
+      let value ← family.leaf terms ground x y
+      ok (family.Decision.Done value)
+    else ok (family.Decision.Done family.Cell.Open)
+  | 2#uscalar =>
+    let c ← family.read cells x
+    let c1 ← family.read cells y
+    let value ← family.Cell.union c c1
+    ok (family.Decision.Done value)
+  | 3#uscalar =>
+    let c ← family.read cells x
+    let c1 ← family.read cells y
+    family.meet c c1
+  | 4#uscalar =>
+    let c ← family.read cells x
+    let c1 ← family.read cells y
+    let value ← family.Cell.compose c x c1
+    ok (family.Decision.Done value)
+  | 5#uscalar =>
+    let c ← family.read cells x
+    let value ← family.Cell.converse c
+    ok (family.Decision.Done value)
+  | 6#uscalar =>
+    let value ← family.read cells x
+    ok (family.Decision.Done value)
+  | _ => ok (family.Decision.Done family.Cell.Open)
+
+/-- [rwlog_driver::family::{rwlog_driver::family::Table}::new]:
+    Source: 'driver/src/family.rs', lines 199:4-204:5
+    Visibility: public -/
+def family.Table.new : Result family.Table := do
+  ok { cells := (alloc.vec.Vec.new family.Cell), pending := none }
+
+/-- [rwlog_driver::family::{rwlog_driver::family::Table}::len]:
+    Source: 'driver/src/family.rs', lines 206:4-208:5
+    Visibility: public -/
+def family.Table.len (self : family.Table) : Result Std.Usize := do
+  ok (alloc.vec.Vec.len self.cells)
+
+/-- [rwlog_driver::family::{rwlog_driver::family::Table}::cell]:
+    Source: 'driver/src/family.rs', lines 210:4-212:5
+    Visibility: public -/
+def family.Table.cell
+  (self : family.Table) (position : Std.Usize) : Result family.Cell := do
+  let s := alloc.vec.Vec.deref self.cells
+  family.read s position
+
+/-- [rwlog_driver::family::{rwlog_driver::family::Table}::step]:
+    Source: 'driver/src/family.rs', lines 214:4-229:5
+    Visibility: public -/
+def family.Table.step
+  {S : Type _} (SourceInst : family.Source S) (self : family.Table)
+  (source : S) :
+  Result family.Table
+  := do
+  let decision ←
+    match self.pending with
+    | none =>
+      do
+      let i := alloc.vec.Vec.len self.cells
+      let o ← SourceInst.record source i
+      match o with
+      | none => ok (family.Decision.Done family.Cell.Open)
+      | some record =>
+        let s := alloc.vec.Vec.deref self.cells
+        let s1 ← SourceInst.terms source
+        let s2 ← SourceInst.ground source
+        family.lower s s1 s2 record
+    | some probe =>
+      do
+      let s ← SourceInst.terms source
+      let s1 := alloc.vec.Vec.deref self.cells
+      family.Probe.step probe s s1
+  match decision with
+  | family.Decision.Done value =>
+    let v ← alloc.vec.Vec.push self.cells value
+    ok { cells := v, pending := none }
+  | family.Decision.More probe => ok { self with pending := (some probe) }
+
 /-- [rwlog_driver::{rwlog_driver::Cursor<G, R>}::start]:
-    Source: 'driver/src/lib.rs', lines 23:4-26:5
+    Source: 'driver/src/lib.rs', lines 24:4-27:5
     Visibility: public -/
 def Cursor.start
   {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
@@ -34,7 +609,7 @@ def Cursor.start
   ok { gate, graph }
 
 /-- [rwlog_driver::{rwlog_driver::Cursor<G, R>}::advance]:
-    Source: 'driver/src/lib.rs', lines 28:4-32:5
+    Source: 'driver/src/lib.rs', lines 29:4-33:5
     Visibility: public -/
 def Cursor.advance
   {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
@@ -47,5 +622,132 @@ def Cursor.advance
   let i ← ProtectedInst.slots report
   let ((probes, reuses), t1) ← RelationalInst.advance self.graph t i
   ok ((report, probes, reuses), { gate := t, graph := t1 })
+
+/-- [rwlog_driver::{rwlog_driver::family::Cell}::exact]:
+    Source: 'driver/src/lib.rs', lines 64:4-66:5
+    Visibility: public -/
+def Cell.exact (self : family.Cell) : Result Bool := do
+  let b ←
+    match self with
+    | family.Cell.Open => ok true
+    | family.Cell.Empty => ok false
+    | family.Cell.Point _ _ => ok false
+    | family.Cell.Identity => ok false
+    | family.Cell.Product _ _ _ _ => ok false
+  ok (¬ b)
+
+/-- [rwlog_driver::{rwlog_driver::family::Cell}::width]:
+    Source: 'driver/src/lib.rs', lines 68:4-73:5 -/
+def Cell.width (self : family.Cell) : Result Std.U128 := do
+  match self with
+  | family.Cell.Open => ok 0#u128
+  | family.Cell.Empty => ok 0#u128
+  | family.Cell.Point _ _ => ok 1#u128
+  | family.Cell.Identity => ok 1#u128
+  | family.Cell.Product _ _ _ _ => ok 1#u128
+
+/-- [rwlog_driver::{rwlog_driver::family::Cell}::count]:
+    Source: 'driver/src/lib.rs', lines 75:4-77:5
+    Visibility: public -/
+def Cell.count (self : family.Cell) (rows : Std.Usize) : Result Std.U128 := do
+  let i ← lift (UScalar.cast .U128 rows)
+  let i1 ← Cell.width self
+  i + i1
+
+/-- [rwlog_driver::{rwlog_driver::family::Cell}::entry]:
+    Source: 'driver/src/lib.rs', lines 79:4-87:5
+    Visibility: public -/
+def Cell.entry
+  (self : family.Cell) (rows : Std.Usize) (index : Std.Usize) :
+  Result Entry
+  := do
+  if index < rows
+  then ok (Entry.Row index)
+  else
+    if index = rows
+    then
+      let i ← Cell.width self
+      if i != 0#u128
+      then ok (Entry.Family self)
+      else ok Entry.Missing
+    else ok Entry.Missing
+
+/-- [rwlog_driver::{rwlog_driver::Query<G, R>}::start]:
+    Source: 'driver/src/lib.rs', lines 91:4-96:5
+    Visibility: public -/
+def Query.start
+  {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
+  Protected G Clause0_Report) (familySourceInst : family.Source G)
+  (CountersInst : Counters G Clause0_Report) (RelationalInst : Relational R G)
+  (gate : G) :
+  Result (Query G R)
+  := do
+  let c ← Cursor.start ProtectedInst RelationalInst gate
+  let t ← family.Table.new
+  ok { cursor := c, table := t }
+
+/-- [rwlog_driver::{rwlog_driver::Query<G, R>}::result]:
+    Source: 'driver/src/lib.rs', lines 98:4-100:5
+    Visibility: public -/
+def Query.result
+  {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
+  Protected G Clause0_Report) (familySourceInst : family.Source G)
+  (CountersInst : Counters G Clause0_Report) (RelationalInst : Relational R G)
+  (self : Query G R) :
+  Result family.Cell
+  := do
+  let i ← ProtectedInst.root self.cursor.gate
+  family.Table.cell self.table i
+
+/-- [rwlog_driver::{rwlog_driver::Query<G, R>}::advance]:
+    Source: 'driver/src/lib.rs', lines 106:4-131:5
+    Visibility: public -/
+def Query.advance
+  {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
+  Protected G Clause0_Report) (familySourceInst : family.Source G)
+  (CountersInst : Counters G Clause0_Report) (RelationalInst : Relational R G)
+  (self : Query G R) (work : Std.Usize) :
+  Result ((Receipt Clause0_Report) × (Query G R))
+  := do
+  let root ← ProtectedInst.root self.cursor.gate
+  let old ← family.Table.cell self.table root
+  let i ← family.Table.len self.table
+  let b ← Cell.exact old
+  let grant ←
+    if b
+    then ok 0#usize
+    else
+      if i <= root
+      then if work != 0#usize
+           then ok 1#usize
+           else ok work
+      else ok work
+  let ((reference, probes, reuses), c) ←
+    Cursor.advance ProtectedInst RelationalInst self.cursor grant
+  let (spent, first, «end») ← CountersInst.counters c.gate reference
+  let t ←
+    if i <= root
+    then
+      if spent != 0#usize
+      then family.Table.step familySourceInst self.table c.gate
+      else ok self.table
+    else ok self.table
+  let new ← family.Table.cell t root
+  let b1 ← Cell.exact new
+  let i1 ← Cell.count old first
+  let i2 ← Cell.count new «end»
+  ok ({ reference, probes, reuses, exact := b1, first := i1, «end» := i2 },
+    { cursor := c, table := t })
+
+/-- [rwlog_driver::status]:
+    Source: 'driver/src/lib.rs', lines 135:0-141:1
+    Visibility: public -/
+def status
+  {T : Type _} (exact : Bool) («protected» : T) (complete : T) :
+  Result T
+  := do
+  if exact
+  then ok complete
+  else ok «protected»
 
 end rwlog_driver

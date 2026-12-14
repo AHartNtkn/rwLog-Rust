@@ -330,7 +330,13 @@ impl<F> Execution<F> {
             }
             let layout = &mut task.layout;
             let step = if layout.mixed {
-                if !layout.prepare(region, &mut task.input.arena, &mut task.join) {
+                if !layout.prepare(
+                    region,
+                    &mut task.input.arena,
+                    &mut task.join,
+                    patterns.terms(),
+                    &self.tables,
+                ) {
                     return (false, false);
                 }
                 task.join

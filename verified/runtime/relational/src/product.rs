@@ -6,6 +6,7 @@
 use crate::demand::{Patterns, Table};
 use crate::join::Join;
 use crate::planner::Region;
+use crate::restriction::Domains;
 use crate::trie::Trie;
 
 pub type Record = (u8, usize, usize);
@@ -58,6 +59,10 @@ pub(crate) struct Layout {
     pub(crate) projection: Vec<usize>,
     ports: Vec<usize>,
     selectors: Vec<usize>,
+    domains: Domains,
+    ordered: Vec<usize>,
+    visited: Vec<bool>,
+    ranked: usize,
     slot: usize,
     factor: usize,
     label: usize,
@@ -73,6 +78,10 @@ impl Layout {
             projection: Vec::new(),
             ports: Vec::new(),
             selectors: Vec::new(),
+            domains: Domains::new(),
+            ordered: Vec::new(),
+            visited: Vec::new(),
+            ranked: 0,
             slot: 0,
             factor: 0,
             label: 0,
@@ -85,10 +94,53 @@ impl Layout {
         self.incidence.push(bucket);
     }
 
+    fn schedule(&mut self, id: usize) {
+        if !self.visited[id] {
+            self.visited[id] = true;
+            self.ordered.push(id);
+        }
+    }
+
+    // The solver consumes equations in reverse. Import the most recently
+    // determined subterms first so the solver starts at the restriction
+    // and avoids rescanning a growing constructor chain for each binding.
+    fn rank(&mut self, region: &Region) -> bool {
+        if self.visited.len() < self.unions.len() {
+            self.visited.push(false);
+            return false;
+        }
+        let count = self.domains.agenda.len();
+        if self.ranked < count {
+            let (port, _) = self.domains.agenda[count - self.ranked - 1];
+            let ids = &region.incidence[port];
+            let mut i = 0;
+            while i < ids.len() {
+                self.schedule(ids[i]);
+                i += 1;
+            }
+            self.ranked += 1;
+            return false;
+        }
+        if self.ordered.len() < self.unions.len() {
+            self.schedule(self.ranked - count);
+            self.ranked += 1;
+            return false;
+        }
+        true
+    }
+
     /// Retain a shared port once regardless of the number of factors that
     /// constrain it. The selectors come after all finite assignments.
-    pub(crate) fn prepare(&mut self, region: &Region, arena: &mut Trie, cursor: &mut Join) -> bool {
+    pub(crate) fn prepare(
+        &mut self,
+        region: &Region,
+        arena: &mut Trie,
+        cursor: &mut Join,
+        source: &[Record],
+        tables: &[Table],
+    ) -> bool {
         if self.slot < region.incidence.len() {
+            self.domains.roots.push(None);
             let bucket = &region.incidence[self.slot];
             let mut finite = Vec::new();
             let mut i = 0;
@@ -96,6 +148,12 @@ impl Layout {
                 let id = bucket[i];
                 if !self.unions[id].symbolic {
                     finite.push(id);
+                    self.domains.seed(
+                        self.slot,
+                        &self.unions[id],
+                        &region.factors[id].arguments,
+                        tables,
+                    );
                 }
                 i += 1;
             }
@@ -106,21 +164,35 @@ impl Layout {
             self.slot += 1;
             return false;
         }
+        if !self.domains.propagate(source, region, &self.unions, tables) {
+            return false;
+        }
+        if !self.rank(region) {
+            return false;
+        }
         if self.factor == self.unions.len() {
             return true;
         }
-        let union = &self.unions[self.factor];
+        let id = self.ordered[self.factor];
+        let union = &self.unions[id];
         if union.symbolic {
             if self.label == 0 {
                 self.root = arena.root();
                 let mut bucket = Vec::new();
                 bucket.push(cursor.add_factor(self.root));
-                self.selectors.push(self.factor);
+                self.selectors.push(id);
                 self.expose(bucket);
             }
-            arena.extend(self.root, self.label);
+            if self.domains.admits(
+                self.unions[id].items[self.label],
+                &region.factors[id].arguments,
+                source,
+                tables,
+            ) {
+                arena.extend(self.root, self.label);
+            }
             self.label += 1;
-            if self.label < self.unions[self.factor].items.len() {
+            if self.label < self.unions[id].items.len() {
                 return false;
             }
             self.label = 0;
