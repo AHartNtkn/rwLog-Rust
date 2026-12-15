@@ -10,10 +10,12 @@ namespace RwLogVerified.Live
 open Aeneas Aeneas.Std Result rwlog_certificate rwlog_driver Component
 open DirectReference (resident scratch resident_step scratch_step)
 open SourceCertificate (RawProgram RawExpr returnedBind)
-open Closure (nodes capacity limit)
+open Closure (nodes width limit)
 
 def entries (s : State) : Nat :=
-  s.tables.store.bits.val.length + (gateOf s).published.val.length +
+  s.tables.store.bits.val.length + s.tables.slots.val.length + s.tables.jobs.val.length +
+    (s.tables.slots.val.map (fun slot => slot.listeners.val.length)).sum +
+    (gateOf s).published.val.length +
     resident (gateOf s).reference + scratch (gateOf s).reference
 
 private theorem initial {s : State} {input : machine.Input} {admitted : gate.AdmittedSource}
@@ -21,16 +23,17 @@ private theorem initial {s : State} {input : machine.Input} {admitted : gate.Adm
     (started : start ⟨admitted⟩ = .ok (.Component s)) :
     resident (gateOf s).reference = nodes input + 1 ∧ scratch (gateOf s).reference = 0 ∧
       inputOf s = input := by
-  obtain ⟨selected, ran, _⟩ := dispatch ⟨admitted⟩
-  simp only [start, runtime.Runtime.start, ran, bind_ok] at started
+  simp only [start, runtime.Runtime.start] at started
+  obtain ⟨_, _, chosen⟩ := returnedBind started
+  obtain ⟨selected, _, result⟩ := returnedBind chosen
   cases selected with
   | false =>
-    simp only [Bool.false_eq_true, ite_false] at started
-    obtain ⟨_, _, same⟩ := returnedBind started
+    simp only [Bool.false_eq_true, ite_false] at result
+    obtain ⟨_, _, same⟩ := returnedBind result
     cases Result.ok_injective same
   | true =>
-    simp only [ite_true] at started
-    obtain ⟨tables, _, same⟩ := returnedBind started
+    simp only [ite_true] at result
+    obtain ⟨tables, _, same⟩ := returnedBind result
     cases Result.ok_injective same
     have fresh := DirectReference.new_spec input
     rw [created, WP.spec_ok] at fresh
@@ -38,9 +41,26 @@ private theorem initial {s : State} {input : machine.Input} {admitted : gate.Adm
     simp [resident, scratch, gateOf, inputOf, nodes, phase, terms, guards, rows, cache,
       frames, products, values, src]
 
-/-- Every prefix of the extracted public driver, including prefixes before
-a completed sweep. The three growing parts of the protected path are row
-handles, persistent reference vectors and active phase scratch storage. -/
+/-- Instance-specific service bound on every public trace. Allocation is
+charged separately from root enumeration, first requests and publications. -/
+theorem reached_work {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
+    {ctx : Factor.Context} {s : State} {d : Driver} {used : Nat}
+    (init : Component.Started ctx raw query tape s)
+    (run : Run (.Component s) used d) :
+    ∃ t, d = .Component t ∧ used ≤ t.tables.store.bits.val.length +
+      2 * (width (inputOf s) * width (inputOf s)) +
+      16 * width (inputOf s) * Closure.requests t.tables + t.tables.store.bits.val.count true := by
+  obtain ⟨t, rfl, ran⟩ := run.component
+  obtain ⟨_, good, clock⟩ := init.keeps ran
+  have bound := good.cost.reached
+  rw [ran.stable] at bound
+  refine ⟨t, rfl, ?_⟩
+  unfold Closure.clock at clock
+  omega
+
+/-- Storage along every prefix of the public driver. The job vector includes
+consumed entries. Slot headers plus all suspended continuations cost at most
+one entry per paid slot, since allocation and subscription are disjoint. -/
 theorem finite_space {Reader : Type} {view : source.NameBytes Reader} {reader : Reader}
     {raw : RawProgram} {query : RawExpr} {input : machine.Input} {claims : gate.SourceClaims}
     {admitted : gate.AdmittedSource} {sorts : SortTransfer.NumericDeclarations}
@@ -52,12 +72,18 @@ theorem finite_space {Reader : Type} {view : source.NameBytes Reader} {reader : 
     (init : Component.Started ctx raw query (Gate.inputTape input claims) s)
     (run : Run (.Component s) used d) :
     ∃ t, d = .Component t ∧ used ≤ limit input ∧
-      entries t ≤ nodes input + 1 + capacity input + 8 * used := by
+      entries t ≤ nodes input + 2 + 11 * used := by
   obtain ⟨_, _, created, _⟩ := Gate.start_source bytesAt checked
   obtain ⟨base, empty, same⟩ := initial created started
   obtain ⟨t, rfl, ran⟩ := run.component
-  obtain ⟨paid, table, _⟩ := init.resources ran
-  rw [same] at paid table
+  obtain ⟨paid, _, _⟩ := init.resources ran
+  obtain ⟨_, good, clock⟩ := init.keeps ran
+  have cost := good.cost
+  have jobs := good.agenda
+  rw [same] at paid
+  have slots := cost.slots
+  have listeners := cost.sum
+  unfold Closure.clock at clock
   have handles := ran.row_bound
   rw [init.checked.empty, List.length_nil] at handles
   have heap := ran.budget.growth (measure := resident) (cost := 4) resident_step

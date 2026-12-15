@@ -22,12 +22,12 @@ set_option maxRecDepth 2048
 namespace rwlog_driver
 
 /-- [rwlog_driver::closure::{rwlog_driver::closure::Store}::new]:
-    Source: 'driver/src/closure.rs', lines 15:4-17:5 -/
+    Source: 'driver/src/closure.rs', lines 14:4-16:5 -/
 def closure.Store.new : Result closure.Store := do
   ok { bits := (alloc.vec.Vec.new Bool) }
 
 /-- [rwlog_driver::closure::{rwlog_driver::closure::Store}::has]:
-    Source: 'driver/src/closure.rs', lines 19:4-27:5
+    Source: 'driver/src/closure.rs', lines 18:4-26:5
     Visibility: public -/
 def closure.Store.has
   (self : closure.Store) (width : Std.Usize) (node : Std.Usize) (x : Std.Usize)
@@ -56,58 +56,8 @@ def closure.Store.has
           alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool)
             self.bits i6
 
-/-- [rwlog_driver::closure::{rwlog_driver::closure::Store}::insert]:
-    Source: 'driver/src/closure.rs', lines 29:4-36:5 -/
-def closure.Store.insert
-  (self : closure.Store) (key : Std.Usize) :
-  Result (Bool × closure.Store)
-  := do
-  let b ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool) 
-      self.bits key
-  if b
-  then ok (false, self)
-  else
-    let (_, index_mut_back) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Bool)
-        self.bits key
-    let v := index_mut_back true
-    ok (true, { bits := v })
-
-/-- [rwlog_driver::closure::{rwlog_driver::closure::Store}::fires]:
-    Source: 'driver/src/closure.rs', lines 38:4-49:5 -/
-def closure.Store.fires
-  (self : closure.Store) (width : Std.Usize)
-  (record : (Std.U8 × Std.Usize × Std.Usize × Std.Usize × Std.Usize))
-  (x : Std.Usize) (y : Std.Usize) (m : Std.Usize) :
-  Result Bool
-  := do
-  let (op, a, b, _, _) := record
-  match op with
-  | 1#uscalar => if x = a
-                 then ok (y = b)
-                 else ok false
-  | 2#uscalar =>
-    let b1 ← closure.Store.has self width a x y
-    if b1
-    then ok true
-    else closure.Store.has self width b x y
-  | 3#uscalar =>
-    let b1 ← closure.Store.has self width a x y
-    if b1
-    then closure.Store.has self width b x y
-    else ok false
-  | 4#uscalar =>
-    let b1 ← closure.Store.has self width a x m
-    if b1
-    then closure.Store.has self width b m y
-    else ok false
-  | 5#uscalar => closure.Store.has self width a y x
-  | 6#uscalar => closure.Store.has self width a x y
-  | _ => ok false
-
 /-- [rwlog_driver::closure::marked]:
-    Source: 'driver/src/closure.rs', lines 52:0-58:1 -/
+    Source: 'driver/src/closure.rs', lines 29:0-35:1 -/
 def closure.marked (flags : Slice Bool) (id : Std.Usize) : Result Bool := do
   let o ←
     core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool) flags id
@@ -116,7 +66,7 @@ def closure.marked (flags : Slice Bool) (id : Std.Usize) : Result Bool := do
   | some yes => ok yes
 
 /-- [rwlog_driver::closure::admissible]:
-    Source: 'driver/src/closure.rs', lines 60:0-66:1 -/
+    Source: 'driver/src/closure.rs', lines 37:0-43:1 -/
 def closure.admissible
   (ground : Slice Bool)
   (record : (Std.U8 × Std.Usize × Std.Usize × Std.Usize × Std.Usize)) :
@@ -135,104 +85,576 @@ def closure.admissible
     else ok false
 
 /-- [rwlog_driver::closure::{rwlog_driver::closure::Tables}::new]:
-    Source: 'driver/src/closure.rs', lines 77:4-85:5
+    Source: 'driver/src/closure.rs', lines 54:4-64:5
     Visibility: public -/
 def closure.Tables.new : Result closure.Tables := do
+  let jobs ←
+    alloc.vec.Vec.push (alloc.vec.Vec.new demand.Job) (demand.Job.Roots 0#usize
+      0#usize)
   let s ← closure.Store.new
   ok
     {
       store := s,
+      slots := (alloc.vec.Vec.new demand.Slot),
+      jobs,
       next := 0#usize,
-      changed := false,
-      closed := false,
-      declined := false
+      closed := false
     }
 
+/-- [rwlog_driver::leaf::prepend]:
+    Source: 'driver/src/leaf.rs', lines 4:0-12:1 -/
+def leaf.prepend
+  (terms : Slice (Std.U8 × Std.Usize × Std.Usize)) (a : Std.Usize)
+  (b : Std.Usize) (x : Std.Usize) (y : Std.Usize) :
+  Result Bool
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
+      Std.Usize × Std.Usize)) terms y
+  match o with
+  | none => ok false
+  | some t =>
+    let (i, head, arg) := t
+    match i with
+    | 2#uscalar =>
+      let o1 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
+          Std.Usize × Std.Usize)) terms head
+      match o1 with
+      | none => ok false
+      | some t1 =>
+        let (i1, «name», _) := t1
+        match i1 with
+        | 1#uscalar =>
+          if arg = x
+          then if «name» = a
+               then ok true
+               else ok («name» = b)
+          else ok false
+        | _ => ok false
+    | _ => ok false
+
+/-- [rwlog_driver::family::leaf]:
+    Source: 'driver/src/family.rs', lines 149:0-170:1 -/
+def family.leaf
+  (terms : Slice (Std.U8 × Std.Usize × Std.Usize)) (ground : Slice Bool)
+  (x : Std.Usize) (y : Std.Usize) :
+  Result family.Cell
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool) ground x
+  match o with
+  | none =>
+    let o1 ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
+        Std.Usize × Std.Usize)) terms x
+    match o1 with
+    | none => ok family.Cell.Open
+    | some t =>
+      let (i, _, _) := t
+      match i with
+      | 0#uscalar =>
+        if x = y
+        then ok family.Cell.Identity
+        else
+          let o2 ←
+            core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8
+              × Std.Usize × Std.Usize)) terms y
+          match o2 with
+          | none => ok family.Cell.Open
+          | some t1 =>
+            let (i1, f, arg) := t1
+            match i1 with
+            | 2#uscalar =>
+              if arg = x
+              then
+                let o3 ←
+                  core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+                    (Std.U8 × Std.Usize × Std.Usize)) terms f
+                match o3 with
+                | none => ok family.Cell.Open
+                | some t2 =>
+                  let (i2, «name», _) := t2
+                  match i2 with
+                  | 1#uscalar =>
+                    ok (family.Cell.Product «name» «name» none false)
+                  | _ => ok family.Cell.Open
+              else ok family.Cell.Open
+            | _ => ok family.Cell.Open
+      | _ => ok family.Cell.Open
+  | some b =>
+    if b
+    then
+      let o1 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool)
+          ground y
+      match o1 with
+      | none =>
+        let o2 ←
+          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8
+            × Std.Usize × Std.Usize)) terms x
+        match o2 with
+        | none => ok family.Cell.Open
+        | some t =>
+          let (i, _, _) := t
+          match i with
+          | 0#uscalar =>
+            if x = y
+            then ok family.Cell.Identity
+            else
+              let o3 ←
+                core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+                  (Std.U8 × Std.Usize × Std.Usize)) terms y
+              match o3 with
+              | none => ok family.Cell.Open
+              | some t1 =>
+                let (i1, f, arg) := t1
+                match i1 with
+                | 2#uscalar =>
+                  if arg = x
+                  then
+                    let o4 ←
+                      core.slice.Slice.get
+                        (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
+                        Std.Usize × Std.Usize)) terms f
+                    match o4 with
+                    | none => ok family.Cell.Open
+                    | some t2 =>
+                      let (i2, «name», _) := t2
+                      match i2 with
+                      | 1#uscalar =>
+                        ok (family.Cell.Product «name» «name» none false)
+                      | _ => ok family.Cell.Open
+                  else ok family.Cell.Open
+                | _ => ok family.Cell.Open
+          | _ => ok family.Cell.Open
+      | some b1 =>
+        if b1
+        then ok (family.Cell.Point x y)
+        else
+          let o2 ←
+            core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8
+              × Std.Usize × Std.Usize)) terms x
+          match o2 with
+          | none => ok family.Cell.Open
+          | some t =>
+            let (i, _, _) := t
+            match i with
+            | 0#uscalar =>
+              if x = y
+              then ok family.Cell.Identity
+              else
+                let o3 ←
+                  core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+                    (Std.U8 × Std.Usize × Std.Usize)) terms y
+                match o3 with
+                | none => ok family.Cell.Open
+                | some t1 =>
+                  let (i1, f, arg) := t1
+                  match i1 with
+                  | 2#uscalar =>
+                    if arg = x
+                    then
+                      let o4 ←
+                        core.slice.Slice.get
+                          (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
+                          Std.Usize × Std.Usize)) terms f
+                      match o4 with
+                      | none => ok family.Cell.Open
+                      | some t2 =>
+                        let (i2, «name», _) := t2
+                        match i2 with
+                        | 1#uscalar =>
+                          ok (family.Cell.Product «name» «name» none false)
+                        | _ => ok family.Cell.Open
+                    else ok family.Cell.Open
+                  | _ => ok family.Cell.Open
+            | _ => ok family.Cell.Open
+    else
+      let o1 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
+          Std.Usize × Std.Usize)) terms x
+      match o1 with
+      | none => ok family.Cell.Open
+      | some t =>
+        let (i, _, _) := t
+        match i with
+        | 0#uscalar =>
+          if x = y
+          then ok family.Cell.Identity
+          else
+            let o2 ←
+              core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+                (Std.U8 × Std.Usize × Std.Usize)) terms y
+            match o2 with
+            | none => ok family.Cell.Open
+            | some t1 =>
+              let (i1, f, arg) := t1
+              match i1 with
+              | 2#uscalar =>
+                if arg = x
+                then
+                  let o3 ←
+                    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+                      (Std.U8 × Std.Usize × Std.Usize)) terms f
+                  match o3 with
+                  | none => ok family.Cell.Open
+                  | some t2 =>
+                    let (i2, «name», _) := t2
+                    match i2 with
+                    | 1#uscalar =>
+                      ok (family.Cell.Product «name» «name» none false)
+                    | _ => ok family.Cell.Open
+                else ok family.Cell.Open
+              | _ => ok family.Cell.Open
+        | _ => ok family.Cell.Open
+
+/-- [rwlog_driver::leaf::accepts]:
+    Source: 'driver/src/leaf.rs', lines 15:0-25:1
+    Visibility: public -/
+def leaf.accepts
+  (terms : Slice (Std.U8 × Std.Usize × Std.Usize)) (ground : Slice Bool)
+  (a : Std.Usize) (b : Std.Usize) (x : Std.Usize) (y : Std.Usize) :
+  Result Bool
+  := do
+  let b1 ← closure.marked ground x
+  if b1
+  then
+    let b2 ← closure.marked ground y
+    if b2
+    then
+      let c ← family.leaf terms ground a b
+      match c with
+      | family.Cell.Open => ok false
+      | family.Cell.Empty => ok false
+      | family.Cell.Point l r => if l = x
+                                 then ok (r = y)
+                                 else ok false
+      | family.Cell.Identity => ok (x = y)
+      | family.Cell.Product l r o b3 =>
+        match o with
+        | none => if b3
+                  then ok false
+                  else leaf.prepend terms l r x y
+        | some _ => ok false
+    else ok false
+  else ok false
+
+/-- [rwlog_driver::demand::rule]:
+    Source: 'driver/src/demand.rs', lines 49:0-51:1 -/
+def demand.rule
+  (head : (Std.Usize × Std.Usize × Std.Usize))
+  (a : (Std.Usize × Std.Usize × Std.Usize))
+  (b : Option (Std.Usize × Std.Usize × Std.Usize)) :
+  Result demand.Job
+  := do
+  ok (demand.Job.Need a (some (head, b)))
+
+/-- [rwlog_driver::demand::join]:
+    Source: 'driver/src/demand.rs', lines 56:0-61:1 -/
+def demand.join
+  {S : Type _} (familySourceInst : family.Source S) (s : S)
+  (head : (Std.Usize × Std.Usize × Std.Usize))
+  (a : (Std.Usize × Std.Usize × Std.Usize))
+  (b : (Std.Usize × Std.Usize × Std.Usize)) :
+  Result demand.Job
+  := do
+  let (i, _, _) := b
+  let o ← familySourceInst.record s i
+  match o with
+  | none => demand.rule head a (some b)
+  | some t =>
+    let (i1, _, _, _, _) := t
+    match i1 with
+    | 1#uscalar => demand.rule head b (some a)
+    | _ => demand.rule head a (some b)
+
+/-- [rwlog_driver::demand::schedule]:
+    Source: 'driver/src/demand.rs', lines 32:0-40:1 -/
+def demand.schedule
+  (first : Option demand.Job) (second : Option demand.Job) :
+  Result demand.Effect
+  := do
+  ok { ask := false, emit := false, listen := none, first, second }
+
+/-- [rwlog_driver::demand::expand]:
+    Source: 'driver/src/demand.rs', lines 63:0-91:1 -/
+def demand.expand
+  {S : Type _} (familySourceInst : family.Source S) (s : S) (w : Std.Usize)
+  (key : (Std.Usize × Std.Usize × Std.Usize)) (m : Std.Usize)
+  (record : (Std.U8 × Std.Usize × Std.Usize × Std.Usize × Std.Usize)) :
+  Result demand.Effect
+  := do
+  let (_, x, y) := key
+  let (op, a, b, _, _) := record
+  match op with
+  | 1#uscalar =>
+    let s1 ← familySourceInst.terms s
+    let s2 ← familySourceInst.ground s
+    let b1 ← leaf.accepts s1 s2 a b x y
+    if b1
+    then demand.schedule (some (demand.Job.Emit key)) none
+    else demand.schedule none none
+  | 2#uscalar =>
+    let j ← demand.rule key (a, x, y) none
+    let j1 ← demand.rule key (b, x, y) none
+    demand.schedule (some j) (some j1)
+  | 3#uscalar =>
+    let j ← demand.join familySourceInst s key (a, x, y) (b, x, y)
+    demand.schedule (some j) none
+  | 4#uscalar =>
+    let i ← m + 1#usize
+    let more ← if i < w
+                 then ok (some (demand.Job.Expand key i))
+                 else ok none
+    let j ← demand.join familySourceInst s key (a, x, m) (b, m, y)
+    demand.schedule (some j) more
+  | 5#uscalar =>
+    let j ← demand.rule key (a, y, x) none
+    demand.schedule (some j) none
+  | 6#uscalar =>
+    let j ← demand.rule key (a, x, y) none
+    demand.schedule (some j) none
+  | _ => demand.schedule none none
+
+/-- [rwlog_driver::demand::resume]:
+    Source: 'driver/src/demand.rs', lines 42:0-47:1 -/
+def demand.resume
+  (r : ((Std.Usize × Std.Usize × Std.Usize) × (Option (Std.Usize ×
+  Std.Usize × Std.Usize)))) :
+  Result demand.Job
+  := do
+  let (t, o) := r
+  match o with
+  | none => ok (demand.Job.Emit t)
+  | some key => ok (demand.Job.Need key (some (t, none)))
+
+/-- [rwlog_driver::demand::run]:
+    Source: 'driver/src/demand.rs', lines 100:0-152:1
+    Visibility: public -/
+def demand.run
+  {S : Type _} (familySourceInst : family.Source S) (s : S) (w : Std.Usize)
+  (root : Std.Usize) (job : demand.Job) (slot : demand.Slot) (known : Bool) :
+  Result demand.Effect
+  := do
+  match job with
+  | demand.Job.Roots x y =>
+    let i ← y + 1#usize
+    let next ←
+      if i < w
+      then ok (some (demand.Job.Roots x i))
+      else
+        do
+        let i1 ← x + 1#usize
+        if i1 < w
+        then ok (some (demand.Job.Roots i1 0#usize))
+        else ok none
+    demand.schedule (some (demand.Job.Need (root, x, y) none)) next
+  | demand.Job.Expand k m =>
+    let (i, _, _) := k
+    let o ← familySourceInst.record s i
+    match o with
+    | none => demand.schedule none none
+    | some record => demand.expand familySourceInst s w k m record
+  | demand.Job.Need k continuation =>
+    let first ←
+      if slot.asked
+      then ok none
+      else ok (some (demand.Job.Expand k 0#usize))
+    match continuation with
+    | none =>
+      ok { ask := true, emit := false, listen := none, first, second := none }
+    | some r =>
+      if known
+      then
+        let j ← demand.resume r
+        ok
+          {
+            ask := true,
+            emit := false,
+            listen := none,
+            first,
+            second := (some j)
+          }
+      else
+        ok
+          {
+            ask := true,
+            emit := false,
+            listen := continuation,
+            first,
+            second := none
+          }
+  | demand.Job.Emit k =>
+    if known
+    then demand.schedule none none
+    else
+      ok
+        {
+          ask := false,
+          emit := true,
+          listen := none,
+          first := (some (demand.Job.Wake k 0#usize)),
+          second := none
+        }
+  | demand.Job.Wake k i =>
+    let s1 := alloc.vec.Vec.deref slot.listeners
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice ((Std.Usize
+        × Std.Usize × Std.Usize) × (Option (Std.Usize × Std.Usize ×
+        Std.Usize)))) s1 i
+    match o with
+    | none => demand.schedule none none
+    | some r =>
+      let j ← demand.resume r
+      let i1 ← i + 1#usize
+      demand.schedule (some j) (some (demand.Job.Wake k i1))
+
+/-- [rwlog_driver::demand::target]:
+    Source: 'driver/src/demand.rs', lines 93:0-98:1
+    Visibility: public -/
+def demand.target
+  (job : demand.Job) (root : Std.Usize) :
+  Result (Std.Usize × Std.Usize × Std.Usize)
+  := do
+  match job with
+  | demand.Job.Roots x y => ok (root, x, y)
+  | demand.Job.Expand k _ => ok k
+  | demand.Job.Need k _ => ok k
+  | demand.Job.Emit k => ok k
+  | demand.Job.Wake k _ => ok k
+
 /-- [rwlog_driver::closure::{rwlog_driver::closure::Tables}::step]:
-    Source: 'driver/src/closure.rs', lines 89:4-131:5
+    Source: 'driver/src/closure.rs', lines 68:4-110:5
     Visibility: public -/
 def closure.Tables.step
   {S : Type _} (familySourceInst : family.Source S) (ExtentInst :
-  closure.Extent S) (self : closure.Tables) (source : S) :
+  closure.Extent S) (self : closure.Tables) (source : S) (root : Std.Usize) :
   Result closure.Tables
   := do
   if self.closed
   then ok self
   else
-    if self.declined
-    then ok self
+    let s ← familySourceInst.terms source
+    let i := Slice.len s
+    let w ← i + 1#usize
+    let i1 ← ExtentInst.nodes source
+    let i2 ← i1 * w
+    let cells ← i2 * w
+    let i3 := alloc.vec.Vec.len self.store.bits
+    if i3 < cells
+    then
+      let v ← alloc.vec.Vec.push self.store.bits false
+      let v1 ←
+        alloc.vec.Vec.push self.slots
+          ({
+             asked := false,
+             listeners :=
+               (alloc.vec.Vec.new
+                 ((Std.Usize
+                 ×
+                 Std.Usize
+                 ×
+                 Std.Usize)
+                 ×
+                 (Option
+                 (Std.Usize
+                 ×
+                 Std.Usize
+                 ×
+                 Std.Usize))))
+           } : demand.Slot)
+      ok { self with store := { bits := v }, slots := v1 }
     else
-      let n ← ExtentInst.nodes source
-      let s ← familySourceInst.terms source
-      let d := Slice.len s
-      if n = 0#usize
-      then ok { self with declined := true }
-      else
-        if d = core.num.Usize.MAX
-        then ok { self with declined := true }
-        else
-          let w ← d + 1#usize
-          let i ← core.num.Usize.MAX / w
-          let i1 ← i / w
-          let i2 ← i1 / w
-          if n > i2
-          then ok { self with declined := true }
-          else
-            let i3 ← n * w
-            let cells ← i3 * w
-            let i4 := alloc.vec.Vec.len self.store.bits
-            if i4 < cells
-            then
-              let v ← alloc.vec.Vec.push self.store.bits false
-              ok { self with store := { bits := v } }
-            else
-              let key ← self.next / w
-              let i5 ← key / w
-              let i6 ← i5 / w
-              let x ← i5 % w
-              let y ← key % w
-              let m ← self.next % w
-              let o ← familySourceInst.record source i6
-              match o with
-              | none => ok { self with declined := true }
-              | some record =>
-                let s1 ← familySourceInst.ground source
-                let b ← closure.admissible s1 record
-                if b
-                then
-                  let b1 ← closure.Store.fires self.store w record x y m
-                  let (s2, b2) ←
-                    if b1
-                    then
-                      do
-                      let (b3, s3) ← closure.Store.insert self.store key
-                      let b4 ← if b3
-                                 then ok true
-                                 else ok self.changed
-                      ok (s3, b4)
-                    else ok (self.store, self.changed)
-                  let i7 ← self.next + 1#usize
-                  let i8 ← cells * w
-                  if i7 = i8
-                  then
-                    ok
-                      {
-                        self
-                          with
-                          store := s2,
-                          next := 0#usize,
-                          changed := false,
-                          closed := (¬ b2)
-                      }
-                  else ok { self with store := s2, next := i7, changed := b2 }
-                else ok { self with declined := true }
+      let job ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice demand.Job)
+          self.jobs self.next
+      let (i4, x, y) ← demand.target job root
+      let i5 ← i4 * w
+      let i6 ← i5 + x
+      let i7 ← i6 * w
+      let index ← i7 + y
+      let s1 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice demand.Slot)
+          self.slots index
+      let b ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool)
+          self.store.bits index
+      let effect ← demand.run familySourceInst source w root job s1 b
+      let v ←
+        if effect.ask
+        then
+          do
+          let (s2, index_mut_back) ←
+            alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+              demand.Slot) self.slots index
+          ok (index_mut_back { s2 with asked := true })
+        else ok self.slots
+      let v1 ←
+        if effect.emit
+        then
+          do
+          let (_, index_mut_back) ←
+            alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+              Bool) self.store.bits index
+          ok (index_mut_back true)
+        else ok self.store.bits
+      let v2 ←
+        match effect.listen with
+        | none => ok v
+        | some c =>
+          do
+          let (s2, index_mut_back) ←
+            alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+              demand.Slot) v index
+          let v3 ← alloc.vec.Vec.push s2.listeners c
+          ok (index_mut_back { s2 with listeners := v3 })
+      let v3 ←
+        match effect.first with
+        | none => ok self.jobs
+        | some a => alloc.vec.Vec.push self.jobs a
+      let v4 ←
+        match effect.second with
+        | none => ok v3
+        | some b1 => alloc.vec.Vec.push v3 b1
+      let i8 ← self.next + 1#usize
+      let i9 := alloc.vec.Vec.len v4
+      ok
+        {
+          store := { bits := v1 },
+          slots := v2,
+          jobs := v4,
+          next := i8,
+          closed := (i8 = i9)
+        }
 
 /-- [rwlog_driver::closure::{rwlog_driver::closure::Tables}::store]:
-    Source: 'driver/src/closure.rs', lines 133:4-135:5
+    Source: 'driver/src/closure.rs', lines 112:4-114:5
     Visibility: public -/
 def closure.Tables.impl.store
   (self : closure.Tables) : Result closure.Store := do
   ok self.store
+
+/-- [rwlog_driver::demand::{impl core::clone::Clone for rwlog_driver::demand::Job}::clone]:
+    Source: 'driver/src/demand.rs', lines 10:9-10:14
+    Visibility: public -/
+def demand.Job.Insts.CoreCloneClone.clone
+  (self : demand.Job) : Result demand.Job := do
+  ok self
+
+/-- Trait implementation: [rwlog_driver::demand::{impl core::clone::Clone for rwlog_driver::demand::Job}]
+    Source: 'driver/src/demand.rs', lines 10:9-10:14 -/
+@[reducible]
+def demand.Job.Insts.CoreCloneClone : core.clone.Clone demand.Job := {
+  clone := demand.Job.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_driver::demand::{impl core::marker::Copy for rwlog_driver::demand::Job}]
+    Source: 'driver/src/demand.rs', lines 10:16-10:20 -/
+@[reducible]
+def demand.Job.Insts.CoreMarkerCopy : core.marker.Copy demand.Job := {
+  cloneInst := demand.Job.Insts.CoreCloneClone
+}
 
 /-- [rwlog_driver::family::{impl core::clone::Clone for rwlog_driver::family::Cell}::clone]:
     Source: 'driver/src/family.rs', lines 13:9-13:14
@@ -542,181 +964,6 @@ def family.Probe.step
                 ok (family.Decision.More
                   { self with current := arg, layer := c })
 
-/-- [rwlog_driver::family::leaf]:
-    Source: 'driver/src/family.rs', lines 149:0-170:1 -/
-def family.leaf
-  (terms : Slice (Std.U8 × Std.Usize × Std.Usize)) (ground : Slice Bool)
-  (x : Std.Usize) (y : Std.Usize) :
-  Result family.Cell
-  := do
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool) ground x
-  match o with
-  | none =>
-    let o1 ←
-      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
-        Std.Usize × Std.Usize)) terms x
-    match o1 with
-    | none => ok family.Cell.Open
-    | some t =>
-      let (i, _, _) := t
-      match i with
-      | 0#uscalar =>
-        if x = y
-        then ok family.Cell.Identity
-        else
-          let o2 ←
-            core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8
-              × Std.Usize × Std.Usize)) terms y
-          match o2 with
-          | none => ok family.Cell.Open
-          | some t1 =>
-            let (i1, f, arg) := t1
-            match i1 with
-            | 2#uscalar =>
-              if arg = x
-              then
-                let o3 ←
-                  core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-                    (Std.U8 × Std.Usize × Std.Usize)) terms f
-                match o3 with
-                | none => ok family.Cell.Open
-                | some t2 =>
-                  let (i2, «name», _) := t2
-                  match i2 with
-                  | 1#uscalar =>
-                    ok (family.Cell.Product «name» «name» none false)
-                  | _ => ok family.Cell.Open
-              else ok family.Cell.Open
-            | _ => ok family.Cell.Open
-      | _ => ok family.Cell.Open
-  | some b =>
-    if b
-    then
-      let o1 ←
-        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool)
-          ground y
-      match o1 with
-      | none =>
-        let o2 ←
-          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8
-            × Std.Usize × Std.Usize)) terms x
-        match o2 with
-        | none => ok family.Cell.Open
-        | some t =>
-          let (i, _, _) := t
-          match i with
-          | 0#uscalar =>
-            if x = y
-            then ok family.Cell.Identity
-            else
-              let o3 ←
-                core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-                  (Std.U8 × Std.Usize × Std.Usize)) terms y
-              match o3 with
-              | none => ok family.Cell.Open
-              | some t1 =>
-                let (i1, f, arg) := t1
-                match i1 with
-                | 2#uscalar =>
-                  if arg = x
-                  then
-                    let o4 ←
-                      core.slice.Slice.get
-                        (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
-                        Std.Usize × Std.Usize)) terms f
-                    match o4 with
-                    | none => ok family.Cell.Open
-                    | some t2 =>
-                      let (i2, «name», _) := t2
-                      match i2 with
-                      | 1#uscalar =>
-                        ok (family.Cell.Product «name» «name» none false)
-                      | _ => ok family.Cell.Open
-                  else ok family.Cell.Open
-                | _ => ok family.Cell.Open
-          | _ => ok family.Cell.Open
-      | some b1 =>
-        if b1
-        then ok (family.Cell.Point x y)
-        else
-          let o2 ←
-            core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8
-              × Std.Usize × Std.Usize)) terms x
-          match o2 with
-          | none => ok family.Cell.Open
-          | some t =>
-            let (i, _, _) := t
-            match i with
-            | 0#uscalar =>
-              if x = y
-              then ok family.Cell.Identity
-              else
-                let o3 ←
-                  core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-                    (Std.U8 × Std.Usize × Std.Usize)) terms y
-                match o3 with
-                | none => ok family.Cell.Open
-                | some t1 =>
-                  let (i1, f, arg) := t1
-                  match i1 with
-                  | 2#uscalar =>
-                    if arg = x
-                    then
-                      let o4 ←
-                        core.slice.Slice.get
-                          (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
-                          Std.Usize × Std.Usize)) terms f
-                      match o4 with
-                      | none => ok family.Cell.Open
-                      | some t2 =>
-                        let (i2, «name», _) := t2
-                        match i2 with
-                        | 1#uscalar =>
-                          ok (family.Cell.Product «name» «name» none false)
-                        | _ => ok family.Cell.Open
-                    else ok family.Cell.Open
-                  | _ => ok family.Cell.Open
-            | _ => ok family.Cell.Open
-    else
-      let o1 ←
-        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
-          Std.Usize × Std.Usize)) terms x
-      match o1 with
-      | none => ok family.Cell.Open
-      | some t =>
-        let (i, _, _) := t
-        match i with
-        | 0#uscalar =>
-          if x = y
-          then ok family.Cell.Identity
-          else
-            let o2 ←
-              core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-                (Std.U8 × Std.Usize × Std.Usize)) terms y
-            match o2 with
-            | none => ok family.Cell.Open
-            | some t1 =>
-              let (i1, f, arg) := t1
-              match i1 with
-              | 2#uscalar =>
-                if arg = x
-                then
-                  let o3 ←
-                    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-                      (Std.U8 × Std.Usize × Std.Usize)) terms f
-                  match o3 with
-                  | none => ok family.Cell.Open
-                  | some t2 =>
-                    let (i2, «name», _) := t2
-                    match i2 with
-                    | 1#uscalar =>
-                      ok (family.Cell.Product «name» «name» none false)
-                    | _ => ok family.Cell.Open
-                else ok family.Cell.Open
-              | _ => ok family.Cell.Open
-        | _ => ok family.Cell.Open
-
 /-- [rwlog_driver::family::lower]:
     Source: 'driver/src/family.rs', lines 172:0-191:1 -/
 def family.lower
@@ -810,7 +1057,7 @@ def family.Table.step
   | family.Decision.More probe => ok { self with pending := (some probe) }
 
 /-- [rwlog_driver::{rwlog_driver::Cursor<G, R>}::start]:
-    Source: 'driver/src/lib.rs', lines 26:4-29:5
+    Source: 'driver/src/lib.rs', lines 29:4-32:5
     Visibility: public -/
 def Cursor.start
   {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
@@ -822,7 +1069,7 @@ def Cursor.start
   ok { gate, graph }
 
 /-- [rwlog_driver::{rwlog_driver::Cursor<G, R>}::advance]:
-    Source: 'driver/src/lib.rs', lines 31:4-35:5
+    Source: 'driver/src/lib.rs', lines 34:4-38:5
     Visibility: public -/
 def Cursor.advance
   {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
@@ -837,7 +1084,7 @@ def Cursor.advance
   ok ((report, probes, reuses), { gate := t, graph := t1 })
 
 /-- [rwlog_driver::{rwlog_driver::family::Cell}::exact]:
-    Source: 'driver/src/lib.rs', lines 66:4-68:5
+    Source: 'driver/src/lib.rs', lines 69:4-71:5
     Visibility: public -/
 def Cell.exact (self : family.Cell) : Result Bool := do
   let b ←
@@ -850,7 +1097,7 @@ def Cell.exact (self : family.Cell) : Result Bool := do
   ok (¬ b)
 
 /-- [rwlog_driver::{rwlog_driver::family::Cell}::width]:
-    Source: 'driver/src/lib.rs', lines 70:4-75:5 -/
+    Source: 'driver/src/lib.rs', lines 73:4-78:5 -/
 def Cell.width (self : family.Cell) : Result Std.U128 := do
   match self with
   | family.Cell.Open => ok 0#u128
@@ -860,7 +1107,7 @@ def Cell.width (self : family.Cell) : Result Std.U128 := do
   | family.Cell.Product _ _ _ _ => ok 1#u128
 
 /-- [rwlog_driver::{rwlog_driver::family::Cell}::count]:
-    Source: 'driver/src/lib.rs', lines 77:4-79:5
+    Source: 'driver/src/lib.rs', lines 80:4-82:5
     Visibility: public -/
 def Cell.count (self : family.Cell) (rows : Std.Usize) : Result Std.U128 := do
   let i ← lift (UScalar.cast .U128 rows)
@@ -868,7 +1115,7 @@ def Cell.count (self : family.Cell) (rows : Std.Usize) : Result Std.U128 := do
   i + i1
 
 /-- [rwlog_driver::{rwlog_driver::family::Cell}::entry]:
-    Source: 'driver/src/lib.rs', lines 81:4-89:5
+    Source: 'driver/src/lib.rs', lines 84:4-92:5
     Visibility: public -/
 def Cell.entry
   (self : family.Cell) (rows : Std.Usize) (index : Std.Usize) :
@@ -886,7 +1133,7 @@ def Cell.entry
     else ok Entry.Missing
 
 /-- [rwlog_driver::{rwlog_driver::Query<G, R>}::start]:
-    Source: 'driver/src/lib.rs', lines 93:4-98:5
+    Source: 'driver/src/lib.rs', lines 96:4-101:5
     Visibility: public -/
 def Query.start
   {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
@@ -900,7 +1147,7 @@ def Query.start
   ok { cursor := c, table := t }
 
 /-- [rwlog_driver::{rwlog_driver::Query<G, R>}::result]:
-    Source: 'driver/src/lib.rs', lines 100:4-102:5
+    Source: 'driver/src/lib.rs', lines 103:4-105:5
     Visibility: public -/
 def Query.result
   {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
@@ -913,7 +1160,7 @@ def Query.result
   family.Table.cell self.table i
 
 /-- [rwlog_driver::{rwlog_driver::Query<G, R>}::advance]:
-    Source: 'driver/src/lib.rs', lines 108:4-133:5
+    Source: 'driver/src/lib.rs', lines 111:4-136:5
     Visibility: public -/
 def Query.advance
   {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
@@ -953,7 +1200,7 @@ def Query.advance
     { cursor := c, table := t })
 
 /-- [rwlog_driver::status]:
-    Source: 'driver/src/lib.rs', lines 137:0-143:1
+    Source: 'driver/src/lib.rs', lines 140:0-146:1
     Visibility: public -/
 def status
   {T : Type _} (exact : Bool) («protected» : T) (complete : T) :
@@ -963,75 +1210,8 @@ def status
   then ok complete
   else ok «protected»
 
-/-- [rwlog_driver::runtime::recursive]: loop body 0:
-    Source: 'driver/src/runtime.rs', lines 19:4-32:5
-    Visibility: public -/
-@[rust_loop_body]
-def runtime.recursive_loop.body
-  {S : Type _} (familySourceInst : family.Source S) (source : S)
-  (n : Std.Usize) (cycle : Bool) (i : Std.Usize) :
-  Result (ControlFlow (Bool × Std.Usize) Bool)
-  := do
-  if i < n
-  then
-    let o ← familySourceInst.record source i
-    match o with
-    | none => ok (done false)
-    | some record =>
-      let s ← familySourceInst.ground source
-      let b ← closure.admissible s record
-      if b
-      then
-        let (i1, i2, _, _, _) := record
-        let cycle1 ←
-          if i1 = 6#u8
-          then if i2 >= i
-               then ok true
-               else ok cycle
-          else ok cycle
-        let i3 ← i + 1#usize
-        ok (cont (cycle1, i3))
-      else ok (done false)
-  else ok (done cycle)
-
-/-- [rwlog_driver::runtime::recursive]: loop 0:
-    Source: 'driver/src/runtime.rs', lines 19:4-32:5
-    Visibility: public -/
-@[rust_loop]
-def runtime.recursive_loop
-  {S : Type _} (familySourceInst : family.Source S) (source : S)
-  (n : Std.Usize) (cycle : Bool) (i : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun (cycle1, i1) => runtime.recursive_loop.body familySourceInst source n
-      cycle1 i1)
-    (cycle, i)
-
-/-- [rwlog_driver::runtime::recursive]:
-    Source: 'driver/src/runtime.rs', lines 7:0-34:1
-    Visibility: public -/
-def runtime.recursive
-  {S : Type _} (familySourceInst : family.Source S) (closureExtentInst :
-  closure.Extent S) (source : S) :
-  Result Bool
-  := do
-  let n ← closureExtentInst.nodes source
-  let s ← familySourceInst.terms source
-  let d := Slice.len s
-  if d = core.num.Usize.MAX
-  then ok false
-  else
-    let w ← d + 1#usize
-    let i ← core.num.Usize.MAX / w
-    let i1 ← i / w
-    let i2 ← i1 / w
-    if n > i2
-    then ok false
-    else runtime.recursive_loop familySourceInst source n false 0#usize
-
 /-- [rwlog_driver::runtime::count]:
-    Source: 'driver/src/runtime.rs', lines 61:0-67:1 -/
+    Source: 'driver/src/runtime.rs', lines 32:0-38:1 -/
 def runtime.count (rows : Std.Usize) (closed : Bool) : Result Std.U128 := do
   if closed
   then let i ← lift (UScalar.cast .U128 rows)
@@ -1039,7 +1219,7 @@ def runtime.count (rows : Std.Usize) (closed : Bool) : Result Std.U128 := do
   else ok (UScalar.cast .U128 rows)
 
 /-- [rwlog_driver::runtime::{rwlog_driver::runtime::Component<G>}::advance]:
-    Source: 'driver/src/runtime.rs', lines 42:4-58:5
+    Source: 'driver/src/runtime.rs', lines 13:4-29:5
     Visibility: public -/
 def runtime.Component.advance
   {G : Type _} {Clause0_Report : Type _} (ProtectedInst : Protected G
@@ -1058,7 +1238,10 @@ def runtime.Component.advance
   let (spent, first, «end») ← CountersInst.counters t reference
   let t1 ←
     if spent != 0#usize
-    then closure.Tables.step familySourceInst closureExtentInst self.tables t
+    then
+      do
+      let i ← ProtectedInst.root t
+      closure.Tables.step familySourceInst closureExtentInst self.tables t i
     else ok self.tables
   let i ← runtime.count first self.tables.closed
   let i1 ← runtime.count «end» t1.closed
@@ -1072,8 +1255,186 @@ def runtime.Component.advance
        «end» := i1
      }, { gate := t, tables := t1 })
 
+/-- [rwlog_driver::select::right_leaf]:
+    Source: 'driver/src/select.rs', lines 31:0-33:1 -/
+def select.right_leaf
+  {S : Type _} (familySourceInst : family.Source S) (source : S)
+  (record : (Std.U8 × Std.Usize × Std.Usize × Std.Usize × Std.Usize)) :
+  Result Bool
+  := do
+  let (i, _, i1, _, _) := record
+  if i != 4#u8
+  then ok true
+  else
+    let o ← familySourceInst.record source i1
+    match o with
+    | none => ok false
+    | some t =>
+      let (i2, _, _, _, _) := t
+      match i2 with
+      | 1#uscalar => ok true
+      | _ => ok false
+
+/-- [rwlog_driver::select::supported]:
+    Source: 'driver/src/select.rs', lines 23:0-29:1 -/
+def select.supported
+  {S : Type _} (familySourceInst : family.Source S) (source : S)
+  (record : (Std.U8 × Std.Usize × Std.Usize × Std.Usize × Std.Usize)) :
+  Result Bool
+  := do
+  let (op, x, y, first, «end») := record
+  if op != 1#u8
+  then ok true
+  else
+    if first = «end»
+    then
+      let s ← familySourceInst.terms source
+      let s1 ← familySourceInst.ground source
+      let c ← family.leaf s s1 x y
+      let b ←
+        match c with
+        | family.Cell.Open => ok true
+        | family.Cell.Empty => ok false
+        | family.Cell.Point _ _ => ok false
+        | family.Cell.Identity => ok false
+        | family.Cell.Product _ _ _ _ => ok false
+      ok (¬ b)
+    else ok false
+
+/-- [rwlog_driver::select::marked]:
+    Source: 'driver/src/select.rs', lines 7:0-9:1 -/
+def select.marked (bits : Slice Bool) (index : Std.Usize) : Result Bool := do
+  closure.marked bits index
+
+/-- [rwlog_driver::select::bounded]:
+    Source: 'driver/src/select.rs', lines 11:0-21:1 -/
+def select.bounded
+  (bits : Slice Bool)
+  (record : (Std.U8 × Std.Usize × Std.Usize × Std.Usize × Std.Usize))
+  (ground : Bool) :
+  Result Bool
+  := do
+  let (op, x, y, _, _) := record
+  match op with
+  | 0#uscalar => ok true
+  | 1#uscalar => ok ground
+  | 2#uscalar =>
+    let b ← select.marked bits x
+    if b
+    then select.marked bits y
+    else ok false
+  | 4#uscalar =>
+    let b ← select.marked bits x
+    if b
+    then select.marked bits y
+    else ok false
+  | 3#uscalar =>
+    let b ← select.marked bits x
+    if b
+    then ok true
+    else select.marked bits y
+  | 5#uscalar => select.marked bits x
+  | 6#uscalar => select.marked bits x
+  | _ => ok false
+
+/-- [rwlog_driver::select::recursive]: loop body 0:
+    Source: 'driver/src/select.rs', lines 50:4-68:5
+    Visibility: public -/
+@[rust_loop_body]
+def select.recursive_loop.body
+  {S : Type _} (familySourceInst : family.Source S) (source : S)
+  (n : Std.Usize) (bits : alloc.vec.Vec Bool) (cycle : Bool)
+  (all_ground : Bool) (right_leaves : Bool) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Bool) × Bool × Bool × Bool ×
+    Std.Usize) ((alloc.vec.Vec Bool) × Bool × Bool × Bool))
+  := do
+  if i < n
+  then
+    let o ← familySourceInst.record source i
+    match o with
+    | none => ok (done (bits, false, all_ground, right_leaves))
+    | some record =>
+      let b ← select.supported familySourceInst source record
+      if b
+      then
+        let (i1, i2, _, _, _) := record
+        let cycle1 ←
+          if i1 = 6#u8
+          then if i2 >= i
+               then ok true
+               else ok cycle
+          else ok cycle
+        let s ← familySourceInst.ground source
+        let ground ← closure.admissible s record
+        let all_ground1 ← if all_ground
+                            then ok ground
+                            else ok false
+        let right_leaves1 ←
+          if right_leaves
+          then select.right_leaf familySourceInst source record
+          else ok false
+        let s1 := alloc.vec.Vec.deref bits
+        let bit ← select.bounded s1 record ground
+        let bits1 ← alloc.vec.Vec.push bits bit
+        let i3 ← i + 1#usize
+        ok (cont (bits1, cycle1, all_ground1, right_leaves1, i3))
+      else ok (done (bits, false, all_ground, right_leaves))
+  else ok (done (bits, cycle, all_ground, right_leaves))
+
+/-- [rwlog_driver::select::recursive]: loop 0:
+    Source: 'driver/src/select.rs', lines 50:4-68:5
+    Visibility: public -/
+@[rust_loop]
+def select.recursive_loop
+  {S : Type _} (familySourceInst : family.Source S) (source : S)
+  (n : Std.Usize) (bits : alloc.vec.Vec Bool) (cycle : Bool)
+  (all_ground : Bool) (right_leaves : Bool) (i : Std.Usize) :
+  Result ((alloc.vec.Vec Bool) × Bool × Bool × Bool)
+  := do
+  loop
+    (fun (bits1, cycle1, all_ground1, right_leaves1, i1) =>
+      select.recursive_loop.body familySourceInst source n bits1 cycle1
+      all_ground1 right_leaves1 i1)
+    (bits, cycle, all_ground, right_leaves, i)
+
+/-- [rwlog_driver::select::recursive]:
+    Source: 'driver/src/select.rs', lines 35:0-70:1
+    Visibility: public -/
+def select.recursive
+  {S : Type _} (familySourceInst : family.Source S) (closureExtentInst :
+  closure.Extent S) (source : S) (root : Std.Usize) :
+  Result Bool
+  := do
+  let n ← closureExtentInst.nodes source
+  let s ← familySourceInst.terms source
+  let d := Slice.len s
+  if d = core.num.Usize.MAX
+  then ok false
+  else
+    let w ← d + 1#usize
+    let i ← core.num.Usize.MAX / w
+    let i1 ← i / w
+    let i2 ← i1 / w
+    let i3 ← i2 / 32#usize
+    if n > i3
+    then ok false
+    else
+      let (bits, cycle, all_ground, right_leaves) ←
+        select.recursive_loop familySourceInst source n (alloc.vec.Vec.new
+          Bool) false true true 0#usize
+      if cycle
+      then
+        if all_ground
+        then ok true
+        else
+          if right_leaves
+          then let s1 := alloc.vec.Vec.deref bits
+               select.marked s1 root
+          else ok false
+      else ok false
+
 /-- [rwlog_driver::runtime::{rwlog_driver::runtime::Runtime<G, R>}::start]:
-    Source: 'driver/src/runtime.rs', lines 80:4-89:5
+    Source: 'driver/src/runtime.rs', lines 51:4-60:5
     Visibility: public -/
 def runtime.Runtime.start
   {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
@@ -1082,7 +1443,8 @@ def runtime.Runtime.start
   Clause0_Report) (RelationalInst : Relational R G) (gate : G) :
   Result (runtime.Runtime G R)
   := do
-  let b ← runtime.recursive familySourceInst closureExtentInst gate
+  let i ← ProtectedInst.root gate
+  let b ← select.recursive familySourceInst closureExtentInst gate i
   if b
   then
     let t ← closure.Tables.new
@@ -1094,7 +1456,7 @@ def runtime.Runtime.start
     ok (runtime.Runtime.General q)
 
 /-- [rwlog_driver::runtime::{rwlog_driver::runtime::Runtime<G, R>}::gate]:
-    Source: 'driver/src/runtime.rs', lines 91:4-96:5
+    Source: 'driver/src/runtime.rs', lines 62:4-67:5
     Visibility: public -/
 def runtime.Runtime.gate
   {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
@@ -1109,7 +1471,7 @@ def runtime.Runtime.gate
   | runtime.Runtime.General q => ok q.cursor.gate
 
 /-- [rwlog_driver::runtime::{rwlog_driver::runtime::Runtime<G, R>}::advance]:
-    Source: 'driver/src/runtime.rs', lines 98:4-103:5
+    Source: 'driver/src/runtime.rs', lines 69:4-74:5
     Visibility: public -/
 def runtime.Runtime.advance
   {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
@@ -1132,7 +1494,7 @@ def runtime.Runtime.advance
     ok (r, runtime.Runtime.General q1)
 
 /-- [rwlog_driver::runtime::{rwlog_driver::runtime::Runtime<G, R>}::exact]:
-    Source: 'driver/src/runtime.rs', lines 105:4-110:5
+    Source: 'driver/src/runtime.rs', lines 76:4-81:5
     Visibility: public -/
 def runtime.Runtime.exact
   {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
@@ -1150,7 +1512,7 @@ def runtime.Runtime.exact
     Cell.exact c
 
 /-- [rwlog_driver::runtime::{rwlog_driver::runtime::Runtime<G, R>}::count]:
-    Source: 'driver/src/runtime.rs', lines 112:4-117:5
+    Source: 'driver/src/runtime.rs', lines 83:4-88:5
     Visibility: public -/
 def runtime.Runtime.count
   {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :
@@ -1168,7 +1530,7 @@ def runtime.Runtime.count
     Cell.count c rows
 
 /-- [rwlog_driver::runtime::{rwlog_driver::runtime::Runtime<G, R>}::entry]:
-    Source: 'driver/src/runtime.rs', lines 119:4-130:5
+    Source: 'driver/src/runtime.rs', lines 90:4-101:5
     Visibility: public -/
 def runtime.Runtime.entry
   {G : Type _} {R : Type _} {Clause0_Report : Type _} (ProtectedInst :

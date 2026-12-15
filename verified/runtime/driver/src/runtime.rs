@@ -1,37 +1,8 @@
 //! Dispatch over the same checked graph and publication prefix. A back edge
 //! selects a finite component only if all leaves lie in the indexed domain.
-use crate::closure::{admissible, Extent, Tables};
+use crate::closure::{Extent, Tables};
 use crate::family::{Cell, Source};
 use crate::{Counters, Entry, Protected, Query, Receipt, Relational};
-
-pub fn recursive<S: Source + Extent>(source: &S) -> bool {
-    let n = source.nodes();
-    let d = source.terms().len();
-    if d == usize::MAX {
-        return false;
-    }
-    let w = d + 1;
-    if n > usize::MAX / w / w / w {
-        return false;
-    }
-    let mut cycle = false;
-    let mut i = 0;
-    while i < n {
-        let Some(record) = source.record(i) else {
-            cycle = false;
-            break;
-        };
-        if !admissible(source.ground(), record) {
-            cycle = false;
-            break;
-        }
-        if record.0 == 6 && record.1 >= i {
-            cycle = true;
-        }
-        i += 1;
-    }
-    cycle
-}
 
 pub struct Component<G> {
     pub gate: G,
@@ -45,7 +16,7 @@ impl<G: Protected + Source + Extent + Counters<G::Report>> Component<G> {
         let reference = self.gate.advance(grant, true);
         let (spent, first, end) = self.gate.counters(&reference);
         if spent != 0 {
-            self.tables.step(&self.gate);
+            self.tables.step(&self.gate, self.gate.root());
         }
         Receipt {
             reference,
@@ -78,7 +49,7 @@ pub enum Runtime<G, R> {
 
 impl<G: Protected + Source + Extent + Counters<G::Report>, R: Relational<G>> Runtime<G, R> {
     pub fn start(gate: G) -> Self {
-        if recursive(&gate) {
+        if crate::select::recursive(&gate, gate.root()) {
             Self::Component(Component {
                 gate,
                 tables: Tables::new(),

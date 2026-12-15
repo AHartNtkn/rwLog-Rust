@@ -146,7 +146,7 @@ impl Probe {
     }
 }
 
-fn leaf(terms: &[Term], ground: &[bool], x: usize, y: usize) -> Cell {
+pub(crate) fn leaf(terms: &[Term], ground: &[bool], x: usize, y: usize) -> Cell {
     if let Some(&true) = ground.get(x) {
         if let Some(&true) = ground.get(y) {
             return Cell::Point(x, y);

@@ -1,3 +1,4 @@
+import RwLogVerified.Component
 import RwLogVerified.ComponentDispatch
 
 /-! Startup of the combined runtime on the admitted source. -/
@@ -6,6 +7,10 @@ namespace RwLogVerified.Live
 open Aeneas Aeneas.Std Result rwlog_certificate rwlog_driver
 open SourceCertificate (RawProgram RawExpr returnedBind)
 open Component
+open Closure (Selected)
+
+private theorem root_at (a : gate.AdmittedSource) :
+    CombinedService.protectedPort.root ⟨a⟩ = .ok a.protected.reference.input.root := rfl
 
 def Started (ctx : Factor.Context) (raw : RawProgram) (query : RawExpr)
     (tape : source.SourceTape) (d : Driver) : Prop :=
@@ -19,9 +24,11 @@ def selectedDriver : Driver → Prop
 
 theorem start_total (a : gate.AdmittedSource) : ∃ d, start ⟨a⟩ = .ok d := by
   obtain ⟨flag, chosen, _⟩ := dispatch ⟨a⟩
-  simp only [start, runtime.Runtime.start, chosen, bind_ok]
+  simp only [start, runtime.Runtime.start, root_at, chosen, bind_ok]
   cases flag with
-  | true => simp [closure.Tables.new, closure.Store.new]
+  | true =>
+    obtain ⟨_, empty, _⟩ := Closure.new_exact
+    simp [empty]
   | false =>
     obtain ⟨s, general⟩ := Factor.start_total a
     simp [Factor.start] at general
@@ -50,7 +57,7 @@ theorem checked_start {Reader : Type} {view : source.NameBytes Reader} {reader' 
   have selection : flag = true ↔ Selected input := by
     rw [← same]
     exact criterion
-  simp only [start, runtime.Runtime.start, chosen, bind_ok] at initialized
+  simp only [start, runtime.Runtime.start, root_at, chosen, bind_ok] at initialized
   cases flag with
   | false =>
     simp only [Bool.false_eq_true, ite_false] at initialized

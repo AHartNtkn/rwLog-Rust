@@ -1,4 +1,4 @@
-import RwLogVerified.Component
+import RwLogVerified.ComponentBase
 import RwLogVerified.RecursiveExample
 
 /-! Selection of the finite evaluator on the two recursive source layouts. -/
@@ -11,6 +11,17 @@ open RecursiveExample (unseeded seeded seed query)
 open Closure
 
 variable {ctx : Context} {tape : source.SourceTape} {input : machine.Input}
+
+theorem ground_selected (ground : Fits input ∧ AllGround input ∧ BackEdge input) :
+    Selected input := by
+  obtain ⟨fits, all, edge⟩ := ground
+  refine ⟨fits, ?_, edge, .inl all⟩
+  intro i inside
+  obtain ⟨⟨op,x,y,a,b⟩, stored, valid⟩ := all i inside
+  refine ⟨_, stored, fun span => ?_⟩
+  obtain ⟨empty, left, right⟩ := valid span
+  exact ⟨empty, .Point x y, by simp [rwlog_driver.family.leaf, StorageRead.read_vec, left, right],
+    by simp⟩
 
 private theorem call_record {raw : RawProgram} {i : Usize} {spelling : String}
     (valid : InputAt ctx raw query tape input) (typed : ExprAt tape i (.Call spelling)) :
@@ -26,6 +37,7 @@ theorem unseeded_selected (valid : InputAt ctx unseeded query tape input)
     (size : nodes input = 3) (terms : width input = 1)
     (bodies : input.bodies.val = [0#usize, 1#usize]) (root : input.root = 2#usize) :
     Selected input := by
+  apply ground_selected
   obtain ⟨_, p, _, _, pAt, pBody⟩ := valid.accepted.declarations 0 "p" (.Call "q") rfl
   obtain ⟨_, q, _, _, qAt, qBody⟩ := valid.accepted.declarations 1 "q" query rfl
   have rootAt := valid.accepted.queryAt
@@ -74,6 +86,7 @@ theorem seeded_selected (valid : InputAt ctx seeded query tape input)
     (size : nodes input = 4) (terms : width input = 3)
     (bodies : input.bodies.val = [2#usize]) (root : input.root = 3#usize) :
     Selected input := by
+  apply ground_selected
   obtain ⟨_, p, _, _, pAt, pBody⟩ := valid.accepted.declarations 0 "p" (.Or seed query) rfl
   have rootAt := valid.accepted.queryAt
   rw [← valid.bodies, bodies] at pAt

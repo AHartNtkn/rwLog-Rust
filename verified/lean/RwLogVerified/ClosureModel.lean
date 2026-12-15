@@ -32,10 +32,4 @@ def admissible (input : machine.Input) (record : RelationalSource.Record) : Prop
 def recordAt (input : machine.Input) (i : Usize) :=
   input.instructions.val[i.val]?.bind (RelationalSource.encode input.bodies.val)
 
-def Closed (input : machine.Input) (f : Facts) :=
-  ∀ (i : Usize), i.val < input.instructions.val.length →
-    ∃ recd, recordAt input i = some recd ∧ admissible input recd ∧
-      ∀ x y m : Usize, x.val ≤ input.terms.val.length → y.val ≤ input.terms.val.length →
-        m.val ≤ input.terms.val.length → fires f recd x y m → f i x y
-
 end RwLogVerified.Closure

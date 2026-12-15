@@ -29,28 +29,11 @@ theorem Run.append {u : State} {extra : Nat} (first : Run s spent t) (next : Run
   | stop => simpa using next
   | more call _ ih => rw [Nat.add_assoc]; exact .more call (ih next)
 
-theorem Run.keeps (run : Run s spent t) (valid : InputAt ctx raw query tape (inputOf s))
-    (bounds : Bounds (inputOf s) s.tables) (ok : Good ctx raw tape (inputOf s) s.tables) :
-    InputAt ctx raw query tape (inputOf t) ∧ Bounds (inputOf t) t.tables ∧
-      Good ctx raw tape (inputOf t) t.tables := by
-  induction run with
-  | stop => exact ⟨valid, bounds, ok⟩
-  | @more s m t work out _ call _ ih =>
-    have a := step_transition call
-    rw [← a.stable] at valid bounds ok
-    by_cases idle : out.reference.spent.val = 0
-    · rw [← a.idle idle] at bounds ok
-      exact ih valid bounds ok
-    obtain ⟨tables, ran, tick⟩ := Closure.step_total (reader := Factor.reader) (extent := extent)
-      (source := m.gate) bounds (RelationalSource.plan_record_exact (gateOf m)) rfl rfl rfl
-    cases Result.ok_injective (ran.symm.trans (a.progress idle).2)
-    exact ih valid (tick_bounds bounds tick) (tick_good valid ok bounds tick)
-
 theorem Started.exact (init : Started ctx raw query tape s) (run : Run s spent t)
     (done : t.tables.closed = true) :
     relation ctx (present (width (inputOf t)) t.tables.store) (inputOf t).root =
       (sourceProgram raw).pairs (sourceRel query) := by
-  obtain ⟨valid, _, good⟩ := run.keeps init.valid (init_bounds init.empty) (init_good init.empty)
+  obtain ⟨valid, good, _⟩ := init.keeps run
   exact good_exact valid good done
 
 theorem Started.native (init : Started ctx raw query tape s) (room : Room s)
@@ -83,14 +66,14 @@ theorem Started.executable (init : Started ctx raw query tape s) (room : Room s)
     (run : Run s spent t) (openRoot : ¬ Complete t) :
     ∃ out u, step t 1#usize = .ok (out, u) := by
   have live := (valid_status init room run).resolve_right (fun h => openRoot (.inr h))
-  have bounds := (run.keeps init.valid (init_bounds init.empty) (init_good init.empty)).2.1
+  have good := (init.keeps run).2.1
   have space : (gateOf t).published.val.length < Usize.max := by
     have available := run.row_bound
     rw [init.checked.empty, List.length_nil, Nat.zero_add] at available
     have fewer : spent < limit (inputOf s) := by
       exact Nat.lt_of_not_ge (fun enough => openRoot (.inl ((init.resources run).2.2 enough)))
     exact lt_of_le_of_lt available (lt_of_lt_of_le fewer room.2)
-  exact unit_total bounds (Bool.eq_false_iff.mpr (fun h => openRoot (.inl h)))
+  exact unit_total good.selected good.ready (Bool.eq_false_iff.mpr (fun h => openRoot (.inl h)))
     (Gate.unit_total init.checked (init.native room run) space run.budget live true)
 
 theorem Started.reach (init : Started ctx raw query tape s) (room : Room s)

@@ -252,7 +252,7 @@ private theorem probe_total (p : Probe) (terms : Slice (U8 × Usize × Usize)) (
   repeat' first | exact ⟨_, rfl⟩ | (apply total_bind (read_total _ _); intro v) | (casesm* (_ × _); try simp) | split
 
 set_option maxHeartbeats 800000 in
-private theorem leaf_total (terms : Slice (U8 × Usize × Usize)) (flags : Slice Bool) (x y : Usize) :
+theorem leaf_total (terms : Slice (U8 × Usize × Usize)) (flags : Slice Bool) (x y : Usize) :
     Total (family.leaf terms flags x y) := by
   simp only [family.leaf, StorageRead.read_slice, bind_ok]
   repeat' first | exact ⟨_, rfl⟩ | (casesm* (_ × _); try simp) | split

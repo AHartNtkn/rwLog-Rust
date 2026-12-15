@@ -52,7 +52,7 @@ theorem step_transition {s t : State} {work : Usize} {out : Report}
     change report.spent.val ≠ 0 at positive
     have nonzero : report.spent ≠ 0#usize := by scalar_tac
     refine ⟨active (by omega), ?_⟩
-    simpa only [bne_iff_ne, ite_eq_left nonzero] using stepped
+    simpa only [bne_iff_ne, ite_eq_left nonzero, protectedPort, inputOf, gateOf, bind_ok] using stepped
   · intro idle
     have zero : report.spent = 0#usize := UScalar.eq_of_val_eq idle
     simp only [zero, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at stepped
@@ -70,7 +70,8 @@ theorem step_transition {s t : State} {work : Usize} {out : Report}
 
 /-- The gate supplies the updated input to the same finite table. Only
 a spent gate slot advances the table, including on the final slot. -/
-theorem unit_total {s : State} (bounds : Closure.Bounds (inputOf s) s.tables)
+theorem unit_total {s : State} (selected : Closure.Selected (inputOf s))
+    (bounds : Closure.Ready (inputOf s) s.tables)
     (openRoot : s.tables.closed = false)
     (served : ∃ out next, (gateOf s).advance 1#usize true = .ok (out,next)) :
     ∃ out t, step s 1#usize = .ok (out,t) := by
@@ -80,13 +81,13 @@ theorem unit_total {s : State} (bounds : Closure.Bounds (inputOf s) s.tables)
     unfold gateOf at gateCall
     simp only [protectedPort, gateCall, bind_ok]
     rfl
-  have kept : Closure.Bounds next.reference.input s.tables := by
-    rw [Gate.advance_keeps_input gateCall]
-    exact bounds
+  have stable : next.reference.input = inputOf s := Gate.advance_keeps_input gateCall
+  have supported : Closure.Selected next.reference.input := stable.symm ▸ selected
+  have kept : Closure.Ready next.reference.input s.tables := stable.symm ▸ bounds
   obtain ⟨updated, tick, _⟩ := Closure.step_total (reader := reader) (extent := extent)
-    (source := tape) kept (RelationalSource.plan_record_exact next) rfl rfl rfl
+    (source := tape) supported kept (RelationalSource.plan_record_exact next) rfl rfl rfl
   obtain ⟨tables, progress⟩ : ∃ tables, (if out.spent != 0#usize then
-      s.tables.step reader extent tape else ok s.tables) = .ok tables := by
+      s.tables.step reader extent tape next.reference.input.root else ok s.tables) = .ok tables := by
     split
     · exact ⟨updated, tick⟩
     · exact ⟨s.tables, rfl⟩
@@ -97,6 +98,7 @@ theorem unit_total {s : State} (bounds : Closure.Bounds (inputOf s) s.tables)
     show 1#usize ≠ 0#usize by decide, ready, bind_ok, counters]
   refine ⟨⟨out, 0#usize, 0#usize, tables.closed, first, last⟩, ⟨tape, tables⟩, ?_⟩
   change Aeneas.Std.bind _ _ = _
-  simp only [progress, bind_ok, before, after]
+  have root : protectedPort.root tape = .ok next.reference.input.root := rfl
+  simp only [root, progress, bind_ok, before, after]
 
 end RwLogVerified.Component

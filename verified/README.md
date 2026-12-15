@@ -30,14 +30,17 @@ to look up a pair of term indices. The relation occupies one entry, even
 when it has zero pairs. `AnswerFamily::len()` counts entries, including
 any earlier protected spans. It does not count distinct pairs.
 
-When every span is ground and guard-free, a self or forward call edge
-can select the finite evaluator. The checked graph supplies the term
-universe. Each instruction has an indexed relation over those handles.
-A sweep revisits every instruction, including shared and recursive calls.
-A change keeps the computation open. A complete unchanged sweep publishes
-the exact root relation and freezes it. Each charged slot allocates one
-cell or visits one rule candidate. This evaluator also works when the
-protected cursor never finishes.
+A self or forward call can select the demand queue for ground relations.
+It also handles unguarded identity and unary constructor steps when
+each sequence ends in a supported span and the root has a finite bound.
+For example, intersecting an infinite constructor chain with a point
+can finish while the protected cursor remains pending. Requests carry
+both endpoints through calls, converse, union, intersection and composition.
+Each key expands once. Subscribers resume as their facts arrive, and
+late readers use the retained facts. Each charged slot allocates one
+table cell or processes one event. When the queue drains, the exact
+root relation becomes available. See [recursive demands](../optimization_implementation.md#recursive-demands)
+for the selection rule and the verified work and storage bounds.
 
 On other inputs the extracted driver pairs each paid slot with at most one family instruction
 or one constructor comparison. While compiling, a positive grant can return

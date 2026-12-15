@@ -9,24 +9,27 @@ open Aeneas Aeneas.Std RwLog rwlog_certificate rwlog_driver Component
 open SourceCertificate (RawProgram RawExpr sourceRel)
 open DirectReference (sourceProgram)
 open Factor (Context InputAt)
-open Closure (capacity limit nodes width)
+open Closure (capacity limit nodes width Selected)
 open RecursiveExample (unseeded seeded query)
 
 variable {ctx : Context} {raw : RawProgram} {tape : source.SourceTape}
     {s : State} {input : machine.Input}
 
-theorem finite_nodes {q : RawExpr} {d : Driver} {spent : Nat}
+/-- Closing the queue discharges every rule on each requested key.
+The root covers all endpoint pairs, while subqueries can stay restricted. -/
+theorem finite_requests {q : RawExpr} {d : Driver} {spent : Nat}
     (init : Component.Started ctx raw q tape s)
     (run : Run (.Component s) spent d) :
     ∃ t, d = .Component t ∧ (t.tables.closed = true →
-      ∀ {i e}, SourceCertificate.ExprAt tape i e →
-        Closure.relation ctx (Closure.present (width (inputOf t)) t.tables.store) i =
-          (sourceProgram raw).pairs (sourceRel e)) := by
+      Closure.DemandClosed (inputOf t) (Closure.requested t.tables)
+        (Closure.present (width (inputOf t)) t.tables.store) ∧
+      ∀ x y : Usize, x.val < width (inputOf t) → y.val < width (inputOf t) →
+        Closure.requested t.tables (inputOf t).root x y) := by
   obtain ⟨t, rfl, ran⟩ := run.component
-  obtain ⟨valid, _, good⟩ := ran.keeps init.valid
-    (Closure.init_bounds init.empty) (Closure.init_good init.empty)
-  exact ⟨t, rfl, fun done _ _ atNode =>
-    Closure.closed_at valid good.sound (good.completed done).2.2.2 atNode⟩
+  obtain ⟨_, good, _⟩ := init.keeps ran
+  refine ⟨t, rfl, fun done => ?_⟩
+  have exhausted := good.history.exhausted (good.cost.closed.mp done)
+  exact ⟨exhausted.closed, exhausted.all⟩
 
 /-- At the published index, lookup decides semantic membership without
 materializing the relation. The handles refer to the startup term DAG. -/
@@ -42,14 +45,8 @@ theorem finite_membership {q : RawExpr} {t : State} {spent : Nat}
       (hit = true ↔ (left, right) ∈ (sourceProgram raw).pairs (sourceRel q)) := by
   obtain ⟨u, same, actual⟩ := run.component
   cases same
-  have stable : inputOf t = inputOf s := by
-    clear run done init
-    induction actual with
-    | stop => rfl
-    | more call _ ih => exact ih.trans (step_transition call).stable
-  have good := (actual.keeps init.valid (Closure.init_bounds init.empty)
-    (Closure.init_good init.empty)).2.2
-  exact ⟨by simp [Component.entry_exact, done], has_exact init stable good done lhs rhs⟩
+  have good := (init.keeps actual).2.1
+  exact ⟨by simp [Component.entry_exact, done], has_exact init actual.stable good done lhs rhs⟩
 
 def Outruns (ctx : Context) (raw : RawProgram) (s : State) (answer : PRel)
     (credits cells : Nat) : Prop :=
@@ -99,10 +96,11 @@ theorem finite_start {q : RawExpr}
     exact selection ctx valid
   obtain ⟨flag, chosen, criterion⟩ := dispatch ⟨admitted⟩
   obtain rfl := criterion.mpr selected
-  obtain ⟨tables, empty⟩ : ∃ tables, closure.Tables.new = .ok tables := by
-    simp [closure.Tables.new, closure.Store.new]
+  obtain ⟨tables, empty, _⟩ := Closure.new_exact
   refine ⟨ctx, ⟨⟨admitted⟩,tables⟩, ?_, ⟨valid, checked, selected, empty, formed⟩, same⟩
-  simp [start, runtime.Runtime.start, chosen, empty]
+  have rootAt : CombinedService.protectedPort.root ⟨admitted⟩ =
+      .ok admitted.protected.reference.input.root := rfl
+  simp [start, runtime.Runtime.start, rootAt, chosen, empty]
 
 theorem unseeded_public
     (bytesAt : SourceCertificate.NameBytesAt view reader')
@@ -113,7 +111,7 @@ theorem unseeded_public
     (size : nodes input = 3) (terms : width input = 1)
     (bodies : input.bodies.val = [0#usize, 1#usize]) (root : input.root = 2#usize) :
     ∃ ctx s, start ⟨admitted⟩ = .ok (.Component s) ∧
-      Outruns ctx unseeded s ∅ 15 3 := by
+      Outruns ctx unseeded s ∅ 75 3 := by
   obtain ⟨ctx, s, ran, init, same⟩ := finite_start bytesAt structureRun pendingRun finished
     (fun _ valid => Component.unseeded_selected valid size terms bodies root)
   have result := outruns init RecursiveExample.unseeded_diverges
@@ -129,7 +127,7 @@ theorem seeded_public
     (size : nodes input = 4) (terms : width input = 3)
     (bodies : input.bodies.val = [2#usize]) (root : input.root = 3#usize) :
     ∃ ctx s, start ⟨admitted⟩ = .ok (.Component s) ∧
-      Outruns ctx seeded s {(.sym "a", .sym "b")} 4032 36 := by
+      Outruns ctx seeded s {(.sym "a", .sym "b")} 2628 36 := by
   obtain ⟨ctx, s, ran, init, same⟩ := finite_start bytesAt structureRun pendingRun finished
     (fun _ valid => Component.seeded_selected valid size terms bodies root)
   have result := outruns init RecursiveExample.seeded_diverges

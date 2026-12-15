@@ -2,8 +2,11 @@
 //! with the corresponding extracted Rust entry points in the driver theorem.
 
 pub mod closure;
+pub mod demand;
 pub mod family;
+pub mod leaf;
 pub mod runtime;
+pub mod select;
 pub trait Protected {
     type Report;
     fn root(&self) -> usize;

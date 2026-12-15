@@ -1,61 +1,61 @@
+import RwLogVerified.DemandInvariant
 import RwLogVerified.ComponentTransition
 
 /-! Cumulative service and live publication bounds of the extracted component.
-A paid transition either strictly advances the table rank or closes the
-component. Closed components and zero-budget calls leave the store intact. -/
+A paid transition advances one allocation or one queued job. Closed components and zero-budget calls leave the store intact. -/
 namespace RwLogVerified.Component
 
 open Aeneas Aeneas.Std rwlog_certificate rwlog_driver
 open SourceCertificate (RawExpr RawProgram)
-open Factor (Context reader)
+open Factor (Context InputAt reader)
 open Closure
 
-variable {s t : State} {input : machine.Input} {spent : Nat}
+variable {s t : State} {spent : Nat}
     {ctx : Context} {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
 
-private def value (input : machine.Input) (a : closure.Tables) :=
-  if a.closed then limit input else rank input a
+theorem Run.stable (run : Run s spent t) : inputOf t = inputOf s := by
+  induction run with
+  | stop => rfl
+  | more call _ ih => exact ih.trans (step_transition call).stable
 
-private theorem accepted {a b : closure.Tables}
-    (selected : Selected input) (live : a.declined = false) (tick : Tick input a b) :
-    b.declined = false := by
-  cases tick with
-  | idle | grow => exact live
-  | reject bad => exact (bad ⟨selected.1, selected.2.1⟩).elim
-  | visit _ _ _ _ _ _ _ _ on _ => exact on
+theorem Run.keeps (run : Run s spent t) (valid : InputAt ctx raw query tape (inputOf s))
+    (ok : Good ctx raw tape (inputOf s) s.tables) :
+    InputAt ctx raw query tape (inputOf t) ∧ Good ctx raw tape (inputOf t) t.tables ∧
+      clock t.tables = clock s.tables + spent := by
+  induction run with
+  | stop => exact ⟨valid, ok, rfl⟩
+  | @more s m t work out _ call _ ih =>
+    have a := step_transition call
+    rw [← a.stable] at valid ok
+    by_cases idle : out.reference.spent.val = 0
+    · rw [← a.idle idle] at ok
+      rw [idle, Nat.zero_add, ← a.idle idle]
+      exact ih valid ok
+    obtain ⟨tables, ran, tick⟩ := Closure.step_total (reader := reader) (extent := extent)
+      (source := m.gate) ok.selected ok.ready (RelationalSource.plan_record_exact (gateOf m)) rfl rfl rfl
+    cases Result.ok_injective (ran.symm.trans (a.progress idle).2)
+    obtain ⟨after, good, eq⟩ := ih valid (tick_good valid ok tick)
+    have one := tick.paid (a.progress idle).1
+    have limited := a.budget.2
+    exact ⟨after, good, by omega⟩
 
-private theorem charge {work : Usize} {out : Report}
-    (tr : Transition s t work out) (same : inputOf s = input)
-    (selected : Selected input) (bounds : Bounds input s.tables)
-    (valid : ValidChange s.tables) (live : s.tables.declined = false) :
-    Bounds input t.tables ∧ ValidChange t.tables ∧ t.tables.declined = false ∧
-      value input s.tables + out.reference.spent.val ≤ value input t.tables := by
-  by_cases zero : out.reference.spent.val = 0
-  · rw [tr.idle zero, zero]
-    exact ⟨bounds, valid, live, le_rfl⟩
-  obtain ⟨running, paid⟩ := tr.progress zero
-  subst input
-  have after : inputOf t = inputOf s := tr.stable
-  rw [← after] at bounds
-  obtain ⟨tables, stepped, tick⟩ := Closure.step_total
-    (reader := reader) (extent := extent) (source := t.gate) bounds
-    (RelationalSource.plan_record_exact (gateOf t)) rfl rfl rfl
-  cases Result.ok_injective (stepped.symm.trans paid)
-  rw [after] at bounds tick
-  have kept := accepted selected live tick
-  refine ⟨tick_bounds bounds tick, tick_change bounds tick valid, kept, ?_⟩
-  have cost := tr.budget.2
-  unfold value
-  rw [running]
-  cases closed : t.tables.closed with
-  | true =>
-    have lt := rank_lt selected.1 bounds ⟨running, live⟩
-    simp only [Bool.false_eq_true, ite_false, ite_true]
-    omega
-  | false =>
-    have lt := tick_rank bounds tick ⟨running, live⟩ ⟨closed, kept⟩ valid
-    simp only [Bool.false_eq_true, ite_false]
-    omega
+theorem Started.keeps (init : Started ctx raw query tape s) (run : Run s spent t) :
+    InputAt ctx raw query tape (inputOf t) ∧ Good ctx raw tape (inputOf t) t.tables ∧
+      clock t.tables = spent := by
+  obtain ⟨good, zero⟩ := init_good init.valid init.selected init.empty
+  simpa only [zero, Nat.zero_add] using run.keeps init.valid good
+
+theorem Started.resources (init : Started ctx raw query tape s) (run : Run s spent t) :
+    spent ≤ limit (inputOf s) ∧ t.tables.store.bits.val.length ≤ capacity (inputOf s) ∧
+      (limit (inputOf s) ≤ spent → t.tables.closed = true) := by
+  obtain ⟨_, good, paid⟩ := init.keeps run
+  rw [← run.stable]
+  have size := good.cost.size
+  have cursor := good.cost.cursor
+  have jobs := good.cost.jobs good.selected.1
+  unfold clock at paid
+  unfold limit
+  exact ⟨by omega, size, fun _ => good.cost.closed.mpr (by omega)⟩
 
 private theorem emitted_le (events : List (Option machine.Step)) :
     (events.flatMap Gate.emission).length ≤ events.length := by
@@ -66,37 +66,6 @@ private theorem emitted_le (events : List (Option machine.Step)) :
       rcases e with _ | (_ | _ | _ | _) <;> simp [Gate.emission]
     simp only [List.flatMap_cons, List.length_append, List.length_cons]
     omega
-
-private theorem accounting (run : Run s spent t) (same : inputOf s = input)
-    (selected : Selected input) (bounds : Bounds input s.tables)
-    (valid : ValidChange s.tables) (live : s.tables.declined = false) :
-    Bounds input t.tables ∧ t.tables.declined = false ∧
-      value input s.tables + spent ≤ value input t.tables := by
-  induction run with
-  | stop => exact ⟨bounds, live, le_rfl⟩
-  | more call _ ih =>
-    have tr := step_transition call
-    obtain ⟨size, effect, kept, paid⟩ := charge tr same selected bounds valid live
-    obtain ⟨final, done, cost⟩ := ih (tr.stable.trans same) size effect kept
-    exact ⟨final, done, by omega⟩
-
-theorem Started.resources (init : Started ctx raw query tape s) (run : Run s spent t) :
-    spent ≤ limit (inputOf s) ∧ t.tables.store.bits.val.length ≤ capacity (inputOf s) ∧
-      (limit (inputOf s) ≤ spent → t.tables.closed = true) := by
-  have live : s.tables.declined = false := by
-    have empty := init.empty
-    simp only [closure.Tables.new, closure.Store.new, bind_ok] at empty
-    rw [← Result.ok_injective empty]
-  obtain ⟨size, kept, cost⟩ := accounting run rfl init.selected
-    (init_bounds init.empty) (init_change init.empty) live
-  have paid := (Nat.le_add_left spent _).trans cost
-  unfold value at paid
-  cases done : t.tables.closed with
-  | true => exact ⟨by simpa [done] using paid, size.size, fun _ => rfl⟩
-  | false =>
-    have lt := rank_lt init.selected.1 size ⟨done, kept⟩
-    simp only [done, Bool.false_eq_true, ite_false] at paid
-    exact ⟨paid.trans lt.le, size.size, fun h => (Nat.not_le_of_gt lt (h.trans paid)).elim⟩
 
 theorem Run.row_bound (run : Run s spent t) :
     (gateOf t).published.val.length ≤ (gateOf s).published.val.length + spent := by

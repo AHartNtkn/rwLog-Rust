@@ -1,6 +1,5 @@
-//! Inflationary finite relations on the checked instruction graph.
-//! Each dependency reads the same retained relation, including backward
-//! edges and consumers reached after the producer wrote a tuple.
+//! Shared table and FIFO of demand, publication and replay events.
+use crate::demand::{self, Job, Slot};
 use crate::family::{Record, Source};
 
 pub trait Extent {
@@ -25,31 +24,9 @@ impl Store {
         }
         self.bits[(node * width + x) * width + y]
     }
-
-    fn insert(&mut self, key: usize) -> bool {
-        if self.bits[key] {
-            false
-        } else {
-            self.bits[key] = true;
-            true
-        }
-    }
-
-    fn fires(&self, width: usize, record: Record, x: usize, y: usize, m: usize) -> bool {
-        let (op, a, b, _, _) = record;
-        match op {
-            1 => x == a && y == b,
-            2 => self.has(width, a, x, y) || self.has(width, b, x, y),
-            3 => self.has(width, a, x, y) && self.has(width, b, x, y),
-            4 => self.has(width, a, x, m) && self.has(width, b, m, y),
-            5 => self.has(width, a, y, x),
-            6 => self.has(width, a, x, y),
-            _ => false,
-        }
-    }
 }
 
-fn marked(flags: &[bool], id: usize) -> bool {
+pub(crate) fn marked(flags: &[bool], id: usize) -> bool {
     if let Some(&yes) = flags.get(id) {
         yes
     } else {
@@ -67,67 +44,69 @@ pub(crate) fn admissible(ground: &[bool], record: Record) -> bool {
 
 pub struct Tables {
     store: Store,
+    slots: Vec<Slot>,
+    jobs: Vec<Job>,
     next: usize,
-    changed: bool,
     pub closed: bool,
-    pub declined: bool,
 }
 
 impl Tables {
     pub fn new() -> Self {
+        let mut jobs = Vec::new();
+        jobs.push(Job::Roots(0, 0));
         Self {
             store: Store::new(),
+            slots: Vec::new(),
+            jobs,
             next: 0,
-            changed: false,
             closed: false,
-            declined: false,
         }
     }
 
-    /// The extra position supplies a join witness on a term-free tape.
-    /// A size overflow declines this representation without claiming closure.
-    pub fn step<S: Source + Extent>(&mut self, source: &S) {
-        if self.closed || self.declined {
+    /// One bucket allocation or one event per charged slot. The dispatch
+    /// check bounds all addresses and queue lengths before service begins.
+    pub fn step<S: Source + Extent>(&mut self, source: &S, root: usize) {
+        if self.closed {
             return;
         }
-        let n = source.nodes();
-        let d = source.terms().len();
-        if n == 0 || d == usize::MAX {
-            self.declined = true;
-            return;
-        }
-        let w = d + 1;
-        if n > usize::MAX / w / w / w {
-            self.declined = true;
-            return;
-        }
-        let cells = n * w * w;
+        let w = source.terms().len() + 1;
+        let cells = source.nodes() * w * w;
         if self.store.bits.len() < cells {
             self.store.bits.push(false);
+            self.slots.push(Slot {
+                asked: false,
+                listeners: Vec::new(),
+            });
             return;
         }
-        let key = self.next / w;
-        let i = key / w / w;
-        let x = key / w % w;
-        let y = key % w;
-        let m = self.next % w;
-        let Some(record) = source.record(i) else {
-            self.declined = true;
-            return;
-        };
-        if !admissible(source.ground(), record) {
-            self.declined = true;
-            return;
+        let job = self.jobs[self.next];
+        let (i, x, y) = demand::target(job, root);
+        let index = (i * w + x) * w + y;
+        let effect = demand::run(
+            source,
+            w,
+            root,
+            job,
+            &self.slots[index],
+            self.store.bits[index],
+        );
+        if effect.ask {
+            self.slots[index].asked = true;
         }
-        if self.store.fires(w, record, x, y, m) && self.store.insert(key) {
-            self.changed = true;
+        if effect.emit {
+            self.store.bits[index] = true;
+        }
+        if let Some(c) = effect.listen {
+            self.slots[index].listeners.push(c);
+        }
+        if let Some(a) = effect.first {
+            self.jobs.push(a);
+        }
+        if let Some(b) = effect.second {
+            self.jobs.push(b);
         }
         self.next += 1;
-        if self.next == cells * w {
-            self.closed = !self.changed;
-            self.changed = false;
-            self.next = 0;
-        }
+        self.closed = self.next == self.jobs.len();
     }
 
     pub fn store(&self) -> &Store {

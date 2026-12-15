@@ -398,10 +398,26 @@ fn mixed_union_restricts_the_named_product_before_enumeration() {
 
 // Measure public completion and bounded table access with the protected
 // cursor active. These recursive definitions never run out of unfoldings.
-fn closure_work(program: SourceProgram, term_count: usize, instructions: usize, sweeps: usize) {
-    let mut query = start(program, Expr::Call("p".into()), Default::default()).unwrap();
+fn closure_work(program: SourceProgram, term_count: usize, instructions: usize, budget: usize) {
+    demand_work(
+        program,
+        Expr::Call("p".into()),
+        term_count,
+        instructions,
+        budget,
+    );
+}
+
+fn demand_work(
+    program: SourceProgram,
+    expr: Expr,
+    term_count: usize,
+    instructions: usize,
+    budget: usize,
+) {
+    let mut query = start(program, expr, Default::default()).unwrap();
     let width = term_count + 1;
-    let limit = instructions * width * width * (1 + width * sweeps);
+    let limit = instructions * width * width * budget;
     let mut spent = 0;
     let mut sealed = false;
     loop {
@@ -427,7 +443,7 @@ fn closure_work(program: SourceProgram, term_count: usize, instructions: usize, 
 }
 
 #[test]
-fn cyclic_tables_close_within_the_sweep_budget() {
+fn recursive_producer_and_replay_work() {
     let call = |s: &str| Expr::Call(s.into());
     let program = |defs| SourceProgram {
         defs,
@@ -437,25 +453,116 @@ fn cyclic_tables_close_within_the_sweep_budget() {
         program(vec![("p".into(), call("q")), ("q".into(), call("p"))]),
         0,
         3,
-        1,
+        5,
     );
     let seed = span(symbol("a"), symbol("b"), vec![]);
     let looped = Expr::Or(Box::new(seed), Box::new(call("p")));
-    closure_work(program(vec![("p".into(), looped)]), 2, 4, 3);
+    closure_work(program(vec![("p".into(), looped)]), 2, 4, 5);
     // A consumer above a forward call revisits a compound endpoint through
-    // a converse and intersection. Measure the extra passes for the cycle.
+    // a converse and intersection. Measure subscription and wake-up costs.
     let term = apply(symbol("f"), symbol("a"));
     let seed = span(term.clone(), symbol("b"), vec![]);
     let reverse = span(symbol("b"), term, vec![]);
     let from = |name| Box::new(Expr::Conv(Box::new(call(name))));
     let p = Expr::Or(Box::new(seed), from("q"));
     let q = Expr::And(from("p"), Box::new(reverse));
-    closure_work(program(vec![("p".into(), p), ("q".into(), q)]), 4, 9, 5);
+    closure_work(program(vec![("p".into(), p), ("q".into(), q)]), 4, 9, 4);
     // Nonlinear recursion reads a single shared producer as both operands.
     for n in [2, 4, 8] {
         let edges = relation(n, |i| edge(i, (i + 1) % n));
         let twice = Expr::Seq(Box::new(call("p")), Box::new(call("p")));
         let body = Expr::Or(Box::new(edges), Box::new(twice));
-        closure_work(program(vec![("p".into(), body)]), n, 2 * n + 4, 2 * n + 2);
+        closure_work(program(vec![("p".into(), body)]), n, 2 * n + 4, 7);
+    }
+}
+
+fn producer() -> Expr {
+    Expr::Call("p".into())
+}
+
+fn constructor_chain() -> SourceProgram {
+    let x = SourceTerm::Var(0);
+    let push = span(x.clone(), apply(symbol("s"), x), vec![]);
+    let seed = span(symbol("z"), symbol("z"), vec![]);
+    let step = Expr::Seq(Box::new(producer()), Box::new(push));
+    SourceProgram {
+        defs: vec![("p".into(), Expr::Or(Box::new(seed), Box::new(step)))],
+        ..Default::default()
+    }
+}
+
+fn restriction(depth: usize, name: &str) -> Box<Expr> {
+    let mut output = apply(symbol(name), symbol("z"));
+    for _ in 1..depth {
+        output = apply(symbol("s"), output);
+    }
+    Box::new(span(symbol("z"), output, vec![]))
+}
+
+// Count the service needed to reach increasing constructor depths without
+// a finite restriction. Count repeated prefix emissions against the budget.
+#[test]
+fn open_producer_latency() {
+    let mut query = start(constructor_chain(), producer(), Default::default()).unwrap();
+    let mut spent = 0;
+    let mut deepest = 0;
+    for depth in [1, 2, 4, 8] {
+        while deepest < depth {
+            let step = query.advance(32);
+            spent += step.spent;
+            assert!(
+                step.spent != 0 && spent <= 512 + 32 * depth * depth * depth,
+                "depth {depth}, {spent} slots"
+            );
+            for index in step.emitted {
+                if let Some(rwlog::Answer::Span(row)) = query.answers().get(index) {
+                    for (_, mut id) in row.columns {
+                        let mut length = 0;
+                        while let Some(rwlog::Node::App(_, child)) = query.node(id) {
+                            id = child;
+                            length += 1;
+                        }
+                        deepest = deepest.max(length);
+                    }
+                }
+            }
+        }
+        eprintln!("depth {depth} after {spent} slots");
+    }
+}
+
+// Compare a requested singleton with a constructor conflict at increasing depths.
+#[test]
+fn restricted_recursive_work() {
+    for depth in [1, 4, 8, 16] {
+        for name in ["s", "t"] {
+            demand_work(
+                constructor_chain(),
+                Expr::And(Box::new(producer()), restriction(depth, name)),
+                4 + depth + usize::from(name == "t"),
+                8,
+                3,
+            );
+        }
+    }
+}
+
+// The two consumers share a producer, but have different syntax, opposite
+// operand orders and overlapping demands. Count service through both reads.
+#[test]
+fn shared_restricted_work() {
+    for depth in [1, 4, 8, 16] {
+        let left = Expr::And(Box::new(producer()), restriction(depth, "s"));
+        let right = Expr::Conv(Box::new(Expr::And(
+            restriction(depth, "s"),
+            Box::new(producer()),
+        )));
+        demand_work(
+            constructor_chain(),
+            Expr::Or(Box::new(left), Box::new(right)),
+            4 + depth,
+            13,
+            3,
+        );
     }
 }

@@ -1,4 +1,4 @@
-import RwLogVerified.ComponentTransition
+import RwLogVerified.ComponentResources
 
 /-! Public indexing and ground membership of a closed component. -/
 namespace RwLogVerified.Component
@@ -39,13 +39,16 @@ theorem has_exact {ctx : Context} {raw : RawProgram} {query : RawExpr} {tape : s
     ∃ (w : Usize) (hit : Bool), (inputOf t).terms.len + 1#usize = Result.ok w ∧ w.val = width (inputOf t) ∧
       t.tables.store.has w (inputOf t).root x y = .ok hit ∧
       (hit = true ↔ (left, right) ∈ (sourceProgram raw).pairs (sourceRel query)) := by
-  obtain ⟨_, full, fits, _⟩ := good.completed closed
+  have full := good.full closed
+  have fits := good.selected.1
   have pos : 0 < width (inputOf t) := Nat.succ_pos _
   have space : width (inputOf t) ≤ period (inputOf t) :=
     Nat.le_mul_of_pos_left _ (Nat.mul_pos (Nat.mul_pos fits.1 pos) pos)
   have room : (inputOf t).terms.len.val + (1#usize).val ≤ Usize.max := by
     rw [alloc.vec.Vec.len_val]
-    exact space.trans fits.2
+    have bound := fits.2
+    change width (inputOf t) ≤ Usize.max
+    omega
   obtain ⟨w, added, size⟩ := Gate.result_witness
     (Usize.add_spec (x := (inputOf t).terms.len) (y := 1#usize) room)
   rw [alloc.vec.Vec.len_val] at size

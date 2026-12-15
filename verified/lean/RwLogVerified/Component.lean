@@ -1,8 +1,12 @@
-import RwLogVerified.ClosureStep
-import RwLogVerified.ClosureInvariant
-import RwLogVerified.ClosureBound
-import RwLogVerified.FactorProgress
-import RwLogVerified.GateSlot
+import RwLogVerified.ComponentBase
+import RwLogVerified.DemandStep
+
+namespace RwLogVerified.Closure
+open rwlog_certificate
+
+def limit (input : machine.Input) := capacity input + 24 * period input
+
+end RwLogVerified.Closure
 
 namespace RwLogVerified.Component
 open Aeneas Aeneas.Std RwLog rwlog_certificate rwlog_driver
@@ -11,25 +15,6 @@ open Factor (Context InputAt reader counters)
 open SourceCertificate (RawProgram RawExpr sourceRel)
 open DirectReference (sourceProgram publishedPairs)
 open Closure
-
-def extent : closure.Extent PlanTape where
-  nodes s := .ok s.admitted.protected.reference.input.instructions.len
-
-abbrev State := runtime.Component PlanTape
-abbrev Driver := runtime.Runtime PlanTape RelationalAdvance.State
-abbrev Report := Receipt gate.Advance
-abbrev start := runtime.Runtime.start protectedPort reader extent counters relationalPort
-abbrev advance := runtime.Runtime.advance protectedPort reader extent counters relationalPort
-abbrev step := runtime.Component.advance protectedPort reader extent counters
-abbrev entry := runtime.Runtime.entry protectedPort reader extent counters relationalPort
-def gateOf (s : State) := s.gate.admitted.protected
-def inputOf (s : State) := (gateOf s).reference.input
-
-def BackEdge (input : machine.Input) :=
-  ∃ (i : Usize) (r : RelationalSource.Record), i.val < nodes input ∧ recordAt input i = some r ∧
-    r.1 = 6#u8 ∧ i ≤ r.2.1
-
-def Selected (input : machine.Input) := Fits input ∧ Eligible input ∧ BackEdge input
 
 def Complete (s : State) := s.tables.closed = true ∨ (gateOf s).status = .Complete
 
@@ -55,7 +40,7 @@ structure Transition (s t : State) (work : Usize) (out : Report) : Prop where
   stable : inputOf t = inputOf s
   budget : out.reference.spent.val ≤ work.val ∧ out.reference.spent.val ≤ 1
   progress : out.reference.spent.val ≠ 0 → s.tables.closed = false ∧
-    s.tables.step reader extent t.gate = .ok t.tables
+    s.tables.step reader extent t.gate (inputOf t).root = .ok t.tables
   idle : out.reference.spent.val = 0 → t.tables = s.tables
   paid : work.val ≠ 0 → s.tables.closed = false →
     out.reference.spent.val = 1 ∨ (gateOf t).status ≠ .Pending

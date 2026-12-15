@@ -21,26 +21,49 @@ set_option maxRecDepth 2048
 namespace rwlog_driver
 
 /-- Trait declaration: [rwlog_driver::closure::Extent]
-    Source: 'driver/src/closure.rs', lines 6:0-8:1
+    Source: 'driver/src/closure.rs', lines 5:0-7:1
     Visibility: public -/
 structure closure.Extent (Self : Type _) where
   nodes : Self → Result Std.Usize
 
 /-- [rwlog_driver::closure::Store]
-    Source: 'driver/src/closure.rs', lines 10:0-12:1
+    Source: 'driver/src/closure.rs', lines 9:0-11:1
     Visibility: public -/
 structure closure.Store where
   bits : alloc.vec.Vec Bool
 
+/-- [rwlog_driver::demand::Slot]
+    Source: 'driver/src/demand.rs', lines 19:0-22:1
+    Visibility: public -/
+structure demand.Slot where
+  asked : Bool
+  listeners : alloc.vec.Vec ((Std.Usize × Std.Usize × Std.Usize) × (Option
+    (Std.Usize × Std.Usize × Std.Usize)))
+
+/-- [rwlog_driver::demand::Job]
+    Source: 'driver/src/demand.rs', lines 11:0-17:1
+    Visibility: public -/
+@[discriminant isize]
+inductive demand.Job where
+| Roots : Std.Usize → Std.Usize → demand.Job
+| Expand : (Std.Usize × Std.Usize × Std.Usize) → Std.Usize → demand.Job
+| Need :
+  (Std.Usize × Std.Usize × Std.Usize) →
+  Option ((Std.Usize × Std.Usize × Std.Usize) × (Option (Std.Usize ×
+    Std.Usize × Std.Usize))) →
+  demand.Job
+| Emit : (Std.Usize × Std.Usize × Std.Usize) → demand.Job
+| Wake : (Std.Usize × Std.Usize × Std.Usize) → Std.Usize → demand.Job
+
 /-- [rwlog_driver::closure::Tables]
-    Source: 'driver/src/closure.rs', lines 68:0-74:1
+    Source: 'driver/src/closure.rs', lines 45:0-51:1
     Visibility: public -/
 structure closure.Tables where
   store : closure.Store
+  slots : alloc.vec.Vec demand.Slot
+  jobs : alloc.vec.Vec demand.Job
   next : Std.Usize
-  changed : Bool
   closed : Bool
-  declined : Bool
 
 /-- Trait declaration: [rwlog_driver::family::Source]
     Source: 'driver/src/family.rs', lines 7:0-11:1
@@ -67,6 +90,17 @@ inductive family.Cell where
   Bool →
   family.Cell
 
+/-- [rwlog_driver::demand::Effect]
+    Source: 'driver/src/demand.rs', lines 24:0-30:1
+    Visibility: public -/
+structure demand.Effect where
+  ask : Bool
+  emit : Bool
+  listen : Option ((Std.Usize × Std.Usize × Std.Usize) × (Option (Std.Usize
+    × Std.Usize × Std.Usize)))
+  first : Option demand.Job
+  second : Option demand.Job
+
 /-- [rwlog_driver::family::Probe]
     Source: 'driver/src/family.rs', lines 65:0-70:1
     Visibility: public -/
@@ -92,7 +126,7 @@ structure family.Table where
   pending : Option family.Probe
 
 /-- Trait declaration: [rwlog_driver::Protected]
-    Source: 'driver/src/lib.rs', lines 7:0-12:1
+    Source: 'driver/src/lib.rs', lines 10:0-15:1
     Visibility: public -/
 structure Protected (Self : Type _) (Self_Report : Type _) where
   root : Self → Result Std.Usize
@@ -100,7 +134,7 @@ structure Protected (Self : Type _) (Self_Report : Type _) where
   slots : Self_Report → Result Std.Usize
 
 /-- Trait declaration: [rwlog_driver::Relational]
-    Source: 'driver/src/lib.rs', lines 14:0-18:1
+    Source: 'driver/src/lib.rs', lines 17:0-21:1
     Visibility: public -/
 structure Relational (Self : Type _) (G : Type _) where
   new : Std.Usize → Result Self
@@ -109,27 +143,27 @@ structure Relational (Self : Type _) (G : Type _) where
     Self)
 
 /-- [rwlog_driver::Cursor]
-    Source: 'driver/src/lib.rs', lines 20:0-23:1
+    Source: 'driver/src/lib.rs', lines 23:0-26:1
     Visibility: public -/
 structure Cursor (G : Type _) (R : Type _) where
   gate : G
   graph : R
 
 /-- Trait declaration: [rwlog_driver::Counters]
-    Source: 'driver/src/lib.rs', lines 41:0-43:1
+    Source: 'driver/src/lib.rs', lines 44:0-46:1
     Visibility: public -/
 structure Counters (Self : Type _) (T : Type _) where
   counters : Self → T → Result (Std.Usize × Std.Usize × Std.Usize)
 
 /-- [rwlog_driver::Query]
-    Source: 'driver/src/lib.rs', lines 45:0-48:1
+    Source: 'driver/src/lib.rs', lines 48:0-51:1
     Visibility: public -/
 structure Query (G : Type _) (R : Type _) where
   cursor : Cursor G R
   table : family.Table
 
 /-- [rwlog_driver::Receipt]
-    Source: 'driver/src/lib.rs', lines 50:0-57:1
+    Source: 'driver/src/lib.rs', lines 53:0-60:1
     Visibility: public -/
 structure Receipt (T : Type _) where
   reference : T
@@ -140,7 +174,7 @@ structure Receipt (T : Type _) where
   «end» : Std.U128
 
 /-- [rwlog_driver::Entry]
-    Source: 'driver/src/lib.rs', lines 59:0-63:1
+    Source: 'driver/src/lib.rs', lines 62:0-66:1
     Visibility: public -/
 @[discriminant isize]
 inductive Entry where
@@ -149,14 +183,14 @@ inductive Entry where
 | Missing : Entry
 
 /-- [rwlog_driver::runtime::Component]
-    Source: 'driver/src/runtime.rs', lines 36:0-39:1
+    Source: 'driver/src/runtime.rs', lines 7:0-10:1
     Visibility: public -/
 structure runtime.Component (G : Type _) where
   gate : G
   tables : closure.Tables
 
 /-- [rwlog_driver::runtime::Published]
-    Source: 'driver/src/runtime.rs', lines 69:0-72:1
+    Source: 'driver/src/runtime.rs', lines 40:0-43:1
     Visibility: public -/
 @[discriminant isize]
 inductive runtime.Published where
@@ -164,7 +198,7 @@ inductive runtime.Published where
 | Relation : runtime.Published
 
 /-- [rwlog_driver::runtime::Runtime]
-    Source: 'driver/src/runtime.rs', lines 74:0-77:1
+    Source: 'driver/src/runtime.rs', lines 45:0-48:1
     Visibility: public -/
 @[discriminant isize]
 inductive runtime.Runtime (G : Type _) (R : Type _) where

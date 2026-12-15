@@ -12,7 +12,7 @@ private theorem returned {α : Type} {op : Result α} {P : α → Prop} (spec : 
   | ret a => exact ⟨a, rfl, (WP.spec_ok a).mp spec⟩
   | vis _ _ | div => simp at spec
 
-private theorem row_bound {i x w n : Nat} (node : i < n) (column : x < w) :
+theorem row_bound {i x w n : Nat} (node : i < n) (column : x < w) :
     i * w + x < n * w := by
   calc
     i * w + x < i * w + w := Nat.add_lt_add_left column _
@@ -20,17 +20,11 @@ private theorem row_bound {i x w n : Nat} (node : i < n) (column : x < w) :
     _ ≤ n * w := Nat.mul_le_mul_right _ node
 
 /-- No intermediate address computation can overflow for an in-range bit. -/
-private theorem index_exact {bits : Vec Bool} {w i x y : Usize}
-    (positive : 0 < w.val) (inside : key w.val i x y < bits.val.length) :
-    ∃ hit, Std.bind (i * w) (fun a =>
-      Std.bind (a + x) (fun b =>
-      Std.bind (b * w) (fun c =>
-      Std.bind (c + y) (fun d =>
-      Vec.index (core.slice.index.SliceIndexUsizeSlice Bool) bits d)))) = .ok hit ∧
-        (hit = true ↔ bits.val[key w.val i x y]? = some true) := by
-  have limit : bits.val.length ≤ UScalar.max .Usize := by
-    rw [UScalar.max_USize_eq]
-    exact Vec.len_ineq bits
+theorem address_exact {w i x y : Usize} (positive : 0 < w.val)
+    (inside : key w.val i x y < Usize.max) :
+    ∃ a b c k : Usize, i * w = Result.ok a ∧ a + x = Result.ok b ∧ b * w = Result.ok c ∧
+      c + y = Result.ok k ∧ k.val = key w.val i x y := by
+  rw [← UScalar.max_USize_eq] at inside
   have small := Nat.le_mul_of_pos_right (i.val * w.val + x.val) positive
   unfold key at inside
   obtain ⟨a, ra, ha⟩ := returned (UScalar.mul_spec (x := i) (y := w) (by omega))
@@ -40,12 +34,23 @@ private theorem index_exact {bits : Vec Bool} {w i x y : Usize}
   rw [hb] at hc
   obtain ⟨d, rd, hd⟩ := returned (UScalar.add_spec (x := c) (y := y) (by omega))
   rw [hc] at hd
+  exact ⟨a, b, c, d, ra, rb, rc, rd, hd⟩
+
+private theorem index_exact {bits : Vec Bool} {w i x y : Usize}
+    (positive : 0 < w.val) (inside : key w.val i x y < bits.val.length) :
+    ∃ hit, Std.bind (i * w) (fun a =>
+      Std.bind (a + x) (fun b =>
+      Std.bind (b * w) (fun c =>
+      Std.bind (c + y) (fun d =>
+      Vec.index (core.slice.index.SliceIndexUsizeSlice Bool) bits d)))) = .ok hit ∧
+        (hit = true ↔ bits.val[key w.val i x y]? = some true) := by
+  obtain ⟨a, b, c, d, ra, rb, rc, rd, hd⟩ := address_exact positive (inside.trans_le (Vec.len_ineq bits))
   have bound : d.val < bits.val.length := by rw [hd]; exact inside
   obtain ⟨hit, read, atBit⟩ := returned (Vec.index_usize_spec bits d bound)
   refine ⟨hit, ?_, ?_⟩
   · simp only [ra, rb, rc, rd, bind_ok]
     exact read
-  · rw [key, ← hd, List.getElem?_eq_getElem bound, atBit, Option.some.injEq]
+  · rw [← hd, List.getElem?_eq_getElem bound, atBit, Option.some.injEq]
 
 theorem has_exact {store : closure.Store} {w : Usize} {n : Nat}
     (size : store.bits.val.length = n * w.val * w.val) (i x y : Usize) :
@@ -81,32 +86,7 @@ private theorem matches_ok (b : Bool) (p : Prop) : Matches (.ok b) p ↔ (b = tr
   unfold Matches
   exact ⟨fun ⟨_, eq, h⟩ => Result.ok_injective eq ▸ h, fun h => ⟨_, rfl, h⟩⟩
 
-theorem fires_exact {store : closure.Store} {w : Usize} {n : Nat}
-    (size : store.bits.val.length = n * w.val * w.val)
-    (record : RelationalSource.Record) (x y m : Usize) :
-    ∃ hit, store.fires w record x y m = .ok hit ∧ (hit = true ↔ fires (present w.val store) record x y m) := by
-  obtain ⟨op, a, b, first, last⟩ := record
-  obtain ⟨l, lr, lhs⟩ := has_exact size a x y
-  obtain ⟨r, rr, rhs⟩ := has_exact size b x y
-  obtain ⟨p, pr, prefixAt⟩ := has_exact size a x m
-  obtain ⟨q, qr, suffixAt⟩ := has_exact size b m y
-  obtain ⟨v, vr, inv⟩ := has_exact size a y x
-  change Matches (store.fires w _ x y m) (fires _ _ _ _ _)
-  simp [closure.Store.fires, fires, lr, rr, pr, qr, vr, ← lhs, ← rhs, ← prefixAt, ← suffixAt, ← inv]
-  split
-  · by_cases h : x = a <;> simp +decide [h, matches_ok]
-  · cases l <;> simp +decide [matches_ok]
-  · cases l <;> simp +decide [matches_ok]
-  · cases p <;> simp +decide [matches_ok]
-  · simp +decide [matches_ok]
-  · simp +decide [matches_ok]
-  · rename_i h1 h2 h3 h4 h5 h6
-    simp only [matches_ok]
-    simp only [ite_eq_right (show op ≠ 1#u8 from h1), ite_eq_right (show op ≠ 2#u8 from h2),
-      ite_eq_right (show op ≠ 3#u8 from h3), ite_eq_right (show op ≠ 4#u8 from h4),
-      ite_eq_right (show op ≠ 5#u8 from h5), show op ≠ 6#u8 from h6, false_and, Bool.false_eq_true]
-
-private theorem marked_exact (flags : Vec Bool) (i : Usize) :
+theorem marked_exact (flags : Vec Bool) (i : Usize) :
     ∃ hit, closure.marked flags.deref i = .ok hit ∧ (hit = true ↔ flags.val[i.val]? = some true) := by
   simp only [closure.marked, StorageRead.read_vec, bind_ok]
   cases flags.val[i.val]? <;> simp
