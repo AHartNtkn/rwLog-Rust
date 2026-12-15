@@ -65,6 +65,37 @@ open Aeneas Aeneas.Std RwLog rwlog_certificate rwlog_driver Component Closure
 open SourceCertificate (RawProgram RawExpr sourceRel)
 open DirectReference (sourceProgram)
 
+/-- A late subscriber can rely on the meaning of its source expression.
+In particular its premise need never have been published when it opened. -/
+structure Delivery (ctx : Factor.Context) (raw : RawProgram) (tape : source.SourceTape)
+    (s t : State) : Prop where
+  resumeKnown : ∀ k r, Seen s t (fun a => posted a.tables (.Need k (some r))) →
+    Seen s t (fun a => known (inputOf a) a.tables k) →
+      posted t.tables (resume r) ∧ Outcome (inputOf t) t.tables (resume r)
+  exact : ∀ {i x y : Usize} {e : RawExpr} {l r : GTerm} {c : Resume},
+    SourceCertificate.ExprAt tape i e → Factor.Ground ctx x l → Factor.Ground ctx y r →
+    Seen s t (fun a => posted a.tables (.Need (i,x,y) (some c))) →
+    ((l,r) ∈ (sourceProgram raw).pairs (sourceRel e) ↔
+      known (inputOf t) t.tables (i,x,y) ∧ posted t.tables (resume c) ∧
+        Outcome (inputOf t) t.tables (resume c))
+
+theorem delivery_exact {ctx : Factor.Context} {raw : RawProgram} {q : RawExpr}
+    {tape : source.SourceTape} {s t : State} {spent : Nat}
+    (init : Component.Started ctx raw q tape s) (run : Component.Run s spent t)
+    (closed : t.tables.closed = true) : Delivery ctx raw tape s t := by
+  refine ⟨fun _ _ => init.subscription_replay run closed, ?_⟩
+  intro i x y e l r c typed left right ask
+  obtain ⟨a, _, _, before, after, opened⟩ := ask
+  obtain ⟨valid, good, _⟩ := init.keeps run
+  have drained := good.history.exhausted (good.cost.closed.mp closed)
+  have requestedNow : requested t.tables i x y :=
+    (drained.done _ (init.retains_job before after opened)).1
+  have decision := key_exact valid good.selected good.safe.sound drained.closed typed left right requestedNow
+  refine ⟨fun member => ?_, fun delivered => decision.mp delivered.1⟩
+  have yes := decision.mpr member
+  have resumed := drained.resume (init.retains_job before after opened) yes
+  exact ⟨yes, resumed, drained.done _ resumed⟩
+
 theorem replay_deadline {ctx : Factor.Context} {raw : RawProgram} {q : RawExpr}
     {tape : source.SourceTape} {s : State} {budgets : List Usize} {d : Driver}
     (init : Component.Started ctx raw q tape s) (room : Room s)
@@ -74,9 +105,7 @@ theorem replay_deadline {ctx : Factor.Context} {raw : RawProgram} {q : RawExpr}
     (enough : limit (inputOf s) ≤ requests budgets) :
     ∃ t, d = .Component t ∧ (gateOf t).status = .Pending ∧ t.tables.closed = true ∧
       pairs ctx raw d = (sourceProgram raw).pairs (sourceRel q) ∧
-      ∀ k r, Seen s t (fun a => posted a.tables (.Need k (some r))) →
-        Seen s t (fun a => known (inputOf a) a.tables k) →
-          posted t.tables (resume r) ∧ Outcome (inputOf t) t.tables (resume r) := by
+      Delivery ctx raw tape s t := by
   obtain ⟨done, exactRoot⟩ := finite_deadline init room trace.grants enough
   obtain ⟨t, rfl, calls⟩ := trace.grants.component
   obtain ⟨_, run, _⟩ := calls.accounted
@@ -84,6 +113,6 @@ theorem replay_deadline {ctx : Factor.Context} {raw : RawProgram} {q : RawExpr}
   have pending := obs.2.1.resolve_right (fun h => diverges (obs.2.2 h).2)
   change Component.Complete t at done
   have closed := done.resolve_right (fun h => by rw [pending] at h; cases h)
-  exact ⟨t, rfl, pending, closed, exactRoot, fun _ _ => init.subscription_replay run closed⟩
+  exact ⟨t, rfl, pending, closed, exactRoot, delivery_exact init run closed⟩
 
 end RwLogVerified.Live

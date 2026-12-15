@@ -98,7 +98,12 @@ the same recursive relation.
 The [table](verified/runtime/driver/src/closure.rs) marks a fact once and
 wakes its subscribers one at a time. Later consumers read that fact directly.
 [Replay](verified/lean/RwLogVerified/ComponentRetention.lean) covers independent
-arrival times and distinct continuation identities. At queue exhaustion,
+arrival times and distinct continuation identities.
+[Live.delivery_exact](verified/lean/RwLogVerified/LiveReplay.lean) identifies
+the successful deliveries of each subscriber with the source expression
+on its requested pair. This includes requests to infinite producers.
+The proof makes no assumption that the requested fact already exists.
+At queue exhaustion,
 [Live.finite_requests](verified/lean/RwLogVerified/RuntimeExamples.lean)
 establishes closure for requested keys and coverage of every root pair.
 [Component.Started.exact](verified/lean/RwLogVerified/ComponentContract.lean)
@@ -286,7 +291,7 @@ These rows track [§12 of the specification](optimization_specification.md#12-ac
 | ACASE10 | Partial | [Live.demand_public](verified/lean/RwLogVerified/LiveDemand.lean) proves exact singleton and constructor-conflict completion at every positive depth on every sufficiently funded schedule with the protected evaluator still pending. [The producer is infinite](verified/lean/RwLogVerified/DemandExample.lean). Extend independent completion to consumers under an unrestricted sibling in the same region. |
 | ACASE11 | Verified | [Live.unseeded_public](verified/lean/RwLogVerified/RuntimeExamples.lean) covers the checked three-instruction layout of p = q, q = p and query p. The empty fixed point is published with three cells within 75 slots under the finite capacity premises. The protected cursor stays pending. [Live.seeded_public](verified/lean/RwLogVerified/RuntimeExamples.lean) gives the singleton for p = (a,b) ∪ p. [Both pinned computations diverge](verified/lean/RwLogVerified/RecursiveExample.lean). |
 | ACASE12 | Partial | [Live.producer_prefix](verified/lean/RwLogVerified/LiveDemand.lean) gives a finite capacity condition and coverage threshold for every constructor depth on successful public traces. Prove trace existence for the unrestricted general cursor and represent the continuing obligations in its own table. |
-| ACASE13 | Partial | [Live.replay_deadline](verified/lean/RwLogVerified/LiveReplay.lean) delivers prior and later facts to every posted consumer on selected recursive queries with divergent protected evaluation. [Join replay](verified/lean/RwLogVerified/ComponentRetention.lean) covers independent prefixes. Extend to general symbolic subscriptions and all requested syntax. |
+| ACASE13 | Partial | [Live.replay_deadline](verified/lean/RwLogVerified/LiveReplay.lean) proves delivery at the public deadline for selected queries with divergent protected evaluation. Every subscribed ground pair is decided against the source denotation, even on an infinite producer. [Join replay](verified/lean/RwLogVerified/ComponentRetention.lean) covers independent prefixes. Extend to general symbolic subscriptions and all requested syntax. |
 | ACASE14 | Open | Produce and reuse the exclusion justified by the constructor clash alone, including a demand that lacks its necessary premise. |
 | ACASE15 | Open | Implement checkpointed learning, sound retained lemmas, and fair service across restarts. |
 | ACASE16 | Partial | [Production measurements](verified/runtime/engine/tests/relational_work.rs) exercise triangle restriction and path reuse in both directions at sizes 8 and 32. Prove the full parameterized source-to-projection theorem, including distinct separator assignments, and publish those graph results through the gate. |

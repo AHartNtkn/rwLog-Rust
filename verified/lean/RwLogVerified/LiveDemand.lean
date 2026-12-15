@@ -28,10 +28,7 @@ theorem demand_public {sat : Bool} {depth : Nat} {target : Usize}
         ∀ d, Schedule (.Component s) budgets d → Closure.limit input ≤ requests budgets →
           Complete d ∧ (pairs ctx program d = if sat then {(z, tower (depth + 1))} else ∅) ∧
           ∃ t, d = .Component t ∧ (gateOf t).status = .Pending ∧ t.tables.closed = true ∧
-            ∀ k r, Seen s t (fun a => Closure.posted a.tables (.Need k (some r))) →
-              Seen s t (fun a => Closure.known (inputOf a) a.tables k) →
-                Closure.posted t.tables (Closure.resume r) ∧
-                  Closure.Outcome (inputOf t) t.tables (Closure.resume r)) := by
+            Delivery ctx program (Gate.inputTape input claims) s t) := by
   obtain ⟨ctx, s, ran, init, same⟩ := finite_start bytesAt structureRun pendingRun finished
     (fun _ valid => DemandExample.selected valid shape fits)
   refine ⟨ctx, s, ran, fun room budgets => ⟨finite_schedule init room budgets, ?_⟩⟩

@@ -295,6 +295,33 @@ private theorem covers (valid : InputAt ctx raw query tape input) (selected : Se
       apply step
       simpa [trigger, fires] using child.complete gl gr needed
 
+private theorem covered_at (valid : InputAt ctx raw query tape input) (selected : Selected input)
+    (closed : DemandClosed input asked f) {i : Usize} {e : RawExpr} (typed : ExprAt tape i e)
+    {p : GTerm × GTerm} (member : p ∈ (sourceProgram raw).pairs (sourceRel e)) :
+    Covered ctx input asked f i p := by
+  have pre : (sourceProgram raw).stepAt (sourceProgram raw).sorts.interp
+      (bodies ctx raw tape input asked f) ≤ bodies ctx raw tape input asked f := by
+    intro key pair mem j body atBody eq
+    apply covers valid selected closed atBody
+    rw [← eq]
+    exact mem
+  exact covers valid selected closed typed (denoteAt_mono _ (OrderHom.lfp_le _ pre) _ member)
+
+/-- Independently of whether the producer has finite denotation, each
+requested handle pair is decided exactly when its queue drains. -/
+theorem key_exact (valid : InputAt ctx raw query tape input) (selected : Selected input)
+    (sound : Sound ctx raw tape f) (closed : DemandClosed input asked f)
+    {i x y : Usize} {e : RawExpr} {l r : GTerm} (typed : ExprAt tape i e)
+    (left : Ground ctx x l) (right : Ground ctx y r) (request : asked i x y) :
+    f i x y ↔ (l,r) ∈ (sourceProgram raw).pairs (sourceRel e) := by
+  constructor
+  · intro known
+    obtain ⟨a,b,ga,gb,mem⟩ := sound typed known
+    rw [functional ga left, functional gb right] at mem
+    exact mem
+  · intro mem
+    exact (covered_at valid selected closed typed mem).complete left right request
+
 /-- Complete root demand turns the conditional coverage proof into equality
 with the full source denotation, including recursive definitions. -/
 theorem demand_exact (valid : InputAt ctx raw query tape input) (selected : Selected input)
@@ -307,15 +334,8 @@ theorem demand_exact (valid : InputAt ctx raw query tape input) (selected : Sele
     obtain ⟨a,b,ga,gb,mem⟩ := sound root hit
     rw [functional ga gl, functional gb gr] at mem
     exact mem
-  · have pre : (sourceProgram raw).stepAt (sourceProgram raw).sorts.interp
-        (bodies ctx raw tape input asked f) ≤ bodies ctx raw tape input asked f := by
-      intro key p mem i e typed eq
-      apply covers valid selected closed typed
-      rw [← eq]
-      exact mem
-    intro p mem
-    have covered := covers valid selected closed root
-      (denoteAt_mono _ (OrderHom.lfp_le _ pre) _ mem)
+  · intro p mem
+    have covered := covered_at valid selected closed root mem
     obtain ⟨⟨x,gl⟩, ⟨y,gr⟩⟩ := covered.bounded (selected.2.2.2.imp_right And.right)
     exact ⟨x, y, covered.complete gl gr (all x y (in_width valid gl) (in_width valid gr)), gl, gr⟩
 

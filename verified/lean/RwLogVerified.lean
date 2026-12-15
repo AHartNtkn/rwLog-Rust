@@ -638,6 +638,12 @@ import RwLogVerified.RelationalConverse
 /-- info: 'RwLogVerified.DemandExample.producer_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DemandExample.producer_exact
 
+/-- info: 'RwLogVerified.Closure.key_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Closure.key_exact
+
+/-- info: 'RwLogVerified.Live.delivery_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Live.delivery_exact
+
 /-- info: 'RwLogVerified.FamilyGuards.decide_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGuards.decide_sound
 
